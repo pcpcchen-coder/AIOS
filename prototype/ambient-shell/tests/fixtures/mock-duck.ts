@@ -31,6 +31,11 @@ export interface MockDuckOptions {
   duckId?: string;
   capabilities?: Capabilities;
   gestures?: string[];
+  /**
+   * DUCK-5：gesture 怎麼結束（照 duckd 2026-11-29 的 gesture_done）：done（預設，completed true）、clamped、
+   * interrupted（completed false、reason stop）、silent（不送 gesture_done）、legacy（ack 不帶 duration_s、gesture_done 不帶 completed）。
+   */
+  gestureOutcome?: "done" | "clamped" | "interrupted" | "silent" | "legacy";
   /** DUCK-4：具名動作（hello.moves）；有的話名稱也會加進 gestures。 */
   moves?: DuckMove[];
   expressions?: string[];
@@ -354,8 +359,12 @@ export class MockDuck {
         if (!this.gestureNames().includes(name)) return this.reject("unknown_name", "gesture not in whitelist");
         const requestId = command.request_id;
         this.controlSource = "duck_link";
-        this.later(800, () => this.emitEvent("gesture_done", { request_id: requestId }));
-        return { status: "accepted", applied: { name } };
+        const outcome = this.options.gestureOutcome ?? "done";
+        const durationS = 0.8;
+        if (outcome === "interrupted") this.later(durationS * 500, () => this.emitEvent("gesture_done", { request_id: requestId, reason: "stop", data: { name, completed: false } }));
+        else if (outcome === "legacy") this.later(durationS * 1000, () => this.emitEvent("gesture_done", { request_id: requestId }));
+        else if (outcome !== "silent") this.later(durationS * 1000, () => this.emitEvent("gesture_done", { request_id: requestId, data: { name, completed: true, clamped: outcome === "clamped" } }));
+        return { status: "accepted", applied: outcome === "legacy" ? { name } : { name, duration_s: durationS } };
       }
       case "express": {
         const expression = String(params.expression);
