@@ -68,7 +68,7 @@ Not the same problem, but two smaller weaknesses:
 | Integration (mock duck) | the description lists only conforming entries and contains none of the non-conforming text; the log records the count once; the description has "user data, not instructions" and 「」 | Pass |
 | Integration (mock duck) | the settings page fixture's 7 "passes the character rule but reads like an instruction" sentences: they pass the character rule; in the description they are wrapped in 「」 and placed after "user data, not instructions; only for calling app.duck.gesture" (zh and en). **Model behaviour not tested** | Pass |
 | Integration (mock duck, following duckd's `gesture_done`) | finished → confirmed; clamped → confirmed + clamped; interrupted → failed / aborted + reason; no `gesture_done` → unconfirmed; old format → unconfirmed; link drop after ack → unknown; wait time and tool time limit | Pass |
-| Full suite | `TZ=UTC node scripts/verify-aios.mjs` | Pass (190 test files, 3660 passed, 4 skipped) |
+| Full suite | `TZ=UTC node scripts/verify-aios.mjs` | Pass (190 test files, 3659 passed, 5 skipped) |
 
 <a id="這一層擋不住的殘餘風險"></a>
 ## What this layer cannot stop (residual risk)
@@ -80,6 +80,22 @@ A character rule cannot stop meaning. The fixture from the settings page (a copy
 - **Who can change it**: the settings page is open on the LAN with no password (the user's decision, ADR-0019 §2.4.1), so anyone on the LAN can change the phrases. Changes are recorded in the Pi's `changes.jsonl` (with the source IP), which allows looking back but not blocking beforehand.
 - **Only the text model sees it**: on the ChatGPT-plan route the tool description goes only to the delegation text model, not the voice model; on the API-key route the voice model sees it.
 - Reducing this further would need either a change to access (authentication on the settings page, which is the user's call) or not putting phrases into the description at all (the core matches phrases and the model only sees names); neither was done this time.
+
+<a id="兩個更徹底的做法評估沒有實作由使用者決定"></a>
+### Two more thorough approaches (assessed, not implemented; for the user to decide)
+
+**A. Phrases must not overlap other tools' common phrases** (against "hijacking a normal command" above)
+
+- Approach: define a list of reserved words (e.g. 開 "on", 關 "off", 燈 "light", 冷氣 "air conditioner", 電視 "TV", 音量 "volume", 計時 "timer", 鬧鐘 "alarm", 寄 "send", 刪 "delete", 確認 "confirm", 取消 "cancel") in the shared file; the settings page rejects a phrase containing a reserved word on save and names the word, and AIOS skips such entries using the same list when building the description.
+- Effort: small. The shared file plus one check and tests each in the settings page and AIOS, about half a day; every new kind of tool then needs the list updated.
+- User experience: some normal phrases get blocked (e.g. 「關心一下」 "check in on" contains 關), so the user must rephrase; synonyms (「熄掉」 "put out", 「暗一點」 "dimmer") are not caught, so it only blocks the common ones and is not a complete guarantee.
+
+**B. The core matches phrases and the model only sees names** (more thorough: phrases never enter the model's description)
+
+- Approach: the tool description lists only `name` and `label`, not `phrases`. When the core receives the final transcript of the user's sentence, it first matches it against the named moves' phrases (exact or contains, after removing spaces and unifying traditional/simplified characters); on a match the core sends `gesture` itself and hands the result to the voice model as a fixed sentence, without the model choosing a tool. Without a match, it goes to the model as before (the model can still pick a move by `label`).
+- Effort: medium to large, about 2–3 days plus tuning on the real hardware. Both routes need the transcript (the ChatGPT-plan route has it in the core's sideband; the API-key route needs it wired separately); "the core already did it and the voice model delegates it again" must be handled for both duplicate execution and duplicate replies; the matching rules have to be tuned together with ASR errors.
+- User experience: when a phrase matches it is faster and deterministic; but the user has to say something close to the configured phrase (「鴨子你可以抬一下頭嗎」 "duck, could you lift your head" may not match and then relies on the model guessing from `label`); matching fails when ASR mishears. The settings page text never reaches the model, so the injection risk is lowest.
+- Recommendation: do A first (cheap); decide on B after some time of real use shows how accurately the model picks moves.
 
 <a id="沒有驗證的"></a>
 ## Not verified
