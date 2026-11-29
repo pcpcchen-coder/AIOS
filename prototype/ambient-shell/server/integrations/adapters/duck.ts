@@ -1,7 +1,8 @@
 import type { DuckLink, LinkSnapshot } from "../../duck/link.ts";
 import { toolResult, type IntegrationToolId, type ToolResult } from "../../../shared/integrations.ts";
 import type { AdapterCatalog, ExecutionContext, HealthReport, IntegrationAdapter, ToolDefinition } from "../contracts.ts";
-import type { AckMessage, PresenceState } from "../../../shared/duck-link.ts";
+import type { AckMessage, DuckMove, PresenceState } from "../../../shared/duck-link.ts";
+import type { Locale } from "../../../shared/i18n.mjs";
 import { compactState, DUCK_TIMING, isMock, lookReadback, missionReadback, runDuckCommand, sendDuckPresence, stateReadback, type CommandSpec, type DuckTiming } from "../../duck/exec.ts";
 import { DUCK_TEXT } from "../../duck/text.ts";
 
@@ -296,6 +297,19 @@ export interface DuckAdapterOptions {
   timing?: Partial<DuckTiming>;
   /** 只給測試用：17 個工具全部啟用，不看 DUCK_STAGE1_TOOLS。核心不要設。 */
   enableAllTools?: boolean;
+  /** DUCK-4：送出的鴨子指令記一行（動作名稱與參數；參數只有角度、時間、名稱，沒有對話內容）。 */
+  log?: (line: string) => void;
+}
+
+/** DUCK-4：具名動作的指令時效。具名動作可能有停留（例如抬頭停 2 秒再回正），比動作庫的動作長。 */
+export const DUCK_MOVE_TTL_MS = 15_000;
+const MAX_LISTED_MOVES = 32;
+
+/** DUCK-4：給模型看的具名動作清單（一行一筆）。名稱與說法是使用者在鴨子設定頁打的，只當資料用。 */
+export function describeMoves(moves: readonly DuckMove[], locale: Locale): string {
+  const shown = moves.slice(0, MAX_LISTED_MOVES);
+  if (locale === "en") return shown.map((m) => `${m.name} (${m.label}): ${m.phrases.join(" / ")}`).join("; ");
+  return shown.map((m) => `${m.name}（${m.label}）：${m.phrases.join("／")}`).join("；");
 }
 
 const given = (args: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> => Object.fromEntries(keys.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
@@ -314,6 +328,21 @@ export class DuckAdapter implements IntegrationAdapter {
   ) {
     this.timing = { ...DUCK_TIMING, ...options.timing };
     this.definitions = options.enableAllTools ? DUCK_TOOLS.map((tool) => ({ ...tool, enabled: true })) : DUCK_TOOLS;
+    this.log = options.log;
+  }
+
+  private readonly log: ((line: string) => void) | undefined;
+
+  /** DUCK-4：gesture 的說明帶上鴨子回報的具名動作（名稱與使用者會說的話），模型不用先查 status。 */
+  describeTool(toolId: IntegrationToolId, locale: Locale): string | undefined {
+    if (toolId !== DUCK_TOOL.gesture) return undefined;
+    const moves = this.link.snapshot().hello?.moves;
+    if (!moves?.length) return undefined;
+    const def = this.definitions.find((d) => d.id === toolId)!;
+    const base = locale === "en" && def.descriptionEn ? def.descriptionEn : def.description;
+    return locale === "en"
+      ? `${base} Named moves the user set up on the duck (name (label): what the user may say): ${describeMoves(moves, locale)}. When the user says one of these, call this tool with that name; prefer it over app.duck.look.`
+      : `${base}使用者在鴨子設定頁設定的具名動作（name（名稱）：使用者會說的話）：${describeMoves(moves, locale)}。使用者說到其中一種說法時，用那個 name 呼叫這個工具；比 app.duck.look 優先。`;
   }
 
   /** 連進來的鴨子自稱是模擬（hello.mock 或 state.mock）時為 true；結果與狀態一律標示。 */
@@ -334,7 +363,10 @@ export class DuckAdapter implements IntegrationAdapter {
 
   async execute(toolId: IntegrationToolId, args: Record<string, unknown>, ctx: ExecutionContext): Promise<ToolResult> {
     const base = { signal: ctx.signal, requestId: ctx.requestId };
-    const run = (spec: Omit<CommandSpec, "signal" | "requestId">) => runDuckCommand(this.link, { ...spec, ...base }, this.timing);
+    const run = (spec: Omit<CommandSpec, "signal" | "requestId">) => {
+      if (spec.action !== "presence") this.log?.(`鴨子：送出 ${spec.action}${spec.params ? ` ${JSON.stringify(spec.params).slice(0, 200)}` : ""}`);
+      return runDuckCommand(this.link, { ...spec, ...base }, this.timing);
+    };
     const refuse = (message: string) => toolResult("refused", this.mock ? `${DUCK_TEXT.mockPrefix}${message}` : message, { reason: "invalid_arguments", data: { sent: false, ...(this.mock ? { mock: true } : {}) } });
 
     switch (toolId) {
@@ -376,10 +408,11 @@ export class DuckAdapter implements IntegrationAdapter {
         if (!NAME.test(name)) return refuse(DUCK_TEXT.badName);
         const known = this.link.snapshot().hello?.gestures;
         if (known && !known.includes(name)) return toolResult("refused", this.mock ? `${DUCK_TEXT.mockPrefix}${DUCK_TEXT.gestureUnknown}` : DUCK_TEXT.gestureUnknown, { reason: "invalid_arguments", data: { sent: false, gestures: known, ...(this.mock ? { mock: true } : {}) } });
+        const named = this.link.snapshot().hello?.moves?.some((m) => m.name === name) ?? false;
         return run({
           action: "gesture",
           params: { name },
-          ttlMs: 3_000,
+          ttlMs: named ? DUCK_MOVE_TTL_MS : 3_000,
           // v0 的 state 沒有「正在做哪個動作」；能回讀的只有 gesture_done 事件，或 state 顯示鴨子正由 duck-link 控制。
           readback: async (c) => {
             const seen = await c.link.waitFor((o) => (o.kind === "event" ? o.event.event === "gesture_done" && o.event.request_id === c.requestId : o.seq > c.ackSeq && o.state.control_source === "duck_link"), {

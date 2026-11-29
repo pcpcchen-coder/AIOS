@@ -48,7 +48,7 @@ export const KNOWN_ADAPTERS: Record<string, AdapterFactory> = {
       log("整合層：duck 需要 NOUS_DUCK=on（duck-link 端點），略過");
       return null;
     }
-    return new DuckAdapter(deps.duck);
+    return new DuckAdapter(deps.duck, { log });
   },
   // AIL-2：武陵居家電的 Facade（/api/home/* 改經整合層，行為不變）。中控沒設定時不註冊，/api/home/* 照原本的路徑回 409。
   home: (_config, log, deps) => {

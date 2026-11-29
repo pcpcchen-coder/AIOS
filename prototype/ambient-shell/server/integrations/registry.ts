@@ -101,7 +101,7 @@ export class IntegrationRegistry {
     return this.listTools(route).filter((def) => !def.legacyName).map((def) => ({
       type: "function",
       name: toWireName(def.id),
-      description: locale === "en" && def.descriptionEn ? def.descriptionEn : def.description,
+      description: this.entries.get(this.toolOwner.get(def.id)!)!.adapter.describeTool?.(def.id, locale) ?? (locale === "en" && def.descriptionEn ? def.descriptionEn : def.description),
       parameters: def.inputSchema,
     }));
   }

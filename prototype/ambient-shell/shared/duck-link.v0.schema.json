@@ -29,7 +29,8 @@
         "duck_id": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$" },
         "mock": { "type": "boolean", "description": "True when this side is a mock or simulator. Must never be omitted by a mock." },
         "capabilities": { "$ref": "#/$defs/capabilities" },
-        "gestures": { "type": "array", "items": { "$ref": "#/$defs/name" }, "description": "Duck only: whitelist of gesture names." },
+        "gestures": { "type": "array", "items": { "$ref": "#/$defs/name" }, "description": "Duck only: whitelist of gesture names (the gesture library and the named moves share one name space)." },
+        "moves": { "$ref": "#/$defs/moves", "description": "Duck only (added 2026-11-29, optional): enabled named moves the user configured on the duck settings page. Each name is also listed in gestures and accepted by the gesture command. When the mapping changes the duck re-sends hello. Peers that predate this field ignore it." },
         "expressions": { "type": "array", "items": { "$ref": "#/$defs/name" }, "description": "Duck only: eye expressions Nous may request." },
         "sounds": { "type": "array", "items": { "$ref": "#/$defs/name" }, "description": "Duck only: local earcon names." }
       }
@@ -57,7 +58,7 @@
         { "if": { "properties": { "action": { "const": "walk" } } }, "then": { "required": ["params"], "properties": { "params": { "$ref": "#/$defs/walk_params" } } } },
         { "if": { "properties": { "action": { "const": "look" } } }, "then": { "required": ["params"], "properties": { "params": { "$ref": "#/$defs/look_params" } } } },
         { "if": { "properties": { "action": { "const": "track" } } }, "then": { "required": ["params"], "properties": { "params": { "$ref": "#/$defs/track_params" } } } },
-        { "if": { "properties": { "action": { "const": "gesture" } } }, "then": { "required": ["params"], "properties": { "params": { "type": "object", "required": ["name"], "properties": { "name": { "$ref": "#/$defs/name" } }, "additionalProperties": false } } } },
+        { "if": { "properties": { "action": { "const": "gesture" } } }, "then": { "required": ["params"], "properties": { "params": { "type": "object", "required": ["name"], "properties": { "name": { "$ref": "#/$defs/name", "description": "A gesture library name or a named move from hello.moves." } }, "additionalProperties": false } } } },
         { "if": { "properties": { "action": { "const": "express" } } }, "then": { "required": ["params"], "properties": { "params": { "type": "object", "required": ["expression"], "properties": { "expression": { "$ref": "#/$defs/name" }, "duration_s": { "type": "number", "exclusiveMinimum": 0, "maximum": 60 } }, "additionalProperties": false } } } },
         { "if": { "properties": { "action": { "const": "antennas" } } }, "then": { "required": ["params"], "properties": { "params": { "type": "object", "properties": { "left": { "type": "number", "minimum": -1, "maximum": 1 }, "right": { "type": "number", "minimum": -1, "maximum": 1 }, "pattern": { "$ref": "#/$defs/name" } }, "additionalProperties": false, "minProperties": 1 } } } },
         { "if": { "properties": { "action": { "const": "sound" } } }, "then": { "required": ["params"], "properties": { "params": { "type": "object", "required": ["name"], "properties": { "name": { "$ref": "#/$defs/name" } }, "additionalProperties": false } } } },
@@ -235,6 +236,21 @@
         "additionalProperties": false
       }
     },
-    "name": { "type": "string", "pattern": "^[a-z0-9_]{1,48}$" }
+    "name": { "type": "string", "pattern": "^[a-z0-9_]{1,48}$" },
+    "moves": {
+      "type": "array",
+      "maxItems": 64,
+      "description": "Named moves (added 2026-11-29). Only what Nous needs to map speech to a move: no angles or timing (those stay on the duck, ADR-0001).",
+      "items": {
+        "type": "object",
+        "required": ["name", "label", "phrases"],
+        "properties": {
+          "name": { "$ref": "#/$defs/name" },
+          "label": { "type": "string", "minLength": 1, "maxLength": 20, "description": "Display name, e.g. 抬頭." },
+          "phrases": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 20 }, "description": "Things the user may say for this move." }
+        },
+        "additionalProperties": false
+      }
+    }
   }
 }

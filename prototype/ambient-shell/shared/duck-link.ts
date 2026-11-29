@@ -34,6 +34,12 @@ interface Base {
   sent_at_ms: number;
 }
 
+export interface DuckMove {
+  name: string;
+  label: string;
+  phrases: string[];
+}
+
 export interface HelloMessage extends Base {
   type: "hello";
   role: "duck" | "nous";
@@ -42,6 +48,8 @@ export interface HelloMessage extends Base {
   mock?: boolean;
   capabilities?: Capabilities;
   gestures?: string[];
+  /** DUCK-4：鴨子設定頁的具名動作（名稱與使用者會說的話；角度與時間留在鴨子）。也列在 gestures，用 gesture 執行。 */
+  moves?: DuckMove[];
   expressions?: string[];
   sounds?: string[];
 }
