@@ -88,6 +88,7 @@ import {
 } from "./views.ts";
 import { speakFinished, speakProgress } from "./speech-text.ts";
 import { DuckWakeWatch } from "./duck-wake-watch.ts";
+import { DuckSpeechLevel } from "./duck-speech-level.ts";
 import type { PowerEvent, WakeCallWatch, WakeController } from "./audio/index.ts";
 import { DEFAULT_WAKE_SILENCE_S, WAKE_START_RATE, WAKE_TEXT, type WakeReport, type WakeSettingsView, type WakeTrigger } from "../shared/wake.ts";
 import type { PageEndReason } from "../shared/voice-cost.ts";
@@ -483,6 +484,8 @@ const realtimeCallbacks: RealtimeCallbacks = {
   onPhase: (phase) => {
     // DUCK-2：鴨子終端的頁面把真實的語音狀態回報給核心（→ 鴨子的互動狀態，含真的「說話中」）。失敗不影響通話。
     if (settings?.duck?.terminal && phase !== "off" && realtimeTicket) void api.realtimePhase(ticketOf(realtimeTicket), phase).catch(() => undefined);
+    // DUCK-3：說話中才定時回報音量；其他階段停。
+    if (settings?.duck?.terminal) duckSpeechLevel.phase(phase);
     // HIST-1 Mac F1（審查 M3）：播放與開口的時間給本機指令的回音判斷。
     realtimeCommands.notePhase(phase);
     searchPanel.setPhase(phase);
@@ -617,6 +620,16 @@ const callLifecycle = new CallLifecycle({
 let wakeCall: WakeCallWatch | null = null;
 /** DUCK-2：鴨子喚醒開始的通話的「沒人出聲就結束」計時（只看通話階段，不碰音訊）。 */
 let duckWakeWatch: DuckWakeWatch | null = null;
+/**
+ * DUCK-3：鴨子終端的頁面在 Nous 說話時回報回話的音量（遠端串流的 RMS，不是麥克風），鴨子跟著點頭。
+ * 只有鴨子終端的頁面建立；量測掛在 trackedPlayRemote（兩條即時語音路徑都經過它，而且只拿到遠端串流）。
+ */
+const duckSpeechLevel = new DuckSpeechLevel({
+  send: (rms) => {
+    if (!settings?.duck?.terminal || !realtimeTicket) return;
+    void api.realtimePhase(ticketOf(realtimeTicket), "speaking", rms).catch(() => undefined);
+  },
+});
 let wakeLevel: { stream: MediaStream; stop(): void } | null = null;
 /** WK-02：喚醒開始、問候還沒決定的互動（這段時間同步辨識不需要「看著說話」設定，稱名設定仍要開）。 */
 let wakeGreetingInteraction: string | null = null;
@@ -838,7 +851,11 @@ function trackedPlayRemote(stream: MediaStream): () => void {
   applyLiveMute();
   liveAudioPaused = false;
   void audio.play().catch(() => {});
+  // DUCK-3：鴨子終端的頁面量這個遠端串流（Nous 的回話）的音量；只比大小、不保存聲音。
+  const stopDuckLevel = settings?.duck?.terminal ? browserWatchLevel(stream, (rms) => duckSpeechLevel.feed(rms)) : null;
   return () => {
+    stopDuckLevel?.();
+    duckSpeechLevel.stop();
     // MEM-2：先靜音再暫停、拿掉來源（停播核對要看 paused）。
     audio.muted = true;
     audio.pause();

@@ -17,11 +17,12 @@ import { ProviderManager } from "../server/providers.ts";
 import type { Readiness, RealtimeRoute, RouteCall, SessionLifecycleEvent } from "../server/realtime-routes.ts";
 import { TaskRunner } from "../server/runner.ts";
 import { TaskStore } from "../server/store.ts";
-import { DUCK_WAKE_TOKEN, type DuckReportPhase } from "../shared/duck-terminal.ts";
+import { DUCK_LEVEL_INTERVAL_MS, DUCK_WAKE_TOKEN, type DuckReportPhase } from "../shared/duck-terminal.ts";
 import { toolResult } from "../shared/integrations.ts";
 import { billingLine } from "../shared/realtime-route.ts";
 import type { RealtimeBaseInfo, ServerEvent, SettingsView } from "../shared/types.ts";
 import { DuckWakeWatch } from "../src/duck-wake-watch.ts";
+import { DuckSpeechLevel } from "../src/duck-speech-level.ts";
 import { MockDuck } from "./fixtures/mock-duck.ts";
 
 // DUCK-2：鴨子當語音終端。鴨子本機的喚醒（duck-link 的 wake_word 事件）→ 核心對鴨子終端的頁面送 SSE voice.request →
@@ -157,6 +158,71 @@ describe("DuckWakeWatch（鴨子喚醒開始的通話：沒人出聲就結束；
   });
 });
 
+describe("DuckSpeechLevel（DUCK-3：Nous 說話時回報回話音量；只看遠端串流的 RMS）", () => {
+  function harness() {
+    const sent: number[] = [];
+    let run: (() => void) | null = null;
+    const level = new DuckSpeechLevel({
+      send: (rms) => void sent.push(rms),
+      setTimer: (fn, ms) => {
+        expect(ms).toBe(DUCK_LEVEL_INTERVAL_MS);
+        run = fn;
+        return 1;
+      },
+      clearTimer: () => {
+        run = null;
+      },
+    });
+    return { sent, level, tick: () => run?.(), running: () => run !== null };
+  }
+
+  it("sends only while speaking, about every interval, and only when the level changed enough", () => {
+    const h = harness();
+    h.level.feed(0.05);
+    h.level.phase("listening");
+    h.tick();
+    expect(h.sent).toEqual([]);
+    expect(h.running()).toBe(false);
+    h.level.phase("speaking");
+    expect(h.running()).toBe(true);
+    h.tick();
+    h.level.feed(0.055); // 變化不到 0.01：不送
+    h.tick();
+    h.level.feed(0.12);
+    h.tick();
+    h.level.phase("speaking"); // 重複的 speaking 不重開計時器
+    h.level.feed(0.3);
+    h.tick();
+    expect(h.sent).toEqual([0.05, 0.12, 0.3]);
+    h.level.phase("listening");
+    expect(h.running()).toBe(false);
+    h.tick();
+    expect(h.sent).toHaveLength(3);
+  });
+
+  it("a new speaking turn sends the current level again; stop() forgets it; bad numbers are ignored and values are clamped", () => {
+    const h = harness();
+    h.level.feed(0.2);
+    h.level.phase("speaking");
+    h.tick();
+    h.level.phase("thinking");
+    h.level.phase("speaking");
+    h.tick(); // 新的一段：同樣的音量也送一次
+    h.level.feed(Number.NaN);
+    h.level.feed(Number.POSITIVE_INFINITY);
+    h.tick();
+    expect(h.sent).toEqual([0.2, 0.2]);
+    h.level.feed(3);
+    h.tick();
+    expect(h.sent.at(-1)).toBe(1);
+    h.level.stop();
+    expect(h.running()).toBe(false);
+    h.level.phase("speaking");
+    h.tick(); // stop 之後還沒量到新的音量：不送
+    expect(h.sent).toHaveLength(3);
+  });
+});
+
 describe("NOUS_DUCK_TERMINAL", () => {
   it("defaults to duck and must be a valid terminal id", () => {
     expect(parseDuckTerminal(undefined)).toBe("duck");
@@ -218,6 +284,35 @@ describe("頁面回報的語音狀態 → presence（假時鐘）", () => {
     expect(sent).toEqual(["thinking", "working", "thinking", "speaking"]);
   });
 
+  it("DUCK-3: page levels become speech_level only while the session is active and speaking", async () => {
+    const levels: [string, number | undefined][] = [];
+    driver.stop();
+    bridge.dispose();
+    driver = new PresenceDriver({ send: async (state, level) => (levels.push([state, level]), toolResult("confirmed", "ok")), levelIntervalMs: 100 });
+    bridge = createPresenceBridge({ handle: (e) => driver.handle(e), pendingMs: 5_000 });
+    const level = (sessionId: string, rms: number) => bridge.observe({ kind: "level", sessionId, rms });
+    level("s1", 0.1); // 還沒開始的工作階段：不理
+    life({ kind: "started", sessionId: "s1", route: "api_key", source: "wake_word", page: "duck" });
+    life({ kind: "connected", sessionId: "s1", route: "api_key", page: "duck" });
+    phase("s1", "listening");
+    await tick(800);
+    level("s1", 0.1); // 不是說話中：driver 不採用
+    await tick(200);
+    phase("s1", "speaking");
+    await tick(200);
+    level("s1", 0.1);
+    await tick(150);
+    level("s1", 0.2);
+    await tick(150);
+    life({ kind: "ended", sessionId: "s1", reason: "user" });
+    await tick(200);
+    level("s1", 0.05); // 結束之後：不理
+    await tick(200);
+    const speaking = levels.filter(([state]) => state === "speaking");
+    expect(speaking.map(([, l]) => l)).toEqual([undefined, 0.5, 1]);
+    expect(levels.at(-1)).toEqual(["idle", undefined]);
+  });
+
   it("phases for a session the core does not know (ended, or never started) are ignored", async () => {
     phase("ghost", "speaking");
     await tick(300);
@@ -247,6 +342,7 @@ describe("HTTP：喚醒權杖、頁面的語音狀態回報、設定（假的語
     const runner = new TaskRunner(store, providers);
     const gate = new DuckWakeGate();
     const phases: [string, string][] = [];
+    const levels: [string, number][] = [];
     const port = await freePort();
     const server = createApp({
       store,
@@ -255,7 +351,7 @@ describe("HTTP：喚醒權杖、頁面的語音狀態回報、設定（假的語
       auth,
       chat: providers,
       realtimeRoutes: { api_key: fakeRoute("api_key") },
-      ...(duck ? { duck: { terminal: "duck", redeemWake: (token, page) => gate.redeem(token, page), onPhase: (sessionId, phase) => void phases.push([sessionId, phase]) } } : {}),
+      ...(duck ? { duck: { terminal: "duck", redeemWake: (token, page) => gate.redeem(token, page), onPhase: (sessionId, phase) => void phases.push([sessionId, phase]), onLevel: (sessionId, rms) => void levels.push([sessionId, rms]) } } : {}),
       port,
       devPort: 5173,
       distDir: null,
@@ -267,7 +363,7 @@ describe("HTTP：喚醒權杖、頁面的語音狀態回報、設定（假的語
       const res = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", ...(terminal ? { "X-Nous-Terminal": terminal } : {}) }, body: JSON.stringify(body) });
       return { status: res.status, body: (await res.json()) as Record<string, any> };
     };
-    return { server, base, post, gate, phases };
+    return { server, base, post, gate, phases, levels };
   }
 
   it("voice.request goes only to the duck terminal's SSE stream and carries a core-issued token", async () => {
@@ -344,6 +440,24 @@ describe("HTTP：喚醒權杖、頁面的語音狀態回報、設定（假的語
     expect((await a.post("/api/realtime/phase", { session_id: d.session_id, owner: `own_${"x".repeat(24)}`, phase: "speaking" }, "duck")).status).toBe(403);
     expect((await a.post("/api/realtime/phase", { phase: "speaking" }, "duck")).status).toBe(400);
     expect(a.phases).toHaveLength(2);
+  });
+
+  it("DUCK-3: rms is accepted only with speaking, only 0..1, only from the owner; it updates the level without re-sending the phase", async () => {
+    const a = await app(true);
+    const d = (await a.post("/api/realtime/start", { source: "wake_word", duck_wake: a.gate.issue("duck") }, "duck")).body;
+    const ticket = { session_id: d.session_id, owner: d.owner };
+    await a.post("/api/realtime/call", { sdp: "v=0 offer", ...ticket }, "duck");
+    expect((await a.post("/api/realtime/phase", { ...ticket, phase: "speaking", rms: 0.08 }, "duck")).status).toBe(200);
+    expect((await a.post("/api/realtime/phase", { ...ticket, phase: "speaking", rms: 0 }, "duck")).status).toBe(200);
+    expect(a.levels).toEqual([[d.session_id, 0.08], [d.session_id, 0]]);
+    expect(a.phases).toEqual([]);
+    for (const bad of [{ phase: "listening", rms: 0.1 }, { phase: "speaking", rms: 1.5 }, { phase: "speaking", rms: -0.1 }, { phase: "speaking", rms: "0.1" }, { phase: "speaking", rms: null }]) {
+      expect((await a.post("/api/realtime/phase", { ...ticket, ...bad }, "duck")).status, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await a.post("/api/realtime/phase", { session_id: d.session_id, owner: `own_${"x".repeat(24)}`, phase: "speaking", rms: 0.1 }, "duck")).status).toBe(403);
+    // 不是鴨子終端的頁面：接受請求、不轉給鴨子。
+    expect((await a.post("/api/realtime/phase", { ...ticket, phase: "speaking", rms: 0.1 })).status).toBe(200);
+    expect(a.levels).toHaveLength(2);
   });
 
   it("flag off (no duck option): duck_wake is ignored, there is no phase route, settings carry no duck key", async () => {

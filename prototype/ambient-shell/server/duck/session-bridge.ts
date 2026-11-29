@@ -24,7 +24,14 @@ export interface PagePhaseEvent {
   phase: DuckReportPhase;
 }
 
-export function createPresenceBridge(options: PresenceBridgeOptions): { observe(event: SessionLifecycleEvent | PagePhaseEvent): void; dispose(): void } {
+/** DUCK-3：鴨子終端的頁面在 Nous 說話時回報的回話音量（RMS 0～1）。 */
+export interface PageLevelEvent {
+  kind: "level";
+  sessionId: string;
+  rms: number;
+}
+
+export function createPresenceBridge(options: PresenceBridgeOptions): { observe(event: SessionLifecycleEvent | PagePhaseEvent | PageLevelEvent): void; dispose(): void } {
   const pendingMs = options.pendingMs ?? 60_000;
   const pending = new Map<string, ReturnType<typeof setTimeout>>();
   const active = new Set<string>();
@@ -57,6 +64,11 @@ export function createPresenceBridge(options: PresenceBridgeOptions): { observe(
           clearPending();
           active.add(event.sessionId);
           if (!pageReported.has(event.sessionId)) options.handle({ kind: "phase", phase: "listening" });
+          break;
+        case "level":
+          // 只收進行中的工作階段；presence driver 只在 speaking 時採用、並自己節流。
+          if (!active.has(event.sessionId)) break;
+          options.handle({ kind: "speech_level", rms: event.rms });
           break;
         case "phase":
           // 頁面可能在核心記到「連上」之前就先回報（connecting）；已經結束的工作階段的回報不理。

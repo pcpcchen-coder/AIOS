@@ -197,7 +197,8 @@ export const api = {
     call<{ ok: true }>("POST", "/api/realtime/alive", { ...ticket, ...(usage ? { usage } : {}) }, getLocale(), false, signal),
   /** MEM-2：記憶撤銷後停播並核對的證據（只有布林值與毫秒數）。 */
   /** DUCK-2：鴨子終端的頁面把語音狀態（聽／想／說；只有狀態名稱）回報給核心，核心轉成鴨子的互動狀態。 */
-  realtimePhase: (ticket: RealtimeTicket, phase: DuckReportPhase) => call<{ ok: true }>("POST", "/api/realtime/phase", { ...ticket, phase }),
+  realtimePhase: (ticket: RealtimeTicket, phase: DuckReportPhase, rms?: number) =>
+    call<{ ok: true }>("POST", "/api/realtime/phase", { ...ticket, phase, ...(rms !== undefined ? { rms } : {}) }),
   /** MEM-3：API key 路徑的頁面在資料通道收到播放結束（沒有內容、沒有時間戳）。 */
   realtimePlayback: (ticket: RealtimeTicket) => call<{ ok: true }>("POST", "/api/realtime/playback", { ...ticket }),
   /** F7：手掌停止（停止回覆）：核心把這一輪還沒回來的工具結果改成不念出（任務照常）。 */

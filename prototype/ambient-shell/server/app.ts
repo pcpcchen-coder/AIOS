@@ -21,7 +21,7 @@ import type { CameraPrefsPatch, CameraSettings } from "../shared/sense.ts";
 import { cameraPreviewDisabledReason, describeMenuPrefs } from "../shared/menu-prefs.ts";
 import { DEFAULT_VOICE_PREFS, type VoicePrefs, type VoicePrefsPatch } from "../shared/voice-prefs.ts";
 import { allowedHosts, checkRequest } from "./http-guard.ts";
-import { isDuckReportPhase, type DuckReportPhase } from "../shared/duck-terminal.ts";
+import { isDuckReportLevel, isDuckReportPhase, type DuckReportPhase } from "../shared/duck-terminal.ts";
 import { ApiKeyRoute, FallbackRequired, RealtimeSessions, RouteStartError, SessionError, type RealtimeRoute, type SessionLifecycleEvent } from "./realtime-routes.ts";
 import type { CodexAuth } from "./codex-auth.ts";
 import {
@@ -213,7 +213,13 @@ export interface AppOptions {
    * DUCK-2：鴨子當語音終端（NOUS_DUCK=on 才提供）。terminal＝鴨子終端頁面的來源；redeemWake＝核對並用掉核心發的喚醒權杖；
    * onPhase＝鴨子終端的頁面回報的語音狀態。未提供時：/api/realtime/start 不認 duck_wake、沒有 /api/realtime/phase、settings 沒有 duck。
    */
-  duck?: { terminal: string; redeemWake(token: unknown, page: string): boolean; onPhase(sessionId: string, phase: DuckReportPhase): void };
+  duck?: {
+    terminal: string;
+    redeemWake(token: unknown, page: string): boolean;
+    onPhase(sessionId: string, phase: DuckReportPhase): void;
+    /** DUCK-3：Nous 說話時頁面量到的回話音量（RMS 0～1，不是麥克風）。 */
+    onLevel?(sessionId: string, rms: number): void;
+  };
   /** DN-3：終端機的螢幕狀態（頁面回報、Pi 的 aios-display 讀）。未提供時兩條路由 404。 */
   terminalDisplay?: { report(id: string, screen: ScreenState): void; requestWindow(id: string, mode: WindowMode): void; view(id: string): { screen: ScreenState; fresh: boolean; window: WindowMode | null } };
   /**
@@ -633,8 +639,14 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
       const body = await readJson(req);
       const { sessionId, owner } = sessionAuth(body);
       if (!isDuckReportPhase(body.phase)) throw new HttpError(400, "valid phase is required");
+      // DUCK-3：說話中可以多帶 rms（Nous 回話的音量，0～1）。帶了 rms 的回報只更新音量，不重送階段。
+      const hasLevel = body.rms !== undefined;
+      if (hasLevel && (body.phase !== "speaking" || !isDuckReportLevel(body.rms))) throw new HttpError(400, "rms must be 0..1 and only while speaking");
       if (!sessions!.isOwner(sessionId, owner)) throw new HttpError(403, "not the session owner");
-      if (pageSource(req.headers["x-nous-terminal"]) === options.duck.terminal) options.duck.onPhase(sessionId, body.phase);
+      if (pageSource(req.headers["x-nous-terminal"]) === options.duck.terminal) {
+        if (hasLevel) options.duck.onLevel?.(sessionId, body.rms as number);
+        else options.duck.onPhase(sessionId, body.phase);
+      }
       return sendJson(res, 200, { ok: true });
     }
     if (method === "POST" && path === "/api/realtime/end") {
