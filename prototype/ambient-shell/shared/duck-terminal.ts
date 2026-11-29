@@ -20,3 +20,15 @@ export type DuckReportPhase = (typeof DUCK_REPORT_PHASES)[number];
 export function isDuckReportPhase(value: unknown): value is DuckReportPhase {
   return typeof value === "string" && (DUCK_REPORT_PHASES as readonly string[]).includes(value);
 }
+
+/**
+ * DUCK-3：Nous 說話時頁面回報的回話音量（遠端音訊串流的 RMS，0～1；不是麥克風）。
+ * 核心轉成 duck-link presence 的 speech_level（src/duck-speech-level.ts、server/duck/presence.ts）。
+ */
+export const DUCK_LEVEL_INTERVAL_MS = 100;
+/** 和上一次送出的 RMS 差多少才再送（presence 的 speech_level 以 RMS 0.2 為滿格、取到 0.05，所以 0.01 已經夠細）。 */
+export const DUCK_LEVEL_MIN_DELTA = 0.01;
+
+export function isDuckReportLevel(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+}

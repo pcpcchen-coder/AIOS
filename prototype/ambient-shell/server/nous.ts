@@ -326,7 +326,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // DUCK-1：duck-link hub（NOUS_DUCK=on 才建立）。鴨子是 WebSocket client，經 SSH 通道連到核心的 /duck-link；
   // hub 先建立（duck adapter 要拿它），等核心的 http server 建好再掛上去。presence 只由下面的工作階段觀察點驅動。
   const duckLink = config.duck.enabled ? new DuckLinkHub({ log: (line) => log(`鴨子：${line}`) }) : null;
-  const duckPresence = duckLink ? new PresenceDriver({ send: (state, level) => sendDuckPresence(duckLink, state, level), log: (line) => log(`鴨子：${line}`) }) : null;
+  // DUCK-3：說話音量約 10 Hz（頁面每 100 ms 回報一次、變化夠大才送）；driver 再以 0.05 一格、變化 0.1 才轉送給鴨子。
+  const duckPresence = duckLink ? new PresenceDriver({ send: (state, level) => sendDuckPresence(duckLink, state, level), log: (line) => log(`鴨子：${line}`), levelIntervalMs: 100 }) : null;
   const duckBridge = duckPresence ? createPresenceBridge({ handle: (event) => duckPresence.handle(event) }) : null;
   const duckWakes = duckLink ? new DuckWakeGate() : null;
   // 鴨子（重新）連上時把目前的 presence 再送一次：它不知道 Nous 這時候在做什麼。
@@ -536,7 +537,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     terminals,
     ...(duckBridge ? { voiceSessionObserver: (event) => duckBridge.observe(event) } : {}),
     // DUCK-2：鴨子當語音終端。喚醒權杖的核對與鴨子終端頁面回報的語音狀態（→ presence，有真的 speaking）。
-    ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => duckBridge.observe({ kind: "phase", sessionId, phase }) } } : {}),
+    ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => duckBridge.observe({ kind: "phase", sessionId, phase }), onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }) } } : {}),
     terminalDisplay: new TerminalDisplay(),
     store,
     runner,
