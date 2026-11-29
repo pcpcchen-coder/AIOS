@@ -200,8 +200,8 @@
       "source": "docs/Current_Implementation_Status.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/Current_Implementation_Status.en.md",
-      "sourceSha256": "039ef0e71634b20672f5048913e9cdb29db7346208c65a29efadf270896d9df6",
-      "translationSha256": "b18ced777010cfe9a1c0ded377b4cab38490c8e5f7633444cafa117a5e3610ba"
+      "sourceSha256": "571fe7e3c987071e3115f4ba48dd04dd986d887a5ecb14cf0b57da9d5a9a271d",
+      "translationSha256": "cc7e6868b83ce5c95cc0050e7bdbdc1ebfed81a921463115b1494dbdbaa5faa7"
     },
     {
       "source": "docs/README.md",
@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "c29d441c13895965a62097f4f46d18d9631f075f46122a3a03a9304bb9fa1397",
-      "translationSha256": "9ba673d5935f168d721e84e302a50d92f27f27590c364f3aec1a7f7236d84cf8"
+      "sourceSha256": "d6b1b7315df8e5ac14bbe581f7abfb1e86c22434d5317a3c044a5277b2e32afc",
+      "translationSha256": "08a8cc8b116f4601a52ed0175258275d930509b045f7e54b47e319789b7aa060"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -552,6 +552,13 @@
       "translation": "docs/validation/duck-link-2026-11-26.en.md",
       "sourceSha256": "5524fc81334808e8825d76486ce9b5b84e3f7df49953f7c4a3e1d8c2f569fb7b",
       "translationSha256": "10461642bdd41c09caafef3cad273bcee7aee368bb7262cb67844e8a0031ddb0"
+    },
+    {
+      "source": "docs/validation/duck-moves-2026-11-29.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-moves-2026-11-29.en.md",
+      "sourceSha256": "7c3afb3a350cdb3e14eb395e087a3883dc596308afe89a8e26bf507c01d7ef76",
+      "translationSha256": "7d84212d633528253dfec5cef9719819f7bcfded6d8e2b31d1f32d49af505d4b"
     },
     {
       "source": "docs/validation/duck-speech-level-2026-11-29.md",

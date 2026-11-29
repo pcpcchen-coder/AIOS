@@ -1,6 +1,7 @@
 import type { CapabilityStatus, EffectClass, HealthReason, IntegrationHealth, IntegrationRoute, IntegrationToolId, ToolResult } from "../../shared/integrations.ts";
 import type { Domain } from "../../shared/domain.ts";
 import type { InputSchema } from "./schema.ts";
+import type { Locale } from "../../shared/i18n.mjs";
 
 // AIL-1（docs/18 §4）：Adapter 契約。只有程式碼裡明確註冊的 Adapter（server/integrations/adapters/）；
 // 不動態載入第三方程式碼，模型也沒有任何方法新增、啟用或設定工具。
@@ -96,6 +97,11 @@ export interface IntegrationAdapter {
   /** 模擬的 Adapter（測試或示範）：狀態與結果一律標示 mock。 */
   readonly mock: boolean;
   tools(): readonly ToolDefinition[];
+  /**
+   * DUCK-4：給模型看的說明要隨連線狀態改變時（例如鴨子回報的具名動作），回傳這次要用的說明；
+   * 沒有實作或回傳 undefined 時用 ToolDefinition 的靜態說明。
+   */
+  describeTool?(toolId: IntegrationToolId, locale: Locale): string | undefined;
   health(signal: AbortSignal): Promise<HealthReport>;
   execute(toolId: IntegrationToolId, args: Record<string, unknown>, ctx: ExecutionContext): Promise<ToolResult>;
 }

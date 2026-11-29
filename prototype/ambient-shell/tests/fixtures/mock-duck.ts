@@ -1,6 +1,6 @@
 import { WebSocket } from "ws";
 import { capabilitiesFor } from "../../shared/duck-capabilities.ts";
-import { HEAD_JOINTS, PROTOCOL_VERSION, type AckMessage, type AckReason, type Capabilities, type CapabilityName, type CommandMessage, type DuckAction, type DuckEventName, type DuckMode, type HeadJoint, type PresenceState, type StateMessage } from "../../shared/duck-link.ts";
+import { HEAD_JOINTS, PROTOCOL_VERSION, type AckMessage, type AckReason, type Capabilities, type CapabilityName, type CommandMessage, type DuckAction, type DuckEventName, type DuckMode, type DuckMove, type HeadJoint, type PresenceState, type StateMessage } from "../../shared/duck-link.ts";
 import { createValidator, type DuckLinkValidator } from "../../server/duck/schema.ts";
 
 // ⚠️ DUCK-1：MOCK 鴨子（fixture）。只用來測 duck-link hub、DuckAdapter 與 presence。
@@ -31,6 +31,8 @@ export interface MockDuckOptions {
   duckId?: string;
   capabilities?: Capabilities;
   gestures?: string[];
+  /** DUCK-4：具名動作（hello.moves）；有的話名稱也會加進 gestures。 */
+  moves?: DuckMove[];
   expressions?: string[];
   sounds?: string[];
   /** state 的間隔（協定至少每秒一次；測試會縮短）。 */
@@ -103,6 +105,31 @@ export class MockDuck {
   /** 收到的每一則指令（測試檢查用）。 */
   readonly received: CommandMessage[] = [];
 
+  /** DUCK-4：對應表改了就重送 hello（duck-link：不用重連）。 */
+  setMoves(moves: DuckMove[]): void {
+    this.options.moves = moves;
+    this.sendHello();
+  }
+
+  private gestureNames(): string[] {
+    return [...(this.options.gestures ?? ["nod", "shake", "tilt"]), ...(this.options.moves ?? []).map((m) => m.name)];
+  }
+
+  private sendHello(): void {
+    this.send({
+      type: "hello",
+      role: "duck",
+      software: "mock-duck-ts 0.1.0",
+      duck_id: this.options.duckId ?? "mock_duck",
+      mock: true,
+      capabilities: this.capabilities,
+      gestures: this.gestureNames(),
+      ...(this.options.moves ? { moves: this.options.moves } : {}),
+      expressions: this.options.expressions ?? ["neutral", "happy", "curious", "sleepy"],
+      sounds: this.options.sounds ?? [],
+    });
+  }
+
   constructor(options: MockDuckOptions) {
     this.options = options;
     this.speed = options.speed ?? 1;
@@ -124,17 +151,7 @@ export class MockDuck {
         ws.on("error", () => {});
         this.lastHeartbeatAt = Date.now();
         this.leaseOk = true;
-        this.send({
-          type: "hello",
-          role: "duck",
-          software: "mock-duck-ts 0.1.0",
-          duck_id: this.options.duckId ?? "mock_duck",
-          mock: true,
-          capabilities: this.capabilities,
-          gestures: this.options.gestures ?? ["nod", "shake", "tilt"],
-          expressions: this.options.expressions ?? ["neutral", "happy", "curious", "sleepy"],
-          sounds: this.options.sounds ?? [],
-        });
+        this.sendHello();
         this.sendState();
         this.stateTimer = setInterval(() => this.sendState(), this.options.stateIntervalMs ?? 1_000);
         const lease = this.options.leaseMs ?? 1_500;
@@ -334,7 +351,7 @@ export class MockDuck {
         return { status: "accepted", applied: { target: this.tracking } };
       case "gesture": {
         const name = String(params.name);
-        if (!(this.options.gestures ?? ["nod", "shake", "tilt"]).includes(name)) return this.reject("unknown_name", "gesture not in whitelist");
+        if (!this.gestureNames().includes(name)) return this.reject("unknown_name", "gesture not in whitelist");
         const requestId = command.request_id;
         this.controlSource = "duck_link";
         this.later(800, () => this.emitEvent("gesture_done", { request_id: requestId }));

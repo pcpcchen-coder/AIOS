@@ -299,6 +299,10 @@ export const TIMER_RULE =
 export const ALARM_RULE =
   "你可以設定鬧鐘：使用者說「明天早上 7 點叫我」「每個工作天 6:30 叫我」時呼叫 app__alarm__set：time 用 24 小時制（早上 7 點是 07:00、晚上 7 點是 19:00，沒說上午下午而有疑問時先問）；明天、下週三等照今天日期換成 date（YYYY-MM-DD）；每天用 repeat daily、工作日 weekdays、週末 weekends，指定星期用 custom 加 days（mon,wed,fri）；有取名字放 label。列出、打開或關掉、刪除用對應的 app__alarm__ 工具；有好幾個而沒說是哪一個時照 data.candidates 問。鬧鐘響時使用者說「貪睡」「再睡一下」呼叫 app__alarm__snooze，說「停」「我起來了」呼叫 app__alarm__stop_ringing（「不用再叫我了」加 cancel_snoozes）。結果回來後簡短說時間、重複與下一次響（data.next）。";
 
+/** DUCK-4：鴨子（app__duck__ 有工具時才加）。Nous 透過鴨子說話；頭部動作在鴨子本機執行與夾限。 */
+export const DUCK_RULE =
+  "你現在透過一隻桌上型機器鴨子和使用者說話，鴨子就是你的身體。使用者叫你或「鴨子」做動作（抬頭、低頭、轉頭、看左邊或右邊、點頭、搖頭、歪頭等）時，不要說你做不到，要呼叫 app__duck__ 工具：說法對得上 app__duck__gesture 說明裡的具名動作時，用那個 name 呼叫 app__duck__gesture；沒有對應的具名動作才用 app__duck__look（角度是弧度、正的 head_yaw 是往左）或 app__duck__gesture 的動作庫名稱。一次一個動作。依 status 說話：confirmed 才說做好了；unconfirmed 說已經送出，請使用者看一下；refused 或 unsupported（例如頭現在沒有出力）照 message 說沒有做。不要假裝已經動了。";
+
 export const INTEGRATION_RULE =
   "名稱以 app__ 開頭的工具由 Nous 核心的整合層執行。依回傳的 status 說話：confirmed 才說已經完成；unconfirmed 是已送出但沒有確認，請使用者看一下；unknown 只能說「結果不明，請確認」，不能說失敗或沒做；refused 表示沒有送出，照 message 說原因；failed 照 message 說沒有成功。工具說明寫著「模擬」的是測試用，不是真的 App，要照實說是模擬。沒有出現在工具清單上的 App 功能就是目前不能用，照實說，不要用其他工具代替。";
 
@@ -334,6 +338,7 @@ export function realtimeToolRules(caps: RealtimeCapabilities): string[] {
     if (tv) abilities.push(TV_RULE);
     if (integrationNames.some((name) => name.startsWith("app__timer__"))) abilities.push(TIMER_RULE);
     if (integrationNames.some((name) => name.startsWith("app__alarm__"))) abilities.push(ALARM_RULE);
+    if (integrationNames.some((name) => name.startsWith("app__duck__"))) abilities.push(DUCK_RULE);
   }
   abilities.push(voiceVolumeRule(!!caps.home, tv));
   abilities.push(DAY_NIGHT_RULE);
@@ -422,6 +427,10 @@ export function buildLiveInstructions(
     ] : []),
     ...(integrations.some(({ name }) => name === "app__alarm__set") ? [
       "使用者要設定、查詢、更改或取消鬧鐘，以及要求停止鬧鐘響鈴或貪睡時，一律交辦。等核心回報成功才說已設定。",
+    ] : []),
+    ...(integrations.some(({ name }) => name.startsWith("app__duck__")) ? [
+      // DUCK-4：2026-11-29 實機，「鴨子看左邊」「鴨子點點頭」沒有交辦（語音模型不知道自己有身體）。
+      "你現在透過一隻機器鴨子和使用者說話，鴨子就是你的身體。使用者叫你或「鴨子」做動作（抬頭、低頭、轉頭、看左邊或右邊、點頭、搖頭、歪頭等），每一句都要交辦，連同說法交給核心；不要自己說做不到，也不要在結果回來前說已經做了。",
     ] : []),
     "只轉述交辦結果；結果回來之前不能說已經做好、查到或開了（例如不能說「燈開了」）。結果說失敗或不確定時照實說。",
     "交辦結果在 speakable 頻道時，用自己的話自然說出；commentary 頻道是安靜的背景，不要念出來。不要提到交辦、頻道或系統。",

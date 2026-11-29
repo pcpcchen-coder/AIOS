@@ -373,6 +373,11 @@ class LiveCall implements RouteCall, LiveCallPort {
   private readonly seen = new Set<string>();
   /** 診斷用：已記過的未處理事件類型。 */
   private readonly unhandled = new Set<string>();
+  /**
+   * DUCK-4 診斷：這通的計數（只有數字，不記內容）。2026-11-29 實機：第一次工具呼叫之後 Nous 不再回應，
+   * 要分清楚是上游沒再送使用者逐字稿（聲音沒到）、有逐字稿但沒交辦，還是上游整個沒有事件。
+   */
+  private readonly diag = { events: 0, userFinals: 0, assistantFinals: 0, delegations: 0, lastEventAt: null as number | null, lastUserFinalAt: null as number | null };
   /** 交辦一個接一個（兩個家電請求不會交錯，同 OpenClaw）。 */
   private chain: Promise<void> = Promise.resolve();
   private readonly abort = new AbortController();
@@ -435,6 +440,8 @@ class LiveCall implements RouteCall, LiveCallPort {
     this.control = { input: (kind, text) => this.input(kind, text) };
     socket.addEventListener("message", (event) => {
       if (this.ended || this.revoked) return;
+      this.diag.events += 1;
+      this.diag.lastEventAt = this.ctx.now();
       let parsed: unknown;
       try {
         parsed = JSON.parse(String(event.data));
@@ -495,6 +502,8 @@ class LiveCall implements RouteCall, LiveCallPort {
           if (this.transcript.length > TRANSCRIPT_RING) this.transcript.shift();
           // MEM-2：sideband 的使用者 final 逐字稿（上游 ASR 直接到核心，不經頁面）交給記憶；助理的用來判斷回音與問句念完。
           if (event.role === "user") {
+            this.diag.userFinals += 1;
+            this.diag.lastUserFinalAt = this.ctx.now();
             this.userSpoke = true;
             if (!this.inUserTurn) this.turn++;
             this.inUserTurn = false;
@@ -506,6 +515,7 @@ class LiveCall implements RouteCall, LiveCallPort {
               if (reply.schedule) this.ctx.emit({ kind: "briefing", part: "schedule" });
             }
           } else {
+            this.diag.assistantFinals += 1;
             // 助理回了話：之後使用者再開口一定是新的一輪（沒有結尾的雜音逐字稿不會把輪次卡住）。
             this.inUserTurn = false;
             this.memory?.onAssistantFinal(event.text, this.ctx.now());
@@ -522,6 +532,7 @@ class LiveCall implements RouteCall, LiveCallPort {
       case "delegation":
         // 帶著記憶的通話：交辦文字可能含記憶內容，log 只記長度。
         // MEM-4b 審查 minor 2：放行受保護語音交辦時也只記長度（旗標關閉時和之前一樣）。
+        this.diag.delegations += 1;
         this.log?.(this.memory?.carriesMemory() || this.voiceDelegation ? `即時語音（ChatGPT 方案）：收到交辦（${[...event.text].length} 字）` : `即時語音（ChatGPT 方案）：收到交辦「${preview(event.text)}」`);
         this.enqueue(event.id, taiwanTranscript(event.text, this.ctx.locale), "voice");
         break;
@@ -780,6 +791,12 @@ class LiveCall implements RouteCall, LiveCallPort {
   /** enforced（費用防護：核心的每通上限、頁面沒報到、Mac 鎖定或睡眠）和 ended 一樣送 session.close 結束上游通話。 */
   async close(reason: CallCloseReason): Promise<void> {
     if (this.ended) return;
+    if (this.started) {
+      const now = this.ctx.now();
+      const ago = (t: number | null) => (t === null ? "沒有" : `${Math.round((now - t) / 1000)} 秒前`);
+      const d = this.diag;
+      this.log?.(`即時語音（ChatGPT 方案）：通話結束（${reason}）：上游事件 ${d.events} 則（最後一則 ${ago(d.lastEventAt)}）、使用者逐字稿 ${d.userFinals} 則（最後一則 ${ago(d.lastUserFinalAt)}）、助理逐字稿 ${d.assistantFinals} 則、交辦 ${d.delegations} 次`);
+    }
     // 記憶預設選人：改路徑時還在等選定的候選交給下一通（不默默丟掉）。
     if (reason === "fallback") this.memory?.handOff?.();
     // 先送 session.close，再標記關閉（send 在關閉後不送任何東西）。
