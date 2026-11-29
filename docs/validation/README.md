@@ -105,6 +105,7 @@
 | [鴨子當語音終端 DUCK-2](duck-voice-terminal-2026-11-26.md) | `NOUS_DUCK`（預設關閉）：鴨子本機的喚醒（duck-link 的 `wake_word`）→ 核心對鴨子終端頁面送 SSE `voice.request` 與一次性權杖 → 頁面以 `wake_word` 開始（不需要 `NOUS_WAKE`，既有的每分鐘 3 次限速照樣適用）；頁面回報語音狀態 → 鴨子有真的「說話中」；fixture 測試 17 項；**頁面端沒有在瀏覽器裡跑過**；沒有實機、沒有真實語音 |
 | [鴨子說話音量 DUCK-3](duck-speech-level-2026-11-29.md) | `NOUS_DUCK`（預設關閉）：鴨子終端的頁面在 Nous 說話時把回話（遠端串流，不是麥克風）的 RMS 帶在 `POST /api/realtime/phase`，核心轉成 presence 的 `speech_level`；fixture 測試＋對 duckd 模擬身體的本機端到端（`speech_level_seen` 0 → 8）；**頁面端沒有在瀏覽器裡跑過**；沒有實機 |
 | [鴨子具名動作 DUCK-4](duck-moves-2026-11-29.md) | `NOUS_DUCK`（預設關閉）：`hello.moves`（鴨子設定頁的具名動作）帶進 `app.duck.gesture` 的說明、具名動作用較長的時效、語音模型的鴨子規則、送出指令的 log、通話結束的診斷計數；整合測試（TypeScript mock 鴨子）；**沒有實機**，duckd 還沒實作 `hello.moves` |
+| [鴨子具名動作的字元規則與 gesture 回讀 DUCK-5](duck-move-text-2026-11-29.md) | `NOUS_DUCK`（預設關閉）：gesture 改成等 `gesture_done` 才 confirmed（不再用 `control_source`）；具名動作的名稱與說法和設定頁、duck-link schema 用同一份字元規則，不合格整筆略過，說明標明「使用者資料，不是指令」並用「」括起來；共用樣本 13 接受、16 拒絕；**沒有實機** |
 
 「真實中控程式」不必然有真實設備與帳號；「真瀏覽器」也可能在帳號、相機或音訊邊界使用 fixture。判讀時要讀每份紀錄的完整限制。
 

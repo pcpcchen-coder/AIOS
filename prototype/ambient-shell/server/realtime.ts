@@ -301,7 +301,7 @@ export const ALARM_RULE =
 
 /** DUCK-4：鴨子（app__duck__ 有工具時才加）。Nous 透過鴨子說話；頭部動作在鴨子本機執行與夾限。 */
 export const DUCK_RULE =
-  "你現在透過一隻桌上型機器鴨子和使用者說話，鴨子就是你的身體。使用者叫你或「鴨子」做動作（抬頭、低頭、轉頭、看左邊或右邊、點頭、搖頭、歪頭等）時，不要說你做不到，要呼叫 app__duck__ 工具：說法對得上 app__duck__gesture 說明裡的具名動作時，用那個 name 呼叫 app__duck__gesture；沒有對應的具名動作才用 app__duck__look（角度是弧度、正的 head_yaw 是往左）或 app__duck__gesture 的動作庫名稱。一次一個動作。依 status 說話：confirmed 才說做好了；unconfirmed 說已經送出，請使用者看一下；refused 或 unsupported（例如頭現在沒有出力）照 message 說沒有做。不要假裝已經動了。";
+  "你現在透過一隻桌上型機器鴨子和使用者說話，鴨子就是你的身體。使用者叫你或「鴨子」做動作（抬頭、低頭、轉頭、看左邊或右邊、點頭、搖頭、歪頭等）時，不要說你做不到，要呼叫 app__duck__ 工具：說法對得上 app__duck__gesture 說明裡的具名動作時，用那個 name 呼叫 app__duck__gesture；沒有對應的具名動作才用 app__duck__look（角度是弧度、正的 head_yaw 是往左）或 app__duck__gesture 的動作庫名稱。一次一個動作。呼叫前可以先說一句「好」；動作要做完才有結果（具名動作最長二十幾秒），等的時候不要說已經做好。依 status 說話：confirmed 才說做好了（data.clamped 是 true 時說做了，但幅度被鴨子限制）；failed 而且 data.completed 是 false 時，說鴨子開始做了但被打斷；unconfirmed 說已經送出，請使用者看一下；unknown 說不確定有沒有做完；refused 照 message 說沒有做（例如頭現在沒有出力）。不要假裝已經動了。";
 
 export const INTEGRATION_RULE =
   "名稱以 app__ 開頭的工具由 Nous 核心的整合層執行。依回傳的 status 說話：confirmed 才說已經完成；unconfirmed 是已送出但沒有確認，請使用者看一下；unknown 只能說「結果不明，請確認」，不能說失敗或沒做；refused 表示沒有送出，照 message 說原因；failed 照 message 說沒有成功。工具說明寫著「模擬」的是測試用，不是真的 App，要照實說是模擬。沒有出現在工具清單上的 App 功能就是目前不能用，照實說，不要用其他工具代替。";
@@ -430,7 +430,7 @@ export function buildLiveInstructions(
     ] : []),
     ...(integrations.some(({ name }) => name.startsWith("app__duck__")) ? [
       // DUCK-4：2026-11-29 實機，「鴨子看左邊」「鴨子點點頭」沒有交辦（語音模型不知道自己有身體）。
-      "你現在透過一隻機器鴨子和使用者說話，鴨子就是你的身體。使用者叫你或「鴨子」做動作（抬頭、低頭、轉頭、看左邊或右邊、點頭、搖頭、歪頭等），每一句都要交辦，連同說法交給核心；不要自己說做不到，也不要在結果回來前說已經做了。",
+      "你現在透過一隻機器鴨子和使用者說話，鴨子就是你的身體。使用者叫你或「鴨子」做動作（抬頭、低頭、轉頭、看左邊或右邊、點頭、搖頭、歪頭等），每一句都要交辦，連同說法交給核心；不要自己說做不到。交辦後可以先說一句「好」，但動作要做完才有結果（最長二十幾秒），結果回來前不能說已經做了。",
     ] : []),
     "只轉述交辦結果；結果回來之前不能說已經做好、查到或開了（例如不能說「燈開了」）。結果說失敗或不確定時照實說。",
     "交辦結果在 speakable 頻道時，用自己的話自然說出；commentary 頻道是安靜的背景，不要念出來。不要提到交辦、頻道或系統。",
