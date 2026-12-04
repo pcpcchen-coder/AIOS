@@ -88,6 +88,7 @@ import {
 } from "./views.ts";
 import { speakFinished, speakProgress } from "./speech-text.ts";
 import { DuckWakeWatch } from "./duck-wake-watch.ts";
+import { duckWakeSilenceMs } from "../shared/duck-terminal.ts";
 import { DuckSpeechLevel } from "./duck-speech-level.ts";
 import { DuckSpeechEmotionTracker } from "./duck-speech-emotion.ts";
 import type { PowerEvent, WakeCallWatch, WakeController } from "./audio/index.ts";
@@ -2420,9 +2421,10 @@ function startRealtime(source: RealtimeStartSource, options: { rebuild?: boolean
   }
   // DUCK-2：鴨子喚醒開始的通話也要「沒人出聲就結束」。這個頁面沒有喚醒控制器、也不載入 src/audio（鴨子自己偵測喚醒），
   // 所以用只看通話階段的計時（src/duck-wake-watch.ts）：上游判斷使用者開口（hearing）就不再倒數。
+  // 秒數由核心放在 settings.duck.wake_silence_s（預設 10 秒，NOUS_DUCK_WAKE_SILENCE_S 可改）；鴨子叫醒後要先抬頭，5 秒常常不夠。
   if (viaWake && !wake && options.duckWake && !rebuild) {
     duckWakeWatch = new DuckWakeWatch({
-      timeoutMs: DEFAULT_WAKE_SILENCE_S * 1000,
+      timeoutMs: duckWakeSilenceMs(settings?.duck),
       onTimeout: () => {
         if (!realtime.on && !realtimeStarting) return;
         stopRealtime("no_voice");

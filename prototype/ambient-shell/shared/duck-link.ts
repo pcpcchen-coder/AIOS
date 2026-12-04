@@ -82,6 +82,11 @@ export interface HelloMessage extends Base {
   voice_expressions?: VoiceExpression[];
   /** DUCK-7：說話時可以依那句話的情緒換的表情（express 帶 until: speech_end）。沒有這個欄位的鴨子不收 until。 */
   speech_emotions?: string[];
+  /**
+   * 鴨子設定頁的「喚醒後等你開口」（秒，10～60 的整數；2026-12-04 加，選填）。核心以它為準（優先於 NOUS_DUCK_WAKE_SILENCE_S），
+   * 放進鴨子終端頁面的 settings.duck.wake_silence_s；改了鴨子重送 hello，下一通喚醒就用新值。不合法時不用、記一行。
+   */
+  wake_silence_s?: number;
 }
 
 export interface HeartbeatMessage extends Base {

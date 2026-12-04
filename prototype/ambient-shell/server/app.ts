@@ -21,7 +21,7 @@ import type { CameraPrefsPatch, CameraSettings } from "../shared/sense.ts";
 import { cameraPreviewDisabledReason, describeMenuPrefs } from "../shared/menu-prefs.ts";
 import { DEFAULT_VOICE_PREFS, type VoicePrefs, type VoicePrefsPatch } from "../shared/voice-prefs.ts";
 import { allowedHosts, checkRequest } from "./http-guard.ts";
-import { isDuckReportLevel, isDuckReportPhase, type DuckReportPhase } from "../shared/duck-terminal.ts";
+import { DEFAULT_DUCK_WAKE_SILENCE_S, isDuckReportLevel, isDuckReportPhase, type DuckReportPhase } from "../shared/duck-terminal.ts";
 import { isDuckEmotionDuration, isDuckSpeechEmotion, type DuckSpeechEmotion } from "../shared/duck-speech-emotion.ts";
 import { ApiKeyRoute, FallbackRequired, RealtimeSessions, RouteStartError, SessionError, type RealtimeRoute, type SessionLifecycleEvent } from "./realtime-routes.ts";
 import type { CodexAuth } from "./codex-auth.ts";
@@ -216,6 +216,8 @@ export interface AppOptions {
    */
   duck?: {
     terminal: string;
+    /** 鴨子喚醒後等使用者開口幾秒（放進鴨子終端頁面的 settings.duck；每次產生設定時重讀，鴨子重送 hello 後由核心呼叫 notifySettings）。沒給時用 DEFAULT_DUCK_WAKE_SILENCE_S。 */
+    wakeSilenceS?: () => number;
     redeemWake(token: unknown, page: string): boolean;
     onPhase(sessionId: string, phase: DuckReportPhase): void;
     /** DUCK-3：Nous 說話時頁面量到的回話音量（RMS 0～1，不是麥克風）。 */
@@ -333,7 +335,7 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
       const voice = options.voice?.view() ?? DEFAULT_VOICE_PREFS;
       return {
         ...options.settings.view(),
-        ...(options.duck && source === options.duck.terminal ? { duck: { terminal: true as const } } : {}),
+        ...(options.duck && source === options.duck.terminal ? { duck: { terminal: true as const, wake_silence_s: options.duck.wakeSilenceS?.() ?? DEFAULT_DUCK_WAKE_SILENCE_S } } : {}),
         ...(live ? { realtime: options.earlySpeechRms !== undefined ? { ...live, early_speech_rms: options.earlySpeechRms } : live } : {}),
         ...(camera ? { camera } : {}),
         ...(camera?.enabled && options.faceTuning ? { face_tuning: options.faceTuning.view() } : {}),

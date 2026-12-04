@@ -49,6 +49,8 @@ export interface MockDuckOptions {
   expressions?: string[];
   /** DUCK-7：hello.speech_emotions（說話時的情緒表情）；沒給就不宣告，express 帶 until 會被拒（照舊版 duckd）。 */
   speechEmotions?: string[];
+  /** 鴨子設定頁的「喚醒後等你開口」（hello.wake_silence_s）；沒給就不帶。型別故意放寬，測不合法的值。 */
+  wakeSilenceS?: unknown;
   sounds?: string[];
   /** state 的間隔（協定至少每秒一次；測試會縮短）。 */
   stateIntervalMs?: number;
@@ -119,6 +121,8 @@ export class MockDuck {
   private onDock = false;
   /** 收到的每一則指令（測試檢查用）。 */
   readonly received: CommandMessage[] = [];
+  /** 收到的 Nous hello（連線時一則，之後重送的也記；測回讀用）。 */
+  readonly nousHellos: Record<string, unknown>[] = [];
 
   /** DUCK-6：說法表改了就重送 hello。 */
   setVoice(voiceSettings: VoiceSetting[] | undefined, voiceExpressions?: VoiceExpression[]): void {
@@ -169,6 +173,12 @@ export class MockDuck {
     return { status: "accepted", applied: { key, direction, value: to }, data: { from, to, changed: from !== to, apply: s.apply ?? "live", effective: false, check_after_s: 2 } };
   }
 
+  /** 設定頁改了「喚醒後等你開口」就重送 hello。 */
+  setWakeSilence(seconds: unknown): void {
+    this.options.wakeSilenceS = seconds;
+    this.sendHello();
+  }
+
   /** DUCK-4：對應表改了就重送 hello（duck-link：不用重連）。 */
   setMoves(moves: DuckMove[]): void {
     this.options.moves = moves;
@@ -193,6 +203,7 @@ export class MockDuck {
       ...(this.options.voiceExpressions ? { voice_expressions: this.options.voiceExpressions } : {}),
       expressions: this.options.expressions ?? ["neutral", "happy", "curious", "sleepy"],
       ...(this.options.speechEmotions ? { speech_emotions: this.options.speechEmotions } : {}),
+      ...(this.options.wakeSilenceS !== undefined ? { wake_silence_s: this.options.wakeSilenceS as number } : {}),
       sounds: this.options.sounds ?? [],
     });
   }
@@ -307,6 +318,7 @@ export class MockDuck {
       if (!this.options.muteHeartbeatEcho) this.send({ type: "heartbeat", seq: message.seq, echo_of: message.seq });
       return;
     }
+    if (message.type === "hello" && message.role === "nous") this.nousHellos.push(message as unknown as Record<string, unknown>);
     if (message.type === "command") this.onCommand(message);
   }
 

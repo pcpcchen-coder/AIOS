@@ -12,13 +12,15 @@
 
 2026-11-29 補記（鴨子說話音量）：DUCK-3（分支 `claude/duck-speech-level`）：鴨子終端的頁面在 Nous 說話時回報回話的音量，鴨子才能跟著點頭。fixture 測試＋對 duckd 模擬身體的端到端；**頁面端沒有在瀏覽器裡跑過**，沒有實機，見[驗證](validation/duck-speech-level-2026-11-29.md)。
 
-2026-11-29 補記（鴨子具名動作）：DUCK-4（分支 `claude/duck-moves`）：在對話中叫鴨子做動作。鴨子回報的具名動作帶進 `app.duck.gesture` 的說明，語音模型知道鴨子是它的身體、要交辦動作；整合測試（TypeScript mock 鴨子），**沒有實機**，鴨子端還沒實作，見[驗證](validation/duck-moves-2026-11-29.md)。
+2026-11-29 補記（鴨子具名動作）：DUCK-4（分支 `claude/duck-moves`）：在對話中叫鴨子做動作。鴨子回報的具名動作帶進 `app.duck.gesture` 的說明，語音模型知道鴨子是它的身體、要交辦動作；整合測試（TypeScript mock 鴨子），**沒有實機**，鴨子端（Nous Duck PR #153）還沒合併，Nous 在自己的 hello 回報在用的秒數讓設定頁確認，見[驗證](validation/duck-moves-2026-11-29.md)。
 
 2026-11-29 補記（具名動作的字元規則）：DUCK-5（分支 `claude/duck-move-text`）：具名動作的名稱與說法來自區網開放的鴨子設定頁，進模型說明前先過和設定頁、schema 相同的字元規則，不合格整筆略過，並標明是使用者資料；gesture 改成等鴨子的 `gesture_done` 才算做完；單元與整合測試，**沒有實機**，見[驗證](validation/duck-move-text-2026-11-29.md)。
 
 2026-12-04 補記（用說的改鴨子設定）：DUCK-6（分支 `claude/duck-voice-settings`）：使用者可以用說的改鴨子的設定（例如「小聲一點」）與叫表情（例如「眼睛給我愛心」）。新工具 `app.duck.settings_get`、`app.duck.settings_change`，規則在鴨子本機，Nous 讀回新值且生效才說改好了；對 mock 鴨子的整合測試，**沒有實機**，見[驗證](validation/duck-voice-settings-2026-12-04.md)。
 
 2026-12-04 補記（說話時眼睛跟著情緒換）：DUCK-7（分支 `claude/duck-speech-emotion`）：鴨子終端的頁面依 Nous 回話的逐字稿逐句判斷情緒（關鍵詞規則，不是模型），照估計的時間點經核心送給鴨子（`express` 的 `until: "speech_end"`），鴨子說完回到對話狀態的表情。只送情緒名稱與秒數、不送文字；模型看到的工具沒有改；單元測試與對 mock 鴨子的整合測試，**沒有實機、沒有真的語音模型**，見[驗證](validation/duck-speech-emotion-2026-12-04.md)。
+
+2026-12-04 補記（鴨子喚醒後等你開口）：分支 `claude/duck-wake-silence`：鴨子喚醒的通話「沒人出聲就結束」原本寫死 5 秒，鴨子可能還沒抬完頭就結束了；改成預設 10 秒，可在鴨子設定頁調 10～60 秒（超過 20 秒時，誤喚醒後麥克風外傳的時間也變長），`NOUS_DUCK_WAKE_SILENCE_S` 也可改。單元測試與 fixture，鴨子端（Nous Duck PR #153）還沒合併，Nous 在自己的 hello 回報在用的秒數讓設定頁確認，**沒有實機**，見[驗證](validation/duck-wake-silence-2026-12-04.md)。
 
 2026-11-09 補記（查詢結果挑選）：「瀏覽器語音、WebRTC 雙路徑」的即時語音上網查詢加上編號候選、說「第二個」選一則（新工具 `show_search_result`，兩條路徑共用）、重點跟讀亮起與念完後自動收起（設定「查詢結果收起秒數」，預設 8 秒）（分支 `claude/web-search-picker`）；只有單元測試與 SIMULATED 無頭 Chromium 截圖，兩條路徑的真實語音與真實搜尋輸出格式未驗證，見[驗證](validation/web-search-picker-2026-11-09.md)。
 
