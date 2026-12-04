@@ -547,7 +547,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     terminals,
     ...(duckBridge ? { voiceSessionObserver: (event) => duckBridge.observe(event) } : {}),
     // DUCK-2：鴨子當語音終端。喚醒權杖的核對與鴨子終端頁面回報的語音狀態（→ presence，有真的 speaking）。
-    ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => duckBridge.observe({ kind: "phase", sessionId, phase }), onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }) } } : {}),
+    ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: config.duck.wakeSilenceS, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => duckBridge.observe({ kind: "phase", sessionId, phase }), onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }) } } : {}),
     terminalDisplay: new TerminalDisplay(),
     store,
     runner,

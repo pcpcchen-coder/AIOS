@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../server/app.ts";
 import { ChatGPTAuth } from "../server/chatgpt-auth.ts";
 import { ChatGPTExecutor } from "../server/chatgpt-executor.ts";
-import { parseDuckTerminal } from "../server/config.ts";
+import { parseDuckTerminal, parseDuckWakeSilence } from "../server/config.ts";
 import { PresenceDriver } from "../server/duck/presence.ts";
 import { createPresenceBridge } from "../server/duck/session-bridge.ts";
 import { DuckWakeGate } from "../server/duck/wake-gate.ts";
@@ -17,7 +17,7 @@ import { ProviderManager } from "../server/providers.ts";
 import type { Readiness, RealtimeRoute, RouteCall, SessionLifecycleEvent } from "../server/realtime-routes.ts";
 import { TaskRunner } from "../server/runner.ts";
 import { TaskStore } from "../server/store.ts";
-import { DUCK_LEVEL_INTERVAL_MS, DUCK_WAKE_TOKEN, type DuckReportPhase } from "../shared/duck-terminal.ts";
+import { DEFAULT_DUCK_WAKE_SILENCE_S, DUCK_LEVEL_INTERVAL_MS, DUCK_WAKE_TOKEN, duckWakeSilenceMs, type DuckReportPhase } from "../shared/duck-terminal.ts";
 import { toolResult } from "../shared/integrations.ts";
 import { billingLine } from "../shared/realtime-route.ts";
 import type { RealtimeBaseInfo, ServerEvent, SettingsView } from "../shared/types.ts";
@@ -223,6 +223,59 @@ describe("DuckSpeechLevel（DUCK-3：Nous 說話時回報回話音量；只看�
   });
 });
 
+describe("鴨子喚醒後等使用者開口的秒數（NOUS_DUCK_WAKE_SILENCE_S → settings.duck.wake_silence_s）", () => {
+  it("defaults to 10 s (longer than the Mac's 5 s: the duck lifts its head first); only the menu values are accepted", () => {
+    expect(DEFAULT_DUCK_WAKE_SILENCE_S).toBe(10);
+    expect(parseDuckWakeSilence(undefined)).toBe(10);
+    expect(parseDuckWakeSilence("  ")).toBe(10);
+    expect(parseDuckWakeSilence(" 15 ")).toBe(15);
+    for (const ok of ["3", "5", "8", "10", "15", "20"]) expect(parseDuckWakeSilence(ok)).toBe(Number(ok));
+    for (const bad of ["0", "4", "30", "-5", "10.5", "ten", "1e1x"]) expect(() => parseDuckWakeSilence(bad)).toThrow(/NOUS_DUCK_WAKE_SILENCE_S/);
+  });
+
+  it("the page uses the core's value; a missing or bad value falls back to 10 s (never the Mac's 5 s)", () => {
+    expect(duckWakeSilenceMs({ wake_silence_s: 15 })).toBe(15_000);
+    expect(duckWakeSilenceMs({ wake_silence_s: 3 })).toBe(3_000);
+    for (const bad of [undefined, {}, { wake_silence_s: 7 }, { wake_silence_s: "10" }, { wake_silence_s: 60 }]) expect(duckWakeSilenceMs(bad)).toBe(10_000);
+  });
+
+  it("with 10 s, a call where the user waits ~5 s for the head to rise is not ended; it still ends after 10 s of silence", () => {
+    let fired = 0;
+    let now = 0;
+    const timers: { at: number; run: () => void }[] = [];
+    const advance = (ms: number) => {
+      now += ms;
+      for (const t of timers.splice(0)) (t.at <= now ? t.run() : timers.push(t));
+    };
+    const make = () =>
+      new DuckWakeWatch({
+        timeoutMs: duckWakeSilenceMs({ wake_silence_s: DEFAULT_DUCK_WAKE_SILENCE_S }),
+        onTimeout: () => void fired++,
+        setTimer: (run, ms) => {
+          const t = { at: now + ms, run };
+          timers.push(t);
+          return t;
+        },
+        clearTimer: (h) => void timers.splice(timers.indexOf(h as never), 1),
+      });
+    // 2026-12-04 那一通：listening 後 5.4 秒結束（舊的 5 秒）。現在 5.4 秒時還在聽，使用者開口就不再倒數。
+    const a = make();
+    a.phase("listening");
+    advance(5_400);
+    expect(fired).toBe(0);
+    a.phase("hearing");
+    advance(30_000);
+    expect(fired).toBe(0);
+    // 真的沒人出聲：10 秒結束一次。
+    const b = make();
+    b.phase("listening");
+    advance(9_999);
+    expect(fired).toBe(0);
+    advance(1);
+    expect(fired).toBe(1);
+  });
+});
+
 describe("NOUS_DUCK_TERMINAL", () => {
   it("defaults to duck and must be a valid terminal id", () => {
     expect(parseDuckTerminal(undefined)).toBe("duck");
@@ -373,7 +426,7 @@ describe("HTTP：喚醒權杖、頁面的語音狀態回報、設定（假的語
     const mainPage = await openSse(`${a.base}/api/events`);
     closers.push(duckPage.close, mainPage.close);
     const hello = (await duckPage.next((e) => e.type === "hello")) as Extract<ServerEvent, { type: "hello" }>;
-    expect(hello.settings.duck).toEqual({ terminal: true });
+    expect(hello.settings.duck).toEqual({ terminal: true, wake_silence_s: 10 });
     const mainHello = (await mainPage.next((e) => e.type === "hello")) as Extract<ServerEvent, { type: "hello" }>;
     expect(mainHello.settings.duck).toBeUndefined();
 
@@ -559,6 +612,14 @@ describe("核心接線：duck-link 的 wake_word 事件 → 鴨子終端頁面�
     const { logs } = await boot({});
     duck!.emitEvent("wake_word");
     await waitLog(logs, "終端頁面（?terminal=duck）沒有連著，沒有開始對話");
+  });
+
+  it("NOUS_DUCK_WAKE_SILENCE_S reaches the duck terminal page's settings (default 10)", async () => {
+    const { handle } = await boot({ NOUS_DUCK_WAKE_SILENCE_S: "15" });
+    const page = await openSse(`${handle.url}/api/events?terminal=duck`);
+    closers.push(page.close);
+    const hello = (await page.next((e) => e.type === "hello")) as Extract<ServerEvent, { type: "hello" }>;
+    expect(hello.settings.duck).toEqual({ terminal: true, wake_silence_s: 15 });
   });
 
   it("NOUS_DUCK_TERMINAL picks which page is the duck's", async () => {

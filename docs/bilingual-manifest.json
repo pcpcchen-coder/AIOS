@@ -200,8 +200,8 @@
       "source": "docs/Current_Implementation_Status.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/Current_Implementation_Status.en.md",
-      "sourceSha256": "eecfdefb92d348e3df13baccd299f60a25ea505e2c767c2f668db199a54e5e13",
-      "translationSha256": "65ca8cdc57274ca18cc6fb0e22564baeb8a909d7354de52bac46ad8702cb6352"
+      "sourceSha256": "a4d00d2e7dc17c12d97f42fb08f763b8f894ec98af2f48a69fb925be994f493f",
+      "translationSha256": "6439236e1c73667b9c9af49f379d026dd617ed65df41932dcaa250cca6196b55"
     },
     {
       "source": "docs/README.md",
@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "ca10588953d7401ab5227e0e7928205c0e0b3290288c68148fbd69444a97186b",
-      "translationSha256": "14cb35028aa825eab31946c6678345f84531f26a4be78b21cf667ab16007e967"
+      "sourceSha256": "5ff838db9c36b78331c7bebbc25cd288bee5cc79f9c1d15984e95325958540d9",
+      "translationSha256": "18c207ab090889fc884355259fe05182204917875d79d9a6a2f03a574532adde"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -594,6 +594,13 @@
       "translation": "docs/validation/duck-voice-terminal-2026-11-26.en.md",
       "sourceSha256": "686629329c30c715b987b34d34b010f5bde9191ad78b82380d25fc09a698180c",
       "translationSha256": "bbbede5f3dcee7f61baf89b57108d9d8e84f19b8ce96d92ed174d2688d38ebd2"
+    },
+    {
+      "source": "docs/validation/duck-wake-silence-2026-12-04.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-wake-silence-2026-12-04.en.md",
+      "sourceSha256": "123f12f35bfed7606a50fd8680d9af0ba3194fa4e97ce894644d660dd085cea6",
+      "translationSha256": "211e9833a89805f8a2cab3f8222855e736d8694e5e5ea543f1f35e3383acd052"
     },
     {
       "source": "docs/validation/evidence/brain-distance-2026-10-22/brief.md",

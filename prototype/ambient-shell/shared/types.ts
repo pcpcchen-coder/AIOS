@@ -131,7 +131,7 @@ export interface ChatGPTAccountInfo {
 
 export interface SettingsView {
   /** DUCK-2：只有鴨子終端的頁面（NOUS_DUCK=on 而且頁面來源等於 NOUS_DUCK_TERMINAL）才有：這個頁面要把語音狀態回報給核心、不啟動自己的喚醒聆聽。 */
-  duck?: { terminal: true };
+  duck?: { terminal: true; /** 鴨子喚醒後等使用者開口幾秒（shared/duck-terminal.ts DEFAULT_DUCK_WAKE_SILENCE_S；NOUS_DUCK_WAKE_SILENCE_S）。 */ wake_silence_s: number };
   schema_version: string;
   provider: ExecutorMode;
   providers: ProviderInfo[];
