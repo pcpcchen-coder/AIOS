@@ -1,6 +1,6 @@
 import { WebSocket } from "ws";
 import { capabilitiesFor } from "../../shared/duck-capabilities.ts";
-import { HEAD_JOINTS, PROTOCOL_VERSION, type AckMessage, type AckReason, type Capabilities, type CapabilityName, type CommandMessage, type DuckAction, type DuckEventName, type DuckMode, type DuckMove, type HeadJoint, type PresenceState, type StateMessage } from "../../shared/duck-link.ts";
+import { HEAD_JOINTS, PROTOCOL_VERSION, type AckMessage, type AckReason, type Capabilities, type CapabilityName, type CommandMessage, type DuckAction, type DuckEventName, type DuckMode, type DuckMove, type HeadJoint, type VoiceExpression, type VoiceSetting, type PresenceState, type StateMessage } from "../../shared/duck-link.ts";
 import { createValidator, type DuckLinkValidator } from "../../server/duck/schema.ts";
 
 // ⚠️ DUCK-1：MOCK 鴨子（fixture）。只用來測 duck-link hub、DuckAdapter 與 presence。
@@ -36,6 +36,14 @@ export interface MockDuckOptions {
    * interrupted（completed false、reason stop）、silent（不送 gesture_done）、legacy（ack 不帶 duration_s、gesture_done 不帶 completed）。
    */
   gestureOutcome?: "done" | "clamped" | "interrupted" | "silent" | "legacy";
+  /** DUCK-6：能用語音改的設定（hello.voice_settings）與表情說法（hello.voice_expressions）。 */
+  voiceSettings?: VoiceSetting[];
+  voiceExpressions?: VoiceExpression[];
+  /**
+   * DUCK-6：模擬鴨子的設定值（照 duckd 的 settings_change／settings_get，ADR-0021）。apply restart＝要重啟才生效；
+   * serviceDown＝負責的服務沒在跑。沒列在 voiceSettings 的 key 回 not_allowed，不在這裡的回 unknown_name。
+   */
+  settings?: Record<string, { value: number | boolean; apply?: "live" | "restart"; serviceDown?: boolean }>;
   /** DUCK-4：具名動作（hello.moves）；有的話名稱也會加進 gestures。 */
   moves?: DuckMove[];
   expressions?: string[];
@@ -110,6 +118,55 @@ export class MockDuck {
   /** 收到的每一則指令（測試檢查用）。 */
   readonly received: CommandMessage[] = [];
 
+  /** DUCK-6：說法表改了就重送 hello。 */
+  setVoice(voiceSettings: VoiceSetting[] | undefined, voiceExpressions?: VoiceExpression[]): void {
+    this.options.voiceSettings = voiceSettings;
+    this.options.voiceExpressions = voiceExpressions;
+    this.sendHello();
+  }
+
+  /** DUCK-6：目前的設定值（測試看寫進去了沒有）。 */
+  settingValue(key: string): number | boolean | undefined {
+    return this.options.settings?.[key]?.value;
+  }
+
+  private settingsGet(keys: string[] | undefined): Omit<AckMessage, "protocol_version" | "type" | "sent_at_ms" | "request_id"> {
+    const all = this.options.settings ?? {};
+    const wanted = keys ?? (this.options.voiceSettings ?? []).map((v) => v.key);
+    const out: Record<string, unknown> = {};
+    for (const key of wanted) {
+      const s = all[key];
+      if (!s) return this.reject("unknown_name", `setting ${key}`);
+      const effect = s.serviceDown ? "service_down" : s.apply === "restart" ? "restart_needed" : "applied";
+      const dirs = (this.options.voiceSettings ?? []).find((v) => v.key === key)?.directions.map((d) => d.direction) ?? [];
+      out[key] = { value: s.value, status: "implemented", apply: s.apply ?? "live", effective: effect === "applied", effect, voice_directions: dirs };
+    }
+    return { status: "accepted", data: { revision: { preference: 1, measurement: 1 }, settings: out, mock: true } };
+  }
+
+  private settingsChange(params: Record<string, unknown>): Omit<AckMessage, "protocol_version" | "type" | "sent_at_ms" | "request_id"> {
+    const key = String(params.key);
+    const direction = String(params.direction);
+    const s = this.options.settings?.[key];
+    if (!s) return this.reject("unknown_name", `setting ${key}`);
+    const voice = (this.options.voiceSettings ?? []).find((v) => v.key === key);
+    if (!voice || !voice.directions.some((d) => d.direction === direction)) {
+      return this.reject(key.startsWith("privacy.") ? "privacy" : "not_allowed", `${key}: voice may only ${voice?.directions.map((d) => d.direction).join("/") ?? "nothing"}; asked ${direction}`);
+    }
+    const from = s.value;
+    let to: number | boolean;
+    if (voice.type === "bool") to = direction === "on";
+    else {
+      const now = Number(from);
+      const step = voice.step ?? 1;
+      to = typeof params.value === "number" ? params.value : direction === "down" ? now - step : now + step;
+      if ((direction === "down" && to > now) || (direction === "up" && to < now)) return this.reject("invalid", `${key}: value ${to} is not ${direction} from ${now}`);
+      if ((voice.min !== undefined && to < voice.min) || (voice.max !== undefined && to > voice.max)) return this.reject("out_of_range", `${key}: now ${now}, ${direction} to ${to} is outside ${voice.min}..${voice.max}`);
+    }
+    s.value = to;
+    return { status: "accepted", applied: { key, direction, value: to }, data: { from, to, changed: from !== to, apply: s.apply ?? "live", effective: false, check_after_s: 2 } };
+  }
+
   /** DUCK-4：對應表改了就重送 hello（duck-link：不用重連）。 */
   setMoves(moves: DuckMove[]): void {
     this.options.moves = moves;
@@ -130,6 +187,8 @@ export class MockDuck {
       capabilities: this.capabilities,
       gestures: this.gestureNames(),
       ...(this.options.moves ? { moves: this.options.moves } : {}),
+      ...(this.options.voiceSettings ? { voice_settings: this.options.voiceSettings } : {}),
+      ...(this.options.voiceExpressions ? { voice_expressions: this.options.voiceExpressions } : {}),
       expressions: this.options.expressions ?? ["neutral", "happy", "curious", "sleepy"],
       sounds: this.options.sounds ?? [],
     });
@@ -380,6 +439,10 @@ export class MockDuck {
       case "presence":
         this.presence = params.state as PresenceState;
         return { status: "accepted", applied: { state: this.presence } };
+      case "settings_get":
+        return this.settingsGet(Array.isArray(params.keys) ? (params.keys as string[]) : undefined);
+      case "settings_change":
+        return this.settingsChange(params);
       case "where":
         return { status: "accepted", data: { place: this.place, localized: true, uncertainty_m: 0.2, on_dock: this.onDock, mock: true } };
       case "places":

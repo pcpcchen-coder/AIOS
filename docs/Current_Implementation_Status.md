@@ -16,6 +16,8 @@
 
 2026-11-29 補記（具名動作的字元規則）：DUCK-5（分支 `claude/duck-move-text`）：具名動作的名稱與說法來自區網開放的鴨子設定頁，進模型說明前先過和設定頁、schema 相同的字元規則，不合格整筆略過，並標明是使用者資料；gesture 改成等鴨子的 `gesture_done` 才算做完；單元與整合測試，**沒有實機**，見[驗證](validation/duck-move-text-2026-11-29.md)。
 
+2026-12-04 補記（用說的改鴨子設定）：DUCK-6（分支 `claude/duck-voice-settings`）：使用者可以用說的改鴨子的設定（例如「小聲一點」）與叫表情（例如「眼睛給我愛心」）。新工具 `app.duck.settings_get`、`app.duck.settings_change`，規則在鴨子本機，Nous 讀回新值且生效才說改好了；對 mock 鴨子的整合測試，**沒有實機**，見[驗證](validation/duck-voice-settings-2026-12-04.md)。
+
 2026-11-09 補記（查詢結果挑選）：「瀏覽器語音、WebRTC 雙路徑」的即時語音上網查詢加上編號候選、說「第二個」選一則（新工具 `show_search_result`，兩條路徑共用）、重點跟讀亮起與念完後自動收起（設定「查詢結果收起秒數」，預設 8 秒）（分支 `claude/web-search-picker`）；只有單元測試與 SIMULATED 無頭 Chromium 截圖，兩條路徑的真實語音與真實搜尋輸出格式未驗證，見[驗證](validation/web-search-picker-2026-11-09.md)。
 
 2026-11-09 補記（倒數與鈴聲）：「定時器與響鈴」一列加上 ALARM-3（分支 `claude/alarm-countdown`）：到期前 30 秒畫面倒數、最後 10 秒每秒一聲滴、三種鈴聲與響鈴長度可在設定頁選，只有雲端測試與無頭 Chromium，見[驗證](validation/alarm-timer-3-2026-11-09.md)。

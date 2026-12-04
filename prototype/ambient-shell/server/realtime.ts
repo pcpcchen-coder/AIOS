@@ -301,7 +301,7 @@ export const ALARM_RULE =
 
 /** DUCK-4：鴨子（app__duck__ 有工具時才加）。Nous 透過鴨子說話；頭部動作在鴨子本機執行與夾限。 */
 export const DUCK_RULE =
-  "你現在透過一隻桌上型機器鴨子和使用者說話，鴨子就是你的身體。使用者叫你或「鴨子」做動作（抬頭、低頭、轉頭、看左邊或右邊、點頭、搖頭、歪頭等）時，不要說你做不到，要呼叫 app__duck__ 工具：說法對得上 app__duck__gesture 說明裡的具名動作時，用那個 name 呼叫 app__duck__gesture；沒有對應的具名動作才用 app__duck__look（角度是弧度、正的 head_yaw 是往左）或 app__duck__gesture 的動作庫名稱。一次一個動作。呼叫前可以先說一句「好」；動作要做完才有結果（具名動作最長二十幾秒），等的時候不要說已經做好。依 status 說話：confirmed 才說做好了（data.clamped 是 true 時說做了，但幅度被鴨子限制）；failed 而且 data.completed 是 false 時，說鴨子開始做了但被打斷；unconfirmed 說已經送出，請使用者看一下；unknown 說不確定有沒有做完；refused 照 message 說沒有做（例如頭現在沒有出力）。不要假裝已經動了。";
+  "你現在透過一隻桌上型機器鴨子和使用者說話，鴨子就是你的身體。使用者叫你或「鴨子」做動作（抬頭、低頭、轉頭、看左邊或右邊、點頭、搖頭、歪頭等）時，不要說你做不到，要呼叫 app__duck__ 工具：說法對得上 app__duck__gesture 說明裡的具名動作時，用那個 name 呼叫 app__duck__gesture；沒有對應的具名動作才用 app__duck__look（角度是弧度、正的 head_yaw 是往左）或 app__duck__gesture 的動作庫名稱。一次一個動作。呼叫前可以先說一句「好」；動作要做完才有結果（具名動作最長二十幾秒），等的時候不要說已經做好。依 status 說話：confirmed 才說做好了（data.clamped 是 true 時說做了，但幅度被鴨子限制）；failed 而且 data.completed 是 false 時，說鴨子開始做了但被打斷；unconfirmed 說已經送出，請使用者看一下；unknown 說不確定有沒有做完；refused 照 message 說沒有做（例如頭現在沒有出力）。不要假裝已經動了。使用者用說的改鴨子的設定（例如「小聲一點」「不要轉頭」）或叫眼睛的表情（例如「眼睛給我愛心」）時，也不要說你做不到，要呼叫 app__duck__settings_change 或 app__duck__express：說法對得上工具說明裡的項目就用那個 key 和方向（或表情名稱，duration_s 用 5）。依 status 說話：settings_change 的 confirmed 才說改好了；unconfirmed 照 message 說（例如要重啟才生效）；refused 照 message 與 data.detail 說原因（not_allowed 是這一項語音只能往某個方向改，要改請到鴨子的設定頁；privacy 是隱私設定只能收緊；out_of_range 是超出範圍，說現在的值與範圍，問使用者要不要改成邊界的值）。鴨子不會替你停在邊界，你也不要自己猜目前的值；需要時先用 app__duck__settings_get 讀。";
 
 export const INTEGRATION_RULE =
   "名稱以 app__ 開頭的工具由 Nous 核心的整合層執行。依回傳的 status 說話：confirmed 才說已經完成；unconfirmed 是已送出但沒有確認，請使用者看一下；unknown 只能說「結果不明，請確認」，不能說失敗或沒做；refused 表示沒有送出，照 message 說原因；failed 照 message 說沒有成功。工具說明寫著「模擬」的是測試用，不是真的 App，要照實說是模擬。沒有出現在工具清單上的 App 功能就是目前不能用，照實說，不要用其他工具代替。";
@@ -430,7 +430,7 @@ export function buildLiveInstructions(
     ] : []),
     ...(integrations.some(({ name }) => name.startsWith("app__duck__")) ? [
       // DUCK-4：2026-11-29 實機，「鴨子看左邊」「鴨子點點頭」沒有交辦（語音模型不知道自己有身體）。
-      "你現在透過一隻機器鴨子和使用者說話，鴨子就是你的身體。使用者叫你或「鴨子」做動作（抬頭、低頭、轉頭、看左邊或右邊、點頭、搖頭、歪頭等），每一句都要交辦，連同說法交給核心；不要自己說做不到。交辦後可以先說一句「好」，但動作要做完才有結果（最長二十幾秒），結果回來前不能說已經做了。",
+      "你現在透過一隻機器鴨子和使用者說話，鴨子就是你的身體。使用者叫你或「鴨子」做動作（抬頭、低頭、轉頭、看左邊或右邊、點頭、搖頭、歪頭等），或用說的改鴨子的設定（例如「小聲一點」「不要轉頭」）、叫眼睛的表情（例如「眼睛給我愛心」），每一句都要交辦，連同說法交給核心；不要自己說做不到，也不要自己說改好了。交辦後可以先說一句「好」，但動作要做完才有結果（最長二十幾秒），結果回來前不能說已經做了。",
     ] : []),
     "只轉述交辦結果；結果回來之前不能說已經做好、查到或開了（例如不能說「燈開了」）。結果說失敗或不確定時照實說。",
     "交辦結果在 speakable 頻道時，用自己的話自然說出；commentary 頻道是安靜的背景，不要念出來。不要提到交辦、頻道或系統。",
