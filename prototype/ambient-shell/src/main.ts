@@ -89,6 +89,7 @@ import {
 import { speakFinished, speakProgress } from "./speech-text.ts";
 import { DuckWakeWatch } from "./duck-wake-watch.ts";
 import { DuckSpeechLevel } from "./duck-speech-level.ts";
+import { DuckSpeechEmotionTracker } from "./duck-speech-emotion.ts";
 import type { PowerEvent, WakeCallWatch, WakeController } from "./audio/index.ts";
 import { DEFAULT_WAKE_SILENCE_S, WAKE_START_RATE, WAKE_TEXT, type WakeReport, type WakeSettingsView, type WakeTrigger } from "../shared/wake.ts";
 import type { PageEndReason } from "../shared/voice-cost.ts";
@@ -486,6 +487,8 @@ const realtimeCallbacks: RealtimeCallbacks = {
     if (settings?.duck?.terminal && phase !== "off" && realtimeTicket) void api.realtimePhase(ticketOf(realtimeTicket), phase).catch(() => undefined);
     // DUCK-3：說話中才定時回報音量；其他階段停。
     if (settings?.duck?.terminal) duckSpeechLevel.phase(phase);
+    // DUCK-7：開始播放＝這段回話的第 0 秒（逐句的情緒照估計的時間點送）；離開 speaking＝這段回話結束。
+    if (settings?.duck?.terminal) duckSpeechEmotion.phase(phase);
     // HIST-1 Mac F1（審查 M3）：播放與開口的時間給本機指令的回音判斷。
     realtimeCommands.notePhase(phase);
     searchPanel.setPhase(phase);
@@ -505,8 +508,10 @@ const realtimeCallbacks: RealtimeCallbacks = {
   onAssistantPartial: (text) => {
     realtimeCommands.noteAssistantPartial(text);
     searchPanel.assistantPartial(text);
+    if (settings?.duck?.terminal) duckSpeechEmotion.partial(text);
   },
   onAssistantTranscript: (text) => {
+    if (settings?.duck?.terminal) duckSpeechEmotion.final();
     realtimeCommands.noteAssistant(text);
     searchPanel.assistantFinal(text);
     showTranscript("assistant", text);
@@ -628,6 +633,16 @@ const duckSpeechLevel = new DuckSpeechLevel({
   send: (rms) => {
     if (!settings?.duck?.terminal || !realtimeTicket) return;
     void api.realtimePhase(ticketOf(realtimeTicket), "speaking", rms).catch(() => undefined);
+  },
+});
+/**
+ * DUCK-7：鴨子終端的頁面在 Nous 說話時，依回話的逐字稿逐句判斷情緒（關鍵詞規則，shared/duck-speech-emotion.ts），
+ * 照估計的時間點把情緒名稱與秒數交給核心 → 鴨子的眼睛跟著那句話換表情（Nous Duck ADR-0023）。不送文字。
+ */
+const duckSpeechEmotion = new DuckSpeechEmotionTracker({
+  send: (emotion, durationS) => {
+    if (!settings?.duck?.terminal || !realtimeTicket) return;
+    void api.realtimeEmotion(ticketOf(realtimeTicket), emotion, durationS).catch(() => undefined);
   },
 });
 let wakeLevel: { stream: MediaStream; stop(): void } | null = null;
@@ -856,6 +871,7 @@ function trackedPlayRemote(stream: MediaStream): () => void {
   return () => {
     stopDuckLevel?.();
     duckSpeechLevel.stop();
+    duckSpeechEmotion.stop();
     // MEM-2：先靜音再暫停、拿掉來源（停播核對要看 paused）。
     audio.muted = true;
     audio.pause();

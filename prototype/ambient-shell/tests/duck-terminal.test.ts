@@ -343,6 +343,7 @@ describe("HTTP：喚醒權杖、頁面的語音狀態回報、設定（假的語
     const gate = new DuckWakeGate();
     const phases: [string, string][] = [];
     const levels: [string, number][] = [];
+    const emotions: [string, string, number][] = [];
     const port = await freePort();
     const server = createApp({
       store,
@@ -351,7 +352,7 @@ describe("HTTP：喚醒權杖、頁面的語音狀態回報、設定（假的語
       auth,
       chat: providers,
       realtimeRoutes: { api_key: fakeRoute("api_key") },
-      ...(duck ? { duck: { terminal: "duck", redeemWake: (token, page) => gate.redeem(token, page), onPhase: (sessionId, phase) => void phases.push([sessionId, phase]), onLevel: (sessionId, rms) => void levels.push([sessionId, rms]) } } : {}),
+      ...(duck ? { duck: { terminal: "duck", redeemWake: (token, page) => gate.redeem(token, page), onPhase: (sessionId, phase) => void phases.push([sessionId, phase]), onLevel: (sessionId, rms) => void levels.push([sessionId, rms]), onEmotion: (sessionId, expression, durationS) => void emotions.push([sessionId, expression, durationS]) } } : {}),
       port,
       devPort: 5173,
       distDir: null,
@@ -363,7 +364,7 @@ describe("HTTP：喚醒權杖、頁面的語音狀態回報、設定（假的語
       const res = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", ...(terminal ? { "X-Nous-Terminal": terminal } : {}) }, body: JSON.stringify(body) });
       return { status: res.status, body: (await res.json()) as Record<string, any> };
     };
-    return { server, base, post, gate, phases, levels };
+    return { server, base, post, gate, phases, levels, emotions };
   }
 
   it("voice.request goes only to the duck terminal's SSE stream and carries a core-issued token", async () => {
@@ -458,6 +459,31 @@ describe("HTTP：喚醒權杖、頁面的語音狀態回報、設定（假的語
     // 不是鴨子終端的頁面：接受請求、不轉給鴨子。
     expect((await a.post("/api/realtime/phase", { ...ticket, phase: "speaking", rms: 0.1 })).status).toBe(200);
     expect(a.levels).toHaveLength(2);
+  });
+
+  it("phase: DUCK-7 emotion (speech emotion name + duration_s) while speaking is forwarded without re-sending the phase", async () => {
+    const a = await app(true);
+    const d = (await a.post("/api/realtime/start", { source: "wake_word", duck_wake: a.gate.issue("duck") }, "duck")).body;
+    const ticket = { session_id: d.session_id, owner: d.owner };
+    await a.post("/api/realtime/call", { sdp: "v=0 offer", ...ticket }, "duck");
+    expect((await a.post("/api/realtime/phase", { ...ticket, phase: "speaking", emotion: "sorry", duration_s: 2.4 }, "duck")).status).toBe(200);
+    expect(a.emotions).toEqual([[d.session_id, "sorry", 2.4]]);
+    expect(a.phases).toEqual([]);
+    for (const bad of [
+      { phase: "listening", emotion: "happy", duration_s: 1 },
+      { phase: "speaking", emotion: "low_battery", duration_s: 1 }, // 本機狀態表情不是說話情緒
+      { phase: "speaking", emotion: "thinking", duration_s: 1 },
+      { phase: "speaking", emotion: "happy" },
+      { phase: "speaking", emotion: "happy", duration_s: 0 },
+      { phase: "speaking", emotion: "happy", duration_s: 31 },
+      { phase: "speaking", emotion: "happy", duration_s: 1, rms: 0.1 },
+    ]) {
+      expect((await a.post("/api/realtime/phase", { ...ticket, ...bad }, "duck")).status, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await a.post("/api/realtime/phase", { session_id: d.session_id, owner: `own_${"x".repeat(24)}`, phase: "speaking", emotion: "happy", duration_s: 1 }, "duck")).status).toBe(403);
+    // 不是鴨子終端的頁面：接受請求、不轉給鴨子。
+    expect((await a.post("/api/realtime/phase", { ...ticket, phase: "speaking", emotion: "happy", duration_s: 1 })).status).toBe(200);
+    expect(a.emotions).toHaveLength(1);
   });
 
   it("flag off (no duck option): duck_wake is ignored, there is no phase route, settings carry no duck key", async () => {

@@ -47,6 +47,8 @@ export interface MockDuckOptions {
   /** DUCK-4：具名動作（hello.moves）；有的話名稱也會加進 gestures。 */
   moves?: DuckMove[];
   expressions?: string[];
+  /** DUCK-7：hello.speech_emotions（說話時的情緒表情）；沒給就不宣告，express 帶 until 會被拒（照舊版 duckd）。 */
+  speechEmotions?: string[];
   sounds?: string[];
   /** state 的間隔（協定至少每秒一次；測試會縮短）。 */
   stateIntervalMs?: number;
@@ -190,6 +192,7 @@ export class MockDuck {
       ...(this.options.voiceSettings ? { voice_settings: this.options.voiceSettings } : {}),
       ...(this.options.voiceExpressions ? { voice_expressions: this.options.voiceExpressions } : {}),
       expressions: this.options.expressions ?? ["neutral", "happy", "curious", "sleepy"],
+      ...(this.options.speechEmotions ? { speech_emotions: this.options.speechEmotions } : {}),
       sounds: this.options.sounds ?? [],
     });
   }
@@ -428,8 +431,10 @@ export class MockDuck {
       case "express": {
         const expression = String(params.expression);
         if (!(this.options.expressions ?? ["neutral", "happy", "curious", "sleepy"]).includes(expression)) return this.reject("unknown_name", "expression not in list");
+        // DUCK-7：照 duckd：until 只收宣告過的說話情緒（舊版 duckd 連欄位都不認得）
+        if (params.until !== undefined && !(this.options.speechEmotions ?? []).includes(expression)) return this.reject("unsupported", "not a speech emotion");
         this.expression = expression;
-        return { status: "accepted", applied: { expression } };
+        return { status: "accepted", applied: { ...params } };
       }
       case "antennas":
         return { status: "accepted", applied: { ...params } };

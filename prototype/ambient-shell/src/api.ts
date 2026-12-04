@@ -1,4 +1,5 @@
 import type { DuckReportPhase } from "../shared/duck-terminal.ts";
+import type { DuckSpeechEmotion } from "../shared/duck-speech-emotion.ts";
 import type { WebSearchResult } from "../shared/web-search.ts";
 import type { FaceTuning } from "../shared/face-tuning.ts";
 import { AUDIO_WRITE_PATH, type AudioPrefsPatch } from "../shared/audio-devices.ts";
@@ -199,6 +200,9 @@ export const api = {
   /** DUCK-2：鴨子終端的頁面把語音狀態（聽／想／說；只有狀態名稱）回報給核心，核心轉成鴨子的互動狀態。 */
   realtimePhase: (ticket: RealtimeTicket, phase: DuckReportPhase, rms?: number) =>
     call<{ ok: true }>("POST", "/api/realtime/phase", { ...ticket, phase, ...(rms !== undefined ? { rms } : {}) }),
+  /** DUCK-7：鴨子終端的頁面在 Nous 說話時回報「這句話的情緒」與這句估計念多久（只有名稱與秒數，不送文字）。 */
+  realtimeEmotion: (ticket: RealtimeTicket, emotion: DuckSpeechEmotion, durationS: number) =>
+    call<{ ok: true }>("POST", "/api/realtime/phase", { ...ticket, phase: "speaking", emotion, duration_s: durationS }),
   /** MEM-3：API key 路徑的頁面在資料通道收到播放結束（沒有內容、沒有時間戳）。 */
   realtimePlayback: (ticket: RealtimeTicket) => call<{ ok: true }>("POST", "/api/realtime/playback", { ...ticket }),
   /** F7：手掌停止（停止回覆）：核心把這一輪還沒回來的工具結果改成不念出（任務照常）。 */
