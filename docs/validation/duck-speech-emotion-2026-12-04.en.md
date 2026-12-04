@@ -41,6 +41,17 @@ Results: `npm run typecheck` passes; `npx vitest run` 3737 passed, 4 skipped, 10
 3. After "Hey 鴨子", ask things that make Nous apologise, share good news, or be surprised; watch when the eyes change and whether they return to "listening" afterwards.
 4. Note misjudged sentences and clearly mistimed changes, then tune the word list and `DUCK_EMOTION_CJK_PER_S`.
 
+## Follow-up fix (2026-12-04, after merge): a reply cancelled before it is heard keeps no sentences
+
+Reading the code after the merge showed that the tracker only cleared a reply's sentences on "leaving `speaking`". Both realtime voice routes can end a reply after transcript fragments have arrived but before any audio played:
+
+- OpenAI route: after `response.created` (thinking), `response.output_audio_transcript.delta` events start arriving; before `output_audio_buffer.started` the reply can be cancelled by barge-in (`speech_started` → hearing), the palm stop, or a local command (→ listening); in a local-command turn even `transcript.done` is not passed on.
+- Gemini route: while a local command mutes the reply, the audio never gets loud enough to count as "speaking" and the phase goes back to listening, but assistant fragments are still passed to `onAssistantPartial`.
+
+Those sentences stayed until the next reply started speaking and were scheduled with it: the eyes first showed the previous reply's emotion and every later timing was shifted. Fix: returning to `listening` / `hearing` / `off` / `connecting` before speaking also ends the reply; only `thinking` keeps them (the transcript often arrives while the phase is still thinking, before speech starts). Tests: 2 more in `tests/duck-speech-emotion.test.ts` (after a cancellation the next reply sends only its own emotion, from second 0; a transcript that arrives during thinking is kept until speech starts). The new test fails on the code before the fix.
+
+Remaining gap: on the Gemini route, fragments that arrive during the local-command mute (after the phase is already listening) are cleared only when the user next starts speaking (hearing); if the next turn is typed (listening → thinking) they are still kept.
+
 ## Not done
 
 - The word list lives in code; the user cannot edit it.

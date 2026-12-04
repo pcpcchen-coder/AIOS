@@ -62,7 +62,12 @@ export class DuckSpeechEmotionTracker {
     this.seen = "";
   }
 
-  /** 通話階段（RealtimePhase）。進入 speaking 開始對時；離開 speaking 就結束這一段回話。 */
+  /**
+   * 通話階段（RealtimePhase）。進入 speaking 開始對時；離開 speaking 就結束這一段回話。
+   * 還沒開口就回到 listening／hearing／off／connecting（被插話、手掌停止、本機指令取消，或回話沒有聲音）也結束：
+   * 這段回話已經收到的句子不會播出，留著會在下一段回話開口時一起排進去（先顯示上一段的情緒、後面整段往後偏）。
+   * 只有 thinking 留著：逐字稿常在開口前、通話階段還是 thinking 時就到了。
+   */
   phase(phase: string): void {
     if (phase === "speaking") {
       if (this.speakingSince !== null) return;
@@ -70,7 +75,7 @@ export class DuckSpeechEmotionTracker {
       this.scheduleFrom(this.scheduled);
       return;
     }
-    if (this.speakingSince !== null) this.reset();
+    if (this.speakingSince !== null || phase !== "thinking") this.reset();
   }
 
   /** 通話結束。 */
