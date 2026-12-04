@@ -28,6 +28,8 @@ export interface DuckTiming {
   gestureReadbackMs: number;
   /** DUCK-5：舊版 duckd 沒有 applied.duration_s 時當成動作長度（預設 10 秒，動作庫的上限）。 */
   gestureDefaultMs?: number;
+  /** DUCK-6：settings_change 回讀前等鴨子套用的時間倍率（測試用；預設 1＝照 ack 的 check_after_s）。 */
+  settingsCheckScale?: number;
   /** state 超過這個時間沒更新就標示 stale。 */
   staleStateMs: number;
 }

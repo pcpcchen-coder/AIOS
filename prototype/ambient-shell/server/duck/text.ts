@@ -62,6 +62,17 @@ export const DUCK_TEXT = {
   resumeUnconfirmed: "鴨子已接受，但讀回仍是暫停。",
   notRegistered: "沒有這個工具。",
   badName: "名稱只能用小寫英數與底線（最多 48 個字元），沒有送出。",
+  settingsRead: "鴨子回報的設定。",
+  settingsConfirmed: "設定已經改好，讀回確認已經生效。",
+  settingsNoChange: "設定本來就是這個值，沒有變；讀回確認是生效的。",
+  settingsRestart: "已寫進鴨子的設定，但要重啟鴨子的程式才會生效，現在還沒生效。",
+  settingsServiceDown: "已寫進鴨子的設定，但負責的服務沒在跑，下次啟動時才會用這個值。",
+  settingsNotEffective: "已寫進鴨子的設定，但還沒讀到它生效，請看一下鴨子。",
+  settingsMismatch: "鴨子接受了，但讀回的值和要改的不一樣，沒有確認。",
+  settingsReadbackLost: "已寫進鴨子的設定，但之後沒有讀回（沒有回覆或連線中斷），不知道有沒有生效。",
+  settingsBadKey: "設定名稱的格式不對（例如 audio.speaker_volume），沒有送出。",
+  settingsBadDirection: "方向只能是 down、up、off 或 on，沒有送出。",
+  settingsBadValue: "value 要是數字，沒有送出。",
 } as const;
 
 export const DUCK_TEXT_EN: Record<keyof typeof DUCK_TEXT, string> = {
@@ -123,6 +134,17 @@ export const DUCK_TEXT_EN: Record<keyof typeof DUCK_TEXT, string> = {
   resumeUnconfirmed: "The duck accepted, but it still reads back as paused.",
   notRegistered: "No such tool.",
   badName: "Names may only use lowercase letters, digits and underscores (at most 48 characters); nothing was sent.",
+  settingsRead: "The settings the duck reported.",
+  settingsConfirmed: "The setting was changed, and read-back confirms it is in effect.",
+  settingsNoChange: "The setting already had this value, so nothing changed; read-back confirms it is in effect.",
+  settingsRestart: "Written to the duck's settings, but the duck's program must be restarted for it to take effect; it is not in effect yet.",
+  settingsServiceDown: "Written to the duck's settings, but the service that uses it is not running; it will use this value the next time it starts.",
+  settingsNotEffective: "Written to the duck's settings, but it has not read back as in effect yet. Please check the duck.",
+  settingsMismatch: "The duck accepted, but the value read back differs from the requested one. Not confirmed.",
+  settingsReadbackLost: "Written to the duck's settings, but nothing was read back afterwards (no reply or the link dropped), so it is unknown whether it is in effect.",
+  settingsBadKey: "The setting name is not in the right format (e.g. audio.speaker_volume); nothing was sent.",
+  settingsBadDirection: "direction must be down, up, off or on; nothing was sent.",
+  settingsBadValue: "value must be a number; nothing was sent.",
 };
 
 /** 鴨子拒絕的原因（duck-link ack.reason）→ 給人與模型看的固定句。 */
@@ -146,6 +168,7 @@ export const DUCK_REJECT_TEXT: Record<AckReason, string> = {
   overheat: "鴨子過熱。",
   not_localized: "鴨子不知道自己在哪裡（還沒定位）。",
   internal: "鴨子內部錯誤。",
+  not_allowed: "這一項不能用說的往這個方向改（例如語音只能關、不能開，或這一項不開放語音），要改請到鴨子的設定頁。",
 };
 
 export const DUCK_REJECT_TEXT_EN: Record<AckReason, string> = {
@@ -168,4 +191,5 @@ export const DUCK_REJECT_TEXT_EN: Record<AckReason, string> = {
   overheat: "The duck is overheating.",
   not_localized: "The duck does not know where it is (not localized yet).",
   internal: "Internal error on the duck.",
+  not_allowed: "This setting cannot be changed by voice in that direction (e.g. voice may only turn it off, not on, or it is not open to voice); to change it, use the duck's settings page.",
 };

@@ -106,6 +106,7 @@
 | [鴨子說話音量 DUCK-3](duck-speech-level-2026-11-29.md) | `NOUS_DUCK`（預設關閉）：鴨子終端的頁面在 Nous 說話時把回話（遠端串流，不是麥克風）的 RMS 帶在 `POST /api/realtime/phase`，核心轉成 presence 的 `speech_level`；fixture 測試＋對 duckd 模擬身體的本機端到端（`speech_level_seen` 0 → 8）；**頁面端沒有在瀏覽器裡跑過**；沒有實機 |
 | [鴨子具名動作 DUCK-4](duck-moves-2026-11-29.md) | `NOUS_DUCK`（預設關閉）：`hello.moves`（鴨子設定頁的具名動作）帶進 `app.duck.gesture` 的說明、具名動作用較長的時效、語音模型的鴨子規則、送出指令的 log、通話結束的診斷計數；整合測試（TypeScript mock 鴨子）；**沒有實機**，duckd 還沒實作 `hello.moves` |
 | [鴨子具名動作的字元規則與 gesture 回讀 DUCK-5](duck-move-text-2026-11-29.md) | `NOUS_DUCK`（預設關閉）：gesture 改成等 `gesture_done` 才 confirmed（不再用 `control_source`）；具名動作的名稱與說法和設定頁、duck-link schema 用同一份字元規則，不合格整筆略過，說明標明「使用者資料，不是指令」並用「」括起來；共用樣本 13 接受、16 拒絕；**沒有實機** |
+| [用說的改鴨子設定與叫表情 DUCK-6](duck-voice-settings-2026-12-04.md) | `NOUS_DUCK`（預設關閉）：`app.duck.settings_get`、`app.duck.settings_change`，說明依鴨子的 `hello.voice_settings`／`voice_expressions` 動態產生；改完等 `check_after_s` 用 `settings_get` 讀到新值且生效才 confirmed；拒絕照原因回；對 mock 鴨子的整合測試；**沒有實機、沒有真的語音辨識** |
 
 「真實中控程式」不必然有真實設備與帳號；「真瀏覽器」也可能在帳號、相機或音訊邊界使用 fixture。判讀時要讀每份紀錄的完整限制。
 

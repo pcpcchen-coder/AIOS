@@ -74,11 +74,11 @@ describe("static catalog (no configuration needed)", () => {
     expect(staticCatalog().map((e) => e.id)).toContain("app.voice_relay.send_intent");
   });
 
-  it("has 49 integration tools, 9 page tools, 16 hidden; counts are derived, not typed in", () => {
+  it("has 51 integration tools, 9 page tools, 16 hidden; counts are derived, not typed in", () => {
     const entries = staticCatalog();
     const integration = entries.filter((e) => e.kind === "integration");
     expect(integration).toHaveLength(ADAPTER_CATALOGS.reduce((n, a) => n + a.tools.length, 0));
-    expect(integration).toHaveLength(49);
+    expect(integration).toHaveLength(51);
     expect(entries.filter((e) => e.kind === "host").map((e) => e.id)).toEqual([...HOST_TOOL_NAMES]);
     expect(entries.filter((e) => e.hidden).map((e) => e.id)).toEqual([
       "app.mock.echo",

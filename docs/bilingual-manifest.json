@@ -200,8 +200,8 @@
       "source": "docs/Current_Implementation_Status.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/Current_Implementation_Status.en.md",
-      "sourceSha256": "08a86b5ccedbe33ff76e866e7ea7daae43b5f3873d8ffd72c710a079ba7c6768",
-      "translationSha256": "dabf90814c40a782948aaecd5f798ab7dd6628fc1c6fad6fa578d09ad8f791d5"
+      "sourceSha256": "6944a0714126fec047069449df171a5e5fb8788894f25663b381ccb0aeca9680",
+      "translationSha256": "50ac3fb873fac4bce582e4685294385cbfaf74b88f1bb77b1bcf5e8ddebec4ac"
     },
     {
       "source": "docs/README.md",
@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "ac20ad17650ec9f66b636e853f0694e4a6ae139486df27f312e0b0371bc3ac25",
-      "translationSha256": "6d3e3116d346d80e5bf6c4ae8a30e7749e212dab21bdb9a0a2b0c7a0780f76ca"
+      "sourceSha256": "83f93548b4c9c71680f75d8e30ef707869bbccfb8dcc6c8726d1b67f07059caf",
+      "translationSha256": "cc7c139363336f27f4870f6c80598b4f9a39e3d05d998c0c01330600f7350bae"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -573,6 +573,13 @@
       "translation": "docs/validation/duck-speech-level-2026-11-29.en.md",
       "sourceSha256": "fad3d3f154f8e4e7eadb49902f74717ccf2dc38efb100ba27cc5e3edea88dbd4",
       "translationSha256": "9487a4115a835ea6465452d823b0fd8fd7e251c2d2d344b0c041faf643465898"
+    },
+    {
+      "source": "docs/validation/duck-voice-settings-2026-12-04.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-voice-settings-2026-12-04.en.md",
+      "sourceSha256": "47f4fd1fd349030a00b97632880bdece948cd35deee5a80ce77e9e0391b55a7c",
+      "translationSha256": "4f0f5091a738b286ace38202a67b3f03b2b111094f39c531bed5ad42f2d37564"
     },
     {
       "source": "docs/validation/duck-voice-terminal-2026-11-26.md",
@@ -1089,8 +1096,8 @@
       "source": "prototype/ambient-shell/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "prototype/ambient-shell/README.en.md",
-      "sourceSha256": "dfd2a16d17c188702533c2fc800f9c8e3623a79aa2d8ade616fdcc8806bd187e",
-      "translationSha256": "3926b14a7342e6c807a4db31850dbe5d25bd19ef8cf4c7d904703a7c82b3650d"
+      "sourceSha256": "f94e144eea4bd388b3b4ef68dce34465571a6015f093f499b5ed3911b0f08a9b",
+      "translationSha256": "43e75b93ca4aecc534bc59f22fefb3dece6bf51b84962331cf9ec20964688a07"
     },
     {
       "source": "prototype/ambient-shell/desktop/README.md",

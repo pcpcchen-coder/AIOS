@@ -92,14 +92,14 @@ describe("NOUS_DUCK on", () => {
     expect(await upgradeStatus(url, { Host: `127.0.0.1:${handle.port + 1}` })).toBe(403);
 
     const statusOf = async () => ((await (await fetch(`${handle.url}/api/integrations/status`)).json()) as IntegrationStatusView).services.find((s) => s.service === "duck");
-    expect(await statusOf()).toMatchObject({ mock: false, model_tools: 6 });
+    expect(await statusOf()).toMatchObject({ mock: false, model_tools: 8 });
 
     duck = new MockDuck({ url, stateIntervalMs: 50 });
     await duck.connect();
     await until(() => logs.some((l) => l.includes("鴨子已連線")));
     // 健康狀態有 5 秒快取；等它反映「已連線、對面是模擬」。
     await until(async () => (await statusOf())?.health === "available", 8_000);
-    expect(await statusOf()).toMatchObject({ mock: true, health: "available", reason: "ok", model_tools: 6 });
+    expect(await statusOf()).toMatchObject({ mock: true, health: "available", reason: "ok", model_tools: 8 });
     // 既有的 HTTP 路由不受影響。
     expect((await fetch(`${handle.url}/api/settings`)).status).toBe(200);
   }, 15_000);
@@ -123,7 +123,7 @@ describe("through the real Dispatcher (fixture duck)", () => {
       await until(() => hub.snapshot().state !== null);
       const ail = createIntegrations({ enabled: true, services: ["duck"], soloistPort: 19090 }, () => undefined, undefined, { duck: hub })!;
       // 模型看到的只有第一階段的六個工具。
-      expect(ail.registry.functionSpecs("live").map((t) => t.name).sort()).toEqual(["app__duck__express", "app__duck__gesture", "app__duck__look", "app__duck__status", "app__duck__stop", "app__duck__track"]);
+      expect(ail.registry.functionSpecs("live").map((t) => t.name).sort()).toEqual(["app__duck__express", "app__duck__gesture", "app__duck__look", "app__duck__settings_change", "app__duck__settings_get", "app__duck__status", "app__duck__stop", "app__duck__track"]);
       const signal = new AbortController().signal;
       const look = await ail.dispatcher.execute({ tool: "app__duck__look", args: { head_yaw: 0.2, duration_s: 0.5 }, route: "live", actor: "agent", sessionId: "s1", signal });
       expect(look).toMatchObject({ ok: true, status: "confirmed", data: { mock: true, reached: true } });
