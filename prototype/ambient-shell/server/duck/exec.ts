@@ -270,6 +270,28 @@ export async function missionReadback(ctx: ReadbackContext, text: { confirmed: s
  * presence：語音工作階段的真實狀態 → 鴨子（回讀 state.presence）。不是模型工具；由 PresenceDriver 呼叫。
  * 放在這裡而不是 Adapter 上：只要 duck-link 開著就能用，不需要 duck adapter 有註冊。
  */
+/**
+ * DUCK-7：說話時的情緒表情（Nous Duck ADR-0023）。不是模型工具：鴨子終端的頁面依 Nous 回話的逐字稿逐句判斷情緒，
+ * 核心轉成 express（until: speech_end）。鴨子說完（離開 speaking）就回到對話狀態的表情；duration_s 是這句估計念多久。
+ * 鴨子的 hello 沒有宣告 speech_emotions（舊版 duckd 會拒收 until）或沒宣告這個表情時不送。
+ */
+export function sendDuckSpeechEmotion(link: DuckLink, expression: string, durationS: number, signal?: AbortSignal, timing: DuckTiming = DUCK_TIMING): Promise<ToolResult> {
+  if (!link.snapshot().hello?.speech_emotions?.includes(expression)) {
+    return Promise.resolve(finish(link, timing, "refused", DUCK_TEXT.speechEmotionNotOffered, { reason: "unavailable", data: { sent: false } }));
+  }
+  return runDuckCommand(
+    link,
+    {
+      action: "express",
+      params: { expression, until: "speech_end", duration_s: durationS },
+      ttlMs: 2_000,
+      ...(signal ? { signal } : {}),
+      readback: stateReadback((s) => s.expression === expression, { confirmed: DUCK_TEXT.expressConfirmed, unconfirmed: DUCK_TEXT.expressUnconfirmed }),
+    },
+    timing,
+  );
+}
+
 export function sendDuckPresence(link: DuckLink, state: PresenceState, speechLevel?: number, signal?: AbortSignal, timing: DuckTiming = DUCK_TIMING): Promise<ToolResult> {
   return runDuckCommand(
     link,

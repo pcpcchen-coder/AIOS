@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createServer } from "node:net";
 import { parseEnv } from "node:util";
 import { createApp } from "./app.ts";
-import { sendDuckPresence } from "./duck/exec.ts";
+import { sendDuckPresence, sendDuckSpeechEmotion } from "./duck/exec.ts";
 import { DuckLinkHub } from "./duck/link.ts";
 import { PresenceDriver } from "./duck/presence.ts";
 import { createPresenceBridge } from "./duck/session-bridge.ts";
@@ -328,7 +328,17 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   const duckLink = config.duck.enabled ? new DuckLinkHub({ log: (line) => log(`鴨子：${line}`) }) : null;
   // DUCK-3：說話音量約 10 Hz（頁面每 100 ms 回報一次、變化夠大才送）；driver 再以 0.05 一格、變化 0.1 才轉送給鴨子。
   const duckPresence = duckLink ? new PresenceDriver({ send: (state, level) => sendDuckPresence(duckLink, state, level), log: (line) => log(`鴨子：${line}`), levelIntervalMs: 100 }) : null;
-  const duckBridge = duckPresence ? createPresenceBridge({ handle: (event) => duckPresence.handle(event) }) : null;
+  // DUCK-7：說話時的情緒表情。鴨子沒宣告 speech_emotions 就不送；失敗只記一行（不影響通話、不重送：下一句會再送）。
+  const duckBridge = duckPresence && duckLink ? createPresenceBridge({
+    handle: (event) => duckPresence.handle(event),
+    emotion: (expression, durationS) => {
+      void sendDuckSpeechEmotion(duckLink, expression, durationS)
+        .then((result) => {
+          if (result.status !== "confirmed" && (result.data as { sent?: boolean } | undefined)?.sent !== false) log(`鴨子：說話情緒 ${expression} ${result.status}`);
+        })
+        .catch(() => undefined);
+    },
+  }) : null;
   const duckWakes = duckLink ? new DuckWakeGate() : null;
   // 鴨子（重新）連上時把目前的 presence 再送一次：它不知道 Nous 這時候在做什麼。
   duckLink?.onLink((change) => {
@@ -537,7 +547,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     terminals,
     ...(duckBridge ? { voiceSessionObserver: (event) => duckBridge.observe(event) } : {}),
     // DUCK-2：鴨子當語音終端。喚醒權杖的核對與鴨子終端頁面回報的語音狀態（→ presence，有真的 speaking）。
-    ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => duckBridge.observe({ kind: "phase", sessionId, phase }), onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }) } } : {}),
+    ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => duckBridge.observe({ kind: "phase", sessionId, phase }), onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }) } } : {}),
     terminalDisplay: new TerminalDisplay(),
     store,
     runner,

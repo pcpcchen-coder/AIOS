@@ -896,6 +896,7 @@
   "眼睛已換成這個表情。": "The eyes now show this expression.",
   "鴨子已接受，但讀回的表情不符，請看一下鴨子。": "The duck accepted, but the expression read back does not match. Please check the duck.",
   "鴨子的表情清單裡沒有這個名稱，沒有送出。": "That name is not in the duck's expression list; nothing was sent.",
+  "鴨子沒有宣告會用這個表情表現說話的情緒（舊版鴨子或沒有眼睛），沒有送出。": "The duck has not offered this expression for speech emotion (older duck or no eyes); nothing was sent.",
   "跟隨設定已生效。": "The tracking setting is in effect.",
   "鴨子已接受，但讀回的跟隨狀態不符。": "The duck accepted, but the tracking state read back does not match.",
   "鴨子回報的位置。": "The location reported by the duck.",

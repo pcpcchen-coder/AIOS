@@ -1,5 +1,6 @@
 import type { SessionLifecycleEvent } from "../realtime-routes.ts";
 import type { DuckReportPhase } from "../../shared/duck-terminal.ts";
+import type { DuckSpeechEmotion } from "../../shared/duck-speech-emotion.ts";
 import type { VoiceSessionEvent } from "./presence.ts";
 
 // DUCK-1（D4a）：核心看得到的工作階段事件 → 鴨子 presence 的輸入事件。
@@ -13,6 +14,8 @@ import type { VoiceSessionEvent } from "./presence.ts";
 
 export interface PresenceBridgeOptions {
   handle: (event: VoiceSessionEvent) => void;
+  /** DUCK-7：轉送「這句話的情緒」（給鴨子的 express until: speech_end）。未提供時情緒回報不理。 */
+  emotion?: (expression: DuckSpeechEmotion, durationS: number) => void;
   /** 決定開始之後多久沒連上就當作沒有這通（預設 60 秒，等於 RealtimeSessions 的 pendingTtlMs 預設值）。 */
   pendingMs?: number;
 }
@@ -31,7 +34,15 @@ export interface PageLevelEvent {
   rms: number;
 }
 
-export function createPresenceBridge(options: PresenceBridgeOptions): { observe(event: SessionLifecycleEvent | PagePhaseEvent | PageLevelEvent): void; dispose(): void } {
+/** DUCK-7：鴨子終端的頁面依 Nous 回話的逐字稿判斷的「這句話的情緒」與這句估計念多久（秒）。 */
+export interface PageEmotionEvent {
+  kind: "emotion";
+  sessionId: string;
+  expression: DuckSpeechEmotion;
+  durationS: number;
+}
+
+export function createPresenceBridge(options: PresenceBridgeOptions): { observe(event: SessionLifecycleEvent | PagePhaseEvent | PageLevelEvent | PageEmotionEvent): void; dispose(): void } {
   const pendingMs = options.pendingMs ?? 60_000;
   const pending = new Map<string, ReturnType<typeof setTimeout>>();
   const active = new Set<string>();
@@ -69,6 +80,11 @@ export function createPresenceBridge(options: PresenceBridgeOptions): { observe(
           // 只收進行中的工作階段；presence driver 只在 speaking 時採用、並自己節流。
           if (!active.has(event.sessionId)) break;
           options.handle({ kind: "speech_level", rms: event.rms });
+          break;
+        case "emotion":
+          // 只收進行中、而且有頁面回報語音狀態的工作階段（情緒只在鴨子終端的通話裡有意義）。
+          if (!active.has(event.sessionId) || !pageReported.has(event.sessionId)) break;
+          options.emotion?.(event.expression, event.durationS);
           break;
         case "phase":
           // 頁面可能在核心記到「連上」之前就先回報（connecting）；已經結束的工作階段的回報不理。

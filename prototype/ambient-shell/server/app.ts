@@ -22,6 +22,7 @@ import { cameraPreviewDisabledReason, describeMenuPrefs } from "../shared/menu-p
 import { DEFAULT_VOICE_PREFS, type VoicePrefs, type VoicePrefsPatch } from "../shared/voice-prefs.ts";
 import { allowedHosts, checkRequest } from "./http-guard.ts";
 import { isDuckReportLevel, isDuckReportPhase, type DuckReportPhase } from "../shared/duck-terminal.ts";
+import { isDuckEmotionDuration, isDuckSpeechEmotion, type DuckSpeechEmotion } from "../shared/duck-speech-emotion.ts";
 import { ApiKeyRoute, FallbackRequired, RealtimeSessions, RouteStartError, SessionError, type RealtimeRoute, type SessionLifecycleEvent } from "./realtime-routes.ts";
 import type { CodexAuth } from "./codex-auth.ts";
 import {
@@ -219,6 +220,8 @@ export interface AppOptions {
     onPhase(sessionId: string, phase: DuckReportPhase): void;
     /** DUCK-3：Nous 說話時頁面量到的回話音量（RMS 0～1，不是麥克風）。 */
     onLevel?(sessionId: string, rms: number): void;
+    /** DUCK-7：Nous 說話時頁面依逐字稿判斷的「這句話的情緒」與這句估計念多久（秒）。只有名稱與秒數，沒有文字。 */
+    onEmotion?(sessionId: string, expression: DuckSpeechEmotion, durationS: number): void;
   };
   /** DN-3：終端機的螢幕狀態（頁面回報、Pi 的 aios-display 讀）。未提供時兩條路由 404。 */
   terminalDisplay?: { report(id: string, screen: ScreenState): void; requestWindow(id: string, mode: WindowMode): void; view(id: string): { screen: ScreenState; fresh: boolean; window: WindowMode | null } };
@@ -642,9 +645,15 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
       // DUCK-3：說話中可以多帶 rms（Nous 回話的音量，0～1）。帶了 rms 的回報只更新音量，不重送階段。
       const hasLevel = body.rms !== undefined;
       if (hasLevel && (body.phase !== "speaking" || !isDuckReportLevel(body.rms))) throw new HttpError(400, "rms must be 0..1 and only while speaking");
+      // DUCK-7：說話中可以改帶 emotion（這句話的情緒名稱）與 duration_s（這句估計念多久）。只更新情緒，不重送階段；和 rms 不能同時帶。
+      const hasEmotion = body.emotion !== undefined;
+      if (hasEmotion && (body.phase !== "speaking" || hasLevel || !isDuckSpeechEmotion(body.emotion) || !isDuckEmotionDuration(body.duration_s))) {
+        throw new HttpError(400, "emotion must be a speech emotion with duration_s 0..30, only while speaking, without rms");
+      }
       if (!sessions!.isOwner(sessionId, owner)) throw new HttpError(403, "not the session owner");
       if (pageSource(req.headers["x-nous-terminal"]) === options.duck.terminal) {
         if (hasLevel) options.duck.onLevel?.(sessionId, body.rms as number);
+        else if (hasEmotion) options.duck.onEmotion?.(sessionId, body.emotion as DuckSpeechEmotion, body.duration_s as number);
         else options.duck.onPhase(sessionId, body.phase);
       }
       return sendJson(res, 200, { ok: true });
