@@ -121,6 +121,8 @@ export class MockDuck {
   private onDock = false;
   /** 收到的每一則指令（測試檢查用）。 */
   readonly received: CommandMessage[] = [];
+  /** 收到的 Nous hello（連線時一則，之後重送的也記；測回讀用）。 */
+  readonly nousHellos: Record<string, unknown>[] = [];
 
   /** DUCK-6：說法表改了就重送 hello。 */
   setVoice(voiceSettings: VoiceSetting[] | undefined, voiceExpressions?: VoiceExpression[]): void {
@@ -316,6 +318,7 @@ export class MockDuck {
       if (!this.options.muteHeartbeatEcho) this.send({ type: "heartbeat", seq: message.seq, echo_of: message.seq });
       return;
     }
+    if (message.type === "hello" && message.role === "nous") this.nousHellos.push(message as unknown as Record<string, unknown>);
     if (message.type === "command") this.onCommand(message);
   }
 

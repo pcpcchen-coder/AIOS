@@ -37,9 +37,15 @@ What the records show (all read-only):
 
 The Mac's cap is 20 s so that after a false wake the microphone is not streamed out for long (17 §5.7). Raising the duck path to 60 s is the user's own decision. The cost: after a false wake (for example triggered by the TV) with nobody speaking, the call can take up to 60 s to end by itself, and for that whole time the duck's microphone audio keeps going to the realtime voice service and keeps being billed. Between 10 and 20 s the risk is the same as before.
 
-## How the duck settings page can tell whether Nous uses the value
+## How the duck settings page can tell whether Nous uses the value (read-back)
 
-There is currently **no suitable place** for Nous to tell the duck "I am using this value": Nous's `hello` is sent once at the start of the connection, before the duck's `hello` arrives, and duck-link has no reply to `hello`. No protocol field was added for this. What the duck settings page can honestly say today is "Nous will use this value from the next wake call (needs a Nous version that includes this change)". On the Mac the log line above confirms it. Showing real confirmation on the settings page would need a separate protocol design (for example Nous re-sending `hello` with the value it adopted) and belongs to a later batch.
+Following the duck side's mechanism (Nous Duck repo PR #153; both sides may carry `hello.wake_silence_s`):
+
+- Nous's own `hello` carries **the value it is using now**. The one sent on connection carries the value at that moment; after a duck `hello`, if the value in use differs from what the duck last received from Nous, Nous **re-sends its own `hello`** (`DuckLinkHub.setHelloFields`, `resendHello`).
+- The duck settings page shows "in effect" only when the value Nous reports equals the value the duck sent. A Nous `hello` without the field means an older Nous.
+- The new value applies from the **next wake call**; a call in progress keeps its value, because the page reads it only when a call starts.
+- A duck value outside 10–60 makes the whole `hello` fail the schema (both sides use the same schema), and Nous keeps the value it had. The core also has its own guard: an invalid value is not used and one line is logged.
+- AIOS's `shared/duck-link.v0.schema.json` and `tests/fixtures/duck-link/*.jsonl` are synced from PR #153 (`c999fd2`). The only differences are this field and the four new examples: one duck hello, one Nous hello carrying 25, and two invalid lines.
 
 ## Not done, follow-ups
 
@@ -47,7 +53,7 @@ There is currently **no suitable place** for Nous to tell the duck "I am using t
 
 ## Tests
 
-6 new tests in `tests/duck-terminal.test.ts` (28 passing in all); the fake duck (`tests/fixtures/mock-duck.ts`) can carry `wake_silence_s` and re-send `hello`:
+7 new tests in `tests/duck-terminal.test.ts` (29 passing in all); the fake duck (`tests/fixtures/mock-duck.ts`) can carry `wake_silence_s`, re-send `hello`, and records the Nous hellos it receives:
 
 | What | Result |
 |---|---|
@@ -56,6 +62,7 @@ There is currently **no suitable place** for Nous to tell the duck "I am using t
 | Source priority | The duck's 30 beats the environment's 15; missing, 5, 61, 20.5 or a string falls back to the environment |
 | Replaying that call with a fake clock | With the 10 s default, the call is still open 5.4 s after listening and stops counting once the user speaks; with real silence it ends once, at 10 s |
 | Core wiring (`startNous`, fake duck) | With `NOUS_DUCK_WAKE_SILENCE_S=15`, the duck terminal page's `settings.duck` is `{ terminal: true, wake_silence_s: 15 }`; the default is 10 |
-| The duck settings page's value (`startNous`, fake duck) | Duck `hello` with 30, environment 15: the page gets 30; the duck re-sends 45: the page immediately gets `settings.updated` with 45; re-sending 5: not used, one log line, back to 15; then an invalid 99 (still 15) pushes nothing |
+| The duck settings page's value and read-back (`startNous`, fake duck) | Duck `hello` with 30, environment 15: the page gets 30; Nous's hellos carry 15 (on connection), then 30 (re-sent after the duck's); the duck re-sends 45: the page immediately gets `settings.updated` with 45 and Nous re-sends 45; the duck omits the field: back to 15 and Nous re-sends 15; a hello with no change in this value (the move list changed): no settings push, no Nous hello re-send |
+| Schema | Duck hello with 10, 25, 60 passes; 5, 9, 61, 12.5 are refused; Nous hello with 25 passes |
 
-Verification level: unit tests and fixtures (fake duck, fetch as the page). **The page has not run in a browser; no real hardware, no real speech.** **The duck side (`hello.wake_silence_s`) is not implemented yet**; this was tested against the fake duck using the interface the integration line set. Confirming it on the real duck needs: the duck side implemented and deployed; a restart of the dev server (the page is built at startup); a reload of the duck terminal page on the Pi. Then change the seconds on the settings page, wake the duck, and speak after it finishes lifting its head.
+Verification level: unit tests and fixtures (fake duck, fetch as the page). **The page has not run in a browser; no real hardware, no real speech.** The duck side (PR #153) is not merged or deployed yet; this was tested against the fake duck following its protocol notes, **never against the real duckd**. Confirming it on the real duck needs: the duck side implemented and deployed; a restart of the dev server (the page is built at startup); a reload of the duck terminal page on the Pi. Then change the seconds on the settings page, wake the duck, and speak after it finishes lifting its head.

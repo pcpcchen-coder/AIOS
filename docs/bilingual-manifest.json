@@ -200,8 +200,8 @@
       "source": "docs/Current_Implementation_Status.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/Current_Implementation_Status.en.md",
-      "sourceSha256": "796027d0e54fae74090dc47f043a9a7d1a4930ac213e1b0e8b296c126318eb0e",
-      "translationSha256": "4bc0ff43d799e9faee85977e69b9420e9202b8c5ec7438cb64aa3ee3173772e3"
+      "sourceSha256": "668d0a4fae2d28c7f46bb07fc4b920c4e9aee071a4bbb82b1a51d0541b68d8fc",
+      "translationSha256": "e4458e52c3d43bb9fd130d007e54f75d2d4b6e8d40d9c2e82bed8b59a19a1edf"
     },
     {
       "source": "docs/README.md",
@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "fde4b387371c2908ebbb97306feaf558b6f92c2b224fb441683f31419649c7e0",
-      "translationSha256": "97f0fa3cc9d6ee67855449384cdbf6b8fd56fa74e9f749db8e86033f5d217d68"
+      "sourceSha256": "f0cbf46788cea4a28aa2247ef96acda431b5abe638392b24df5a35a3c5407bce",
+      "translationSha256": "83a0f27f94730255c69ef02ebd428b1ddb1da338aae5a26a8131f04eed9f3243"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -599,8 +599,8 @@
       "source": "docs/validation/duck-wake-silence-2026-12-04.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-wake-silence-2026-12-04.en.md",
-      "sourceSha256": "7eb18bae7d757cc07b1e2b0d19c68bfee697445eda6be3e527367caabb6422ba",
-      "translationSha256": "1997b1b8f5399d4837bc8f568be4eb26e5d74c43088ada4cc8c86119d430fd2d"
+      "sourceSha256": "c9818ed61f97656ec2d1642a6c73373b42b9c019318e22531cc6fcd4ebe4aaea",
+      "translationSha256": "685ae565ba8b1725d58f27eb9afeec632aa5d3471f30e6cfd5cb353f26ca74a0"
     },
     {
       "source": "docs/validation/evidence/brain-distance-2026-10-22/brief.md",

@@ -345,17 +345,21 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   duckLink?.onLink((change) => {
     if (change.up) duckPresence?.resend();
   });
-  // 鴨子設定頁的「喚醒後等你開口」（hello.wake_silence_s）：以鴨子的為準；值變了就推給鴨子終端的頁面（下一通喚醒就用新值）。
+  // 鴨子設定頁的「喚醒後等你開口」（hello.wake_silence_s）：以鴨子的為準；值變了就推給鴨子終端的頁面（下一通喚醒就用新值，
+  // 進行中的通話不變）。回讀：Nous 自己的 hello 帶「現在在用的秒數」，和鴨子上次收到的不同就重送（鴨子設定頁靠它顯示已生效）。
   const duckWakeSilence = (): { seconds: number; source: "duck" | "config" } => resolveDuckWakeSilence(duckLink?.snapshot().hello?.wake_silence_s, config.duck.wakeSilenceS);
+  duckLink?.setHelloFields(() => ({ wake_silence_s: duckWakeSilence().seconds }));
   let duckWakeSilenceSeen: number | null = null;
   duckLink?.onHello((hello) => {
     const raw = hello.wake_silence_s;
     if (raw !== undefined && !isDuckWakeSilence(raw)) log(`鴨子：hello 的 wake_silence_s 不合法（要 ${DUCK_WAKE_SILENCE_MIN_S}～${DUCK_WAKE_SILENCE_MAX_S} 的整數），用 ${config.duck.wakeSilenceS} 秒`);
     const { seconds, source } = duckWakeSilence();
-    if (seconds === duckWakeSilenceSeen) return;
-    duckWakeSilenceSeen = seconds;
-    log(`鴨子：喚醒後等使用者開口 ${seconds} 秒（${source === "duck" ? "鴨子設定頁" : "NOUS_DUCK_WAKE_SILENCE_S 或預設"}）`);
-    notify();
+    if (seconds !== duckWakeSilenceSeen) {
+      duckWakeSilenceSeen = seconds;
+      log(`鴨子：喚醒後等使用者開口 ${seconds} 秒（${source === "duck" ? "鴨子設定頁" : "NOUS_DUCK_WAKE_SILENCE_S 或預設"}）`);
+      notify();
+    }
+    if (duckLink.nousHello()?.wake_silence_s !== seconds) duckLink.resendHello();
   });
   const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
   // PRO-2：CAL-1 有註冊時，認出行程擁有者（George）才說今天的行程（核心自己讀，不經模型）。

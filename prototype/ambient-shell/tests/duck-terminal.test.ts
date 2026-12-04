@@ -9,6 +9,7 @@ import { ChatGPTAuth } from "../server/chatgpt-auth.ts";
 import { ChatGPTExecutor } from "../server/chatgpt-executor.ts";
 import { parseDuckTerminal, parseDuckWakeSilence } from "../server/config.ts";
 import { PresenceDriver } from "../server/duck/presence.ts";
+import { createValidator } from "../server/duck/schema.ts";
 import { createPresenceBridge } from "../server/duck/session-bridge.ts";
 import { DuckWakeGate } from "../server/duck/wake-gate.ts";
 import { MockExecutor } from "../server/mock-executor.ts";
@@ -627,32 +628,48 @@ describe("核心接線：duck-link 的 wake_word 事件 → 鴨子終端頁面�
     expect(hello.settings.duck).toEqual({ terminal: true, wake_silence_s: 15 });
   });
 
-  it("the duck settings page's value (hello.wake_silence_s) wins over the env; a re-sent hello reaches the page right away", async () => {
+  it("the duck settings page's value (hello.wake_silence_s) wins over the env; a re-sent hello reaches the page and Nous reads it back in its own hello", async () => {
     const { handle, logs } = await boot({ NOUS_DUCK_WAKE_SILENCE_S: "15" }, { wakeSilenceS: 30 });
     await waitLog(logs, "喚醒後等使用者開口 30 秒（鴨子設定頁）");
+    const nousValues = () => duck!.nousHellos.map((h) => h.wake_silence_s);
+    const until = async (ok: () => boolean) => {
+      for (const start = Date.now(); !ok(); ) {
+        if (Date.now() - start > 3_000) throw new Error(`not reached; nous hellos: ${JSON.stringify(nousValues())}`);
+        await new Promise((r) => setTimeout(r, 10));
+      }
+    };
+    // 回讀：連線時 Nous 的 hello 帶當時在用的 15（還沒收到鴨子的值）；收到鴨子的 30 後重送 30。
+    await until(() => nousValues().at(-1) === 30);
+    expect(nousValues()).toEqual([15, 30]);
     const page = await openSse(`${handle.url}/api/events?terminal=duck`);
     closers.push(page.close);
     const hello = (await page.next((e) => e.type === "hello")) as Extract<ServerEvent, { type: "hello" }>;
     expect(hello.settings.duck).toEqual({ terminal: true, wake_silence_s: 30 });
-    // 設定頁改成 45：鴨子重送 hello，頁面收到 settings.updated（下一通喚醒就用新值，頁面不用重新載入）。
+    // 設定頁改成 45：鴨子重送 hello → 頁面收到 settings.updated（下一通喚醒就用新值，頁面不用重新載入）、Nous 重送 hello 帶 45。
     duck!.setWakeSilence(45);
     const updated = (await page.next((e) => e.type === "settings.updated" && e.settings.duck?.wake_silence_s === 45)) as Extract<ServerEvent, { type: "settings.updated" }>;
     expect(duckWakeSilenceMs(updated.settings.duck)).toBe(45_000);
-    // 不合法的值（Mac 的 5 秒、超過 60）：不用，記一行，回到環境變數的 15。
-    duck!.setWakeSilence(5);
+    await until(() => nousValues().at(-1) === 45);
+    // 鴨子不帶這個欄位（舊版或拿掉）：回到環境變數的 15，回讀也是 15。
+    duck!.setWakeSilence(undefined);
     await page.next((e) => e.type === "settings.updated" && e.settings.duck?.wake_silence_s === 15);
-    await waitLog(logs, "hello 的 wake_silence_s 不合法（要 10～60 的整數），用 15 秒");
-    // 一樣的值再送一次不重推。
-    const before = page.events.filter((e) => e.type === "settings.updated").length;
-    const bad = () => logs.filter((l) => l.includes("hello 的 wake_silence_s 不合法")).length;
-    const badBefore = bad();
-    duck!.setWakeSilence(99);
-    for (const start = Date.now(); bad() === badBefore; ) {
-      if (Date.now() - start > 3_000) throw new Error("second invalid hello not seen");
-      await new Promise((r) => setTimeout(r, 10));
-    }
-    await new Promise((r) => setTimeout(r, 100));
-    expect(page.events.filter((e) => e.type === "settings.updated").length).toBe(before);
+    await until(() => nousValues().at(-1) === 15);
+    // 值沒變的 hello（例如動作清單改了）：不重推設定、不重送 Nous hello。
+    const pushes = page.events.filter((e) => e.type === "settings.updated").length;
+    const sent = duck!.nousHellos.length;
+    duck!.setMoves([{ name: "look_up", label: "抬頭", phrases: ["抬頭"] }]);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(page.events.filter((e) => e.type === "settings.updated").length).toBe(pushes);
+    expect(duck!.nousHellos.length).toBe(sent);
+    expect(nousValues()).toEqual([15, 30, 45, 15]);
+  });
+
+  it("a duck hello with an out-of-range wake_silence_s is refused by the schema (both sides use the same rule)", () => {
+    const v = createValidator();
+    const base = { protocol_version: "0.1", type: "hello", sent_at_ms: 1, role: "duck", software: "t" };
+    for (const ok of [10, 25, 60]) expect(v.validate({ ...base, wake_silence_s: ok }).ok).toBe(true);
+    for (const bad of [5, 9, 61, 12.5]) expect(v.validate({ ...base, wake_silence_s: bad }).ok).toBe(false);
+    expect(v.validate({ ...base, role: "nous", wake_silence_s: 25 }).ok).toBe(true);
   });
 
   it("NOUS_DUCK_TERMINAL picks which page is the duck's", async () => {

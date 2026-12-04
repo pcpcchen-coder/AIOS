@@ -123,6 +123,10 @@ export class DuckLinkHub implements DuckLink {
 
   private hello: HelloMessage | null = null;
   private state: StateMessage | null = null;
+  /** Nous 自己 hello 的額外欄位（例如目前在用的 wake_silence_s，回讀用）。每次送 hello 時重算。 */
+  private helloFields: () => Partial<HelloMessage> = () => ({});
+  /** 每條連線最後一次送出的 Nous hello（鴨子看到的是這一份）。 */
+  private readonly sentHello = new WeakMap<WebSocket, HelloMessage>();
   private stateAt: number | null = null;
   private rttMs: number | null = null;
   private connectedAt: number | null = null;
@@ -224,7 +228,7 @@ export class DuckLinkHub implements DuckLink {
       ws.close(CLOSE.badHello, "hello timeout");
     }, this.helloTimeoutMs);
 
-    this.transmit(ws, { protocol_version: PROTOCOL_VERSION, type: "hello", sent_at_ms: this.now(), role: "nous", software: this.software });
+    this.sendNousHello(ws);
 
     ws.on("message", (raw, isBinary) => {
       if (isBinary) {
@@ -358,6 +362,28 @@ export class DuckLinkHub implements DuckLink {
     for (const w of [...this.waiters]) w.finish("link_lost");
     this.log(`鴨子連線結束（${reason}）`);
     for (const l of this.linkListeners) l({ up: false, reason });
+  }
+
+  private sendNousHello(ws: WebSocket): boolean {
+    const hello: HelloMessage = { ...this.helloFields(), protocol_version: PROTOCOL_VERSION, type: "hello", sent_at_ms: this.now(), role: "nous", software: this.software };
+    const sent = this.transmit(ws, hello as unknown as Record<string, unknown>);
+    if (sent) this.sentHello.set(ws, hello);
+    return sent;
+  }
+
+  /** 設定 Nous hello 的額外欄位（只用於 role=nous 時協定允許的欄位，例如 wake_silence_s）。 */
+  setHelloFields(fields: () => Partial<HelloMessage>): void {
+    this.helloFields = fields;
+  }
+
+  /** 目前這隻鴨子最後收到的 Nous hello；沒有連線時是 null。 */
+  nousHello(): HelloMessage | null {
+    return this.duck ? (this.sentHello.get(this.duck) ?? null) : null;
+  }
+
+  /** 對目前這隻鴨子重送 Nous 的 hello（欄位重算）。沒有連線或沒送出時回 false。 */
+  resendHello(): boolean {
+    return this.duck ? this.sendNousHello(this.duck) : false;
   }
 
   private transmit(ws: WebSocket, message: Record<string, unknown>): boolean {
