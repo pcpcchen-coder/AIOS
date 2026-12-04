@@ -1,5 +1,4 @@
-import { DEFAULT_DUCK_TERMINAL, DEFAULT_DUCK_WAKE_SILENCE_S, isDuckWakeSilence } from "../shared/duck-terminal.ts";
-import { WAKE_SILENCE_OPTIONS_S } from "../shared/wake.ts";
+import { DEFAULT_DUCK_TERMINAL, DEFAULT_DUCK_WAKE_SILENCE_S, DUCK_WAKE_SILENCE_MAX_S, DUCK_WAKE_SILENCE_MIN_S, isDuckWakeSilence } from "../shared/duck-terminal.ts";
 import { isTerminalId } from "../shared/terminal.ts";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -327,12 +326,12 @@ export function parseDuckTerminal(value: string | undefined): string {
   return id;
 }
 
-/** 鴨子喚醒後等使用者開口的秒數（NOUS_DUCK_WAKE_SILENCE_S）：沒設定時 10 秒；只能是 3、5、8、10、15 或 20。 */
+/** 鴨子喚醒後等使用者開口的秒數（NOUS_DUCK_WAKE_SILENCE_S）：沒設定時 10 秒；只能是 10～60 的整數。鴨子 hello 帶了合法值時以鴨子的為準。 */
 export function parseDuckWakeSilence(value: string | undefined): number {
   const raw = value?.trim();
   if (!raw) return DEFAULT_DUCK_WAKE_SILENCE_S;
   const n = Number(raw);
-  if (!isDuckWakeSilence(n)) throw new Error(`NOUS_DUCK_WAKE_SILENCE_S 必須是 ${WAKE_SILENCE_OPTIONS_S.join("、")} 其中一個（秒）："${raw.slice(0, 20)}"`);
+  if (!isDuckWakeSilence(n)) throw new Error(`NOUS_DUCK_WAKE_SILENCE_S 必須是 ${DUCK_WAKE_SILENCE_MIN_S}～${DUCK_WAKE_SILENCE_MAX_S} 的整數（秒）："${raw.slice(0, 20)}"`);
   return n;
 }
 

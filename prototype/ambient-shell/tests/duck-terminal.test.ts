@@ -17,13 +17,13 @@ import { ProviderManager } from "../server/providers.ts";
 import type { Readiness, RealtimeRoute, RouteCall, SessionLifecycleEvent } from "../server/realtime-routes.ts";
 import { TaskRunner } from "../server/runner.ts";
 import { TaskStore } from "../server/store.ts";
-import { DEFAULT_DUCK_WAKE_SILENCE_S, DUCK_LEVEL_INTERVAL_MS, DUCK_WAKE_TOKEN, duckWakeSilenceMs, type DuckReportPhase } from "../shared/duck-terminal.ts";
+import { DEFAULT_DUCK_WAKE_SILENCE_S, DUCK_LEVEL_INTERVAL_MS, DUCK_WAKE_TOKEN, duckWakeSilenceMs, resolveDuckWakeSilence, type DuckReportPhase } from "../shared/duck-terminal.ts";
 import { toolResult } from "../shared/integrations.ts";
 import { billingLine } from "../shared/realtime-route.ts";
 import type { RealtimeBaseInfo, ServerEvent, SettingsView } from "../shared/types.ts";
 import { DuckWakeWatch } from "../src/duck-wake-watch.ts";
 import { DuckSpeechLevel } from "../src/duck-speech-level.ts";
-import { MockDuck } from "./fixtures/mock-duck.ts";
+import { MockDuck, type MockDuckOptions } from "./fixtures/mock-duck.ts";
 
 // DUCK-2：鴨子當語音終端。鴨子本機的喚醒（duck-link 的 wake_word 事件）→ 核心對鴨子終端的頁面送 SSE voice.request →
 // 頁面帶著一次性權杖開始 wake_word 通話；頁面回報的語音狀態 → 鴨子的互動狀態（有真的 speaking）。
@@ -224,19 +224,24 @@ describe("DuckSpeechLevel（DUCK-3：Nous 說話時回報回話音量；只看�
 });
 
 describe("鴨子喚醒後等使用者開口的秒數（NOUS_DUCK_WAKE_SILENCE_S → settings.duck.wake_silence_s）", () => {
-  it("defaults to 10 s (longer than the Mac's 5 s: the duck lifts its head first); only the menu values are accepted", () => {
+  it("defaults to 10 s (longer than the Mac's 5 s: the duck lifts its head first); whole seconds 10..60 are accepted", () => {
     expect(DEFAULT_DUCK_WAKE_SILENCE_S).toBe(10);
     expect(parseDuckWakeSilence(undefined)).toBe(10);
     expect(parseDuckWakeSilence("  ")).toBe(10);
     expect(parseDuckWakeSilence(" 15 ")).toBe(15);
-    for (const ok of ["3", "5", "8", "10", "15", "20"]) expect(parseDuckWakeSilence(ok)).toBe(Number(ok));
-    for (const bad of ["0", "4", "30", "-5", "10.5", "ten", "1e1x"]) expect(() => parseDuckWakeSilence(bad)).toThrow(/NOUS_DUCK_WAKE_SILENCE_S/);
+    for (const ok of ["10", "11", "30", "45", "60"]) expect(parseDuckWakeSilence(ok)).toBe(Number(ok));
+    for (const bad of ["0", "3", "5", "9", "61", "-5", "10.5", "ten", "1e1x"]) expect(() => parseDuckWakeSilence(bad)).toThrow(/NOUS_DUCK_WAKE_SILENCE_S/);
   });
 
   it("the page uses the core's value; a missing or bad value falls back to 10 s (never the Mac's 5 s)", () => {
     expect(duckWakeSilenceMs({ wake_silence_s: 15 })).toBe(15_000);
-    expect(duckWakeSilenceMs({ wake_silence_s: 3 })).toBe(3_000);
-    for (const bad of [undefined, {}, { wake_silence_s: 7 }, { wake_silence_s: "10" }, { wake_silence_s: 60 }]) expect(duckWakeSilenceMs(bad)).toBe(10_000);
+    expect(duckWakeSilenceMs({ wake_silence_s: 60 })).toBe(60_000);
+    for (const bad of [undefined, {}, { wake_silence_s: 5 }, { wake_silence_s: 9 }, { wake_silence_s: "20" }, { wake_silence_s: 61 }, { wake_silence_s: 12.5 }]) expect(duckWakeSilenceMs(bad)).toBe(10_000);
+  });
+
+  it("the duck's hello value wins over NOUS_DUCK_WAKE_SILENCE_S; a missing or bad one falls back to the configured value", () => {
+    expect(resolveDuckWakeSilence(30, 15)).toEqual({ seconds: 30, source: "duck" });
+    for (const bad of [undefined, null, 5, 61, 20.5, "30"]) expect(resolveDuckWakeSilence(bad, 15)).toEqual({ seconds: 15, source: "config" });
   });
 
   it("with 10 s, a call where the user waits ~5 s for the head to rise is not ended; it still ends after 10 s of silence", () => {
@@ -563,7 +568,7 @@ describe("核心接線：duck-link 的 wake_word 事件 → 鴨子終端頁面�
     core = duck = root = null;
   });
 
-  async function boot(env: Record<string, string>) {
+  async function boot(env: Record<string, string>, duckOptions: Partial<MockDuckOptions> = {}) {
     root = mkdtempSync(join(tmpdir(), "nous-duck-voice-"));
     const dist = join(root, "dist");
     mkdirSync(dist, { recursive: true });
@@ -577,7 +582,7 @@ describe("核心接線：duck-link 的 wake_word 事件 → 鴨子終端頁面�
       overrides: { NOUS_CONFIG_DIR: join(root, "config"), NOUS_PROVIDER: "mock", PORT: String(await freePort()), NOUS_CAMERA: "off", OPENAI_API_KEY: "", NOUS_WAKE: "off", NOUS_DUCK: "on", ...env },
       log: (line) => logs.push(line),
     });
-    duck = new MockDuck({ url: `ws://127.0.0.1:${core.port}/duck-link`, stateIntervalMs: 50 });
+    duck = new MockDuck({ url: `ws://127.0.0.1:${core.port}/duck-link`, stateIntervalMs: 50, ...duckOptions });
     await duck.connect();
     const start = Date.now();
     while (!logs.some((l) => l.includes("鴨子已連線"))) {
@@ -620,6 +625,34 @@ describe("核心接線：duck-link 的 wake_word 事件 → 鴨子終端頁面�
     closers.push(page.close);
     const hello = (await page.next((e) => e.type === "hello")) as Extract<ServerEvent, { type: "hello" }>;
     expect(hello.settings.duck).toEqual({ terminal: true, wake_silence_s: 15 });
+  });
+
+  it("the duck settings page's value (hello.wake_silence_s) wins over the env; a re-sent hello reaches the page right away", async () => {
+    const { handle, logs } = await boot({ NOUS_DUCK_WAKE_SILENCE_S: "15" }, { wakeSilenceS: 30 });
+    await waitLog(logs, "喚醒後等使用者開口 30 秒（鴨子設定頁）");
+    const page = await openSse(`${handle.url}/api/events?terminal=duck`);
+    closers.push(page.close);
+    const hello = (await page.next((e) => e.type === "hello")) as Extract<ServerEvent, { type: "hello" }>;
+    expect(hello.settings.duck).toEqual({ terminal: true, wake_silence_s: 30 });
+    // 設定頁改成 45：鴨子重送 hello，頁面收到 settings.updated（下一通喚醒就用新值，頁面不用重新載入）。
+    duck!.setWakeSilence(45);
+    const updated = (await page.next((e) => e.type === "settings.updated" && e.settings.duck?.wake_silence_s === 45)) as Extract<ServerEvent, { type: "settings.updated" }>;
+    expect(duckWakeSilenceMs(updated.settings.duck)).toBe(45_000);
+    // 不合法的值（Mac 的 5 秒、超過 60）：不用，記一行，回到環境變數的 15。
+    duck!.setWakeSilence(5);
+    await page.next((e) => e.type === "settings.updated" && e.settings.duck?.wake_silence_s === 15);
+    await waitLog(logs, "hello 的 wake_silence_s 不合法（要 10～60 的整數），用 15 秒");
+    // 一樣的值再送一次不重推。
+    const before = page.events.filter((e) => e.type === "settings.updated").length;
+    const bad = () => logs.filter((l) => l.includes("hello 的 wake_silence_s 不合法")).length;
+    const badBefore = bad();
+    duck!.setWakeSilence(99);
+    for (const start = Date.now(); bad() === badBefore; ) {
+      if (Date.now() - start > 3_000) throw new Error("second invalid hello not seen");
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    await new Promise((r) => setTimeout(r, 100));
+    expect(page.events.filter((e) => e.type === "settings.updated").length).toBe(before);
   });
 
   it("NOUS_DUCK_TERMINAL picks which page is the duck's", async () => {

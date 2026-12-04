@@ -11,6 +11,7 @@ import { DuckLinkHub } from "./duck/link.ts";
 import { PresenceDriver } from "./duck/presence.ts";
 import { createPresenceBridge } from "./duck/session-bridge.ts";
 import { DuckWakeGate } from "./duck/wake-gate.ts";
+import { DUCK_WAKE_SILENCE_MAX_S, DUCK_WAKE_SILENCE_MIN_S, isDuckWakeSilence, resolveDuckWakeSilence } from "../shared/duck-terminal.ts";
 import { CameraSettingsStore } from "./camera-settings.ts";
 import { FaceTuningStore } from "./face-tuning-settings.ts";
 import { VoiceSettingsStore } from "./voice-settings.ts";
@@ -344,6 +345,18 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   duckLink?.onLink((change) => {
     if (change.up) duckPresence?.resend();
   });
+  // 鴨子設定頁的「喚醒後等你開口」（hello.wake_silence_s）：以鴨子的為準；值變了就推給鴨子終端的頁面（下一通喚醒就用新值）。
+  const duckWakeSilence = (): { seconds: number; source: "duck" | "config" } => resolveDuckWakeSilence(duckLink?.snapshot().hello?.wake_silence_s, config.duck.wakeSilenceS);
+  let duckWakeSilenceSeen: number | null = null;
+  duckLink?.onHello((hello) => {
+    const raw = hello.wake_silence_s;
+    if (raw !== undefined && !isDuckWakeSilence(raw)) log(`鴨子：hello 的 wake_silence_s 不合法（要 ${DUCK_WAKE_SILENCE_MIN_S}～${DUCK_WAKE_SILENCE_MAX_S} 的整數），用 ${config.duck.wakeSilenceS} 秒`);
+    const { seconds, source } = duckWakeSilence();
+    if (seconds === duckWakeSilenceSeen) return;
+    duckWakeSilenceSeen = seconds;
+    log(`鴨子：喚醒後等使用者開口 ${seconds} 秒（${source === "duck" ? "鴨子設定頁" : "NOUS_DUCK_WAKE_SILENCE_S 或預設"}）`);
+    notify();
+  });
   const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
   // PRO-2：CAL-1 有註冊時，認出行程擁有者（George）才說今天的行程（核心自己讀，不經模型）。
   const calendarReader = calendarReaderFrom(ail?.registry);
@@ -547,7 +560,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     terminals,
     ...(duckBridge ? { voiceSessionObserver: (event) => duckBridge.observe(event) } : {}),
     // DUCK-2：鴨子當語音終端。喚醒權杖的核對與鴨子終端頁面回報的語音狀態（→ presence，有真的 speaking）。
-    ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: config.duck.wakeSilenceS, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => duckBridge.observe({ kind: "phase", sessionId, phase }), onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }) } } : {}),
+    ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: () => duckWakeSilence().seconds, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => duckBridge.observe({ kind: "phase", sessionId, phase }), onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }) } } : {}),
     terminalDisplay: new TerminalDisplay(),
     store,
     runner,

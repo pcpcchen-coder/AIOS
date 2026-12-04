@@ -2,8 +2,6 @@
 // 鴨子本機偵測到喚醒詞 → duck-link 的 wake_word 事件 → 核心對這個終端的頁面送 SSE voice.request →
 // 頁面走既有的喚醒開始流程。這裡是核心與頁面共用的常數。
 
-import { WAKE_SILENCE_OPTIONS_S } from "./wake.ts";
-
 /** 預設的鴨子終端 ID（NOUS_DUCK_TERMINAL 可以改）。 */
 export const DEFAULT_DUCK_TERMINAL = "duck";
 
@@ -18,12 +16,21 @@ export const DUCK_WAKE_TTL_MS = 15_000;
 /**
  * 鴨子喚醒後「等使用者開口」的秒數（沒人出聲就結束這通）。預設 10 秒，比 Mac 的 5 秒長（2026-12-04）：
  * 鴨子從休息姿勢叫醒要先抬到對話姿勢（約 4 秒，Open_Duck_Mini PR #148），人通常等它抬完頭才開口，5 秒常常已經過期。
- * 可以用 NOUS_DUCK_WAKE_SILENCE_S 改，只能是 WAKE_SILENCE_OPTIONS_S 其中一個（3～20 秒；上限 20 秒同 Mac：誤喚醒時麥克風不會外傳太久）。
+ * 來源（先到先用）：鴨子 hello 的 wake_silence_s（鴨子設定頁）→ NOUS_DUCK_WAKE_SILENCE_S → 這個預設。
+ * 合法值是 10～60 的整數（使用者 2026-12-04 要的範圍）。代價：超過 Mac 的上限 20 秒時，誤喚醒後麥克風外傳的時間跟著變長
+ * （最多 60 秒才自己結束）；這是使用者自己的選擇。Mac 那條路徑的選項（3～20）與 5 秒預設不變。
  */
 export const DEFAULT_DUCK_WAKE_SILENCE_S = 10;
+export const DUCK_WAKE_SILENCE_MIN_S = 10;
+export const DUCK_WAKE_SILENCE_MAX_S = 60;
 
 export function isDuckWakeSilence(value: unknown): value is number {
-  return (WAKE_SILENCE_OPTIONS_S as readonly unknown[]).includes(value);
+  return typeof value === "number" && Number.isInteger(value) && value >= DUCK_WAKE_SILENCE_MIN_S && value <= DUCK_WAKE_SILENCE_MAX_S;
+}
+
+/** 核心用的秒數：鴨子 hello 帶的值合法就用它（source duck），否則用設定（環境變數或預設，source config）。 */
+export function resolveDuckWakeSilence(fromDuck: unknown, configured: number): { seconds: number; source: "duck" | "config" } {
+  return isDuckWakeSilence(fromDuck) ? { seconds: fromDuck, source: "duck" } : { seconds: configured, source: "config" };
 }
 
 /** 頁面用的倒數毫秒：設定（settings.duck.wake_silence_s）不合法或沒有時用預設。 */

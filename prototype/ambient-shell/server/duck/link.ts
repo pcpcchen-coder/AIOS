@@ -134,6 +134,7 @@ export class DuckLinkHub implements DuckLink {
   private readonly stateListeners = new Set<(s: StateMessage) => void>();
   private readonly eventListeners = new Set<(e: EventMessage) => void>();
   private readonly linkListeners = new Set<(c: LinkChange) => void>();
+  private readonly helloListeners = new Set<(hello: HelloMessage) => void>();
   private readonly counters = { connections: 0, rxInvalid: 0, txInvalid: 0, unmatchedAcks: 0, duplicateEvents: 0, commands: 0 };
 
   constructor(options: DuckLinkHubOptions = {}) {
@@ -286,7 +287,10 @@ export class DuckLinkHub implements DuckLink {
           break;
         case "hello":
           // 鴨子重送 hello（例如能力改變）：更新紀錄。
-          if (message.role === "duck") this.hello = message;
+          if (message.role === "duck") {
+            this.hello = message;
+            this.emitHello(message);
+          }
           break;
         case "command":
           // 指令只有 Nous → 鴨子一個方向。
@@ -318,6 +322,7 @@ export class DuckLinkHub implements DuckLink {
     this.beat();
     this.log(`鴨子已連線：${hello.software}${hello.mock ? "（mock）" : ""}`);
     for (const l of this.linkListeners) l({ up: true, hello });
+    this.emitHello(hello);
   }
 
   private beat(): void {
@@ -481,6 +486,16 @@ export class DuckLinkHub implements DuckLink {
   onLink(listener: (change: LinkChange) => void): () => void {
     this.linkListeners.add(listener);
     return () => this.linkListeners.delete(listener);
+  }
+
+  /** 鴨子的 hello：連上時的第一則與之後重送的每一則（例如設定頁改了）。 */
+  onHello(listener: (hello: HelloMessage) => void): () => void {
+    this.helloListeners.add(listener);
+    return () => this.helloListeners.delete(listener);
+  }
+
+  private emitHello(hello: HelloMessage): void {
+    for (const l of this.helloListeners) l(hello);
   }
 }
 
