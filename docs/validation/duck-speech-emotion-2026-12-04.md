@@ -41,6 +41,17 @@
 3. 「Hey 鴨子」之後問會讓 Nous 道歉、報好消息、驚訝的話，看眼睛換的時間點與說完是否回到「聽」。
 4. 記下判斷錯的句子與時間點明顯不準的情況，調詞表與 `DUCK_EMOTION_CJK_PER_S`。
 
+## 補修（2026-12-04，合併後）：還沒開口就被取消的回話不留句子
+
+合併後讀程式時發現：追蹤器只在「離開 `speaking`」時清掉這段回話的句子。兩條語音路徑都有「逐字稿片段已經進來、聲音還沒開始播就結束」的情況：
+
+- OpenAI 路徑：`response.created`（thinking）之後 `response.output_audio_transcript.delta` 就陸續到了，`output_audio_buffer.started` 之前被插話（`speech_started` → hearing）、手掌停止或本機指令（→ listening）取消；本機指令那一輪連 `transcript.done` 都不轉出。
+- Gemini 路徑：本機指令靜音時聲音沒有大到算「說話」，通話階段回到 listening，但助理片段照樣轉給 `onAssistantPartial`。
+
+這些句子會留到下一段回話開口時一起排進去：眼睛先顯示上一段的情緒，後面的時間點整段往後偏。修法：還沒開口就回到 `listening`／`hearing`／`off`／`connecting` 也結束這段回話；只有 `thinking` 留著（逐字稿常在開口前、還是 thinking 時就到）。測試：`tests/duck-speech-emotion.test.ts` 多 2 項（被取消後下一段回話只送自己的情緒、從第 0 秒開始；thinking 時到的逐字稿留到開口）。新測試在修正前的程式上會失敗。
+
+殘餘：Gemini 路徑本機指令靜音期間（已經回到 listening）才到的片段，要等下一次使用者開口（hearing）才清；如果下一輪是打字輸入（listening → thinking），還是會留著。
+
 ## 還沒做
 
 - 詞表寫在程式裡，使用者不能改。

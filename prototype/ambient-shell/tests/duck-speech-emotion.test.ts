@@ -172,6 +172,37 @@ describe("頁面：逐句的情緒照估計的時間點送出", () => {
     t.phase("speaking");
     expect(sent).toEqual(["happy"]); // 停了之後沒有殘留的句子
   });
+
+  it("還沒開口就被取消（插話、手掌停止、本機指令）：收到的句子丟掉，下一段回話不會先顯示上一段的情緒", () => {
+    // OpenAI 路徑：thinking 時 delta 已經到了，聲音還沒開始播（output_audio_buffer.started 沒來）就被插話（→ hearing）
+    // 或手掌停止、本機指令（→ listening）。Gemini 路徑：本機指令靜音（→ listening）。
+    for (const cancelled of ["hearing", "listening", "off"]) {
+      const c = clock();
+      const sent: [string, number][] = [];
+      const t = new DuckSpeechEmotionTracker({ send: (e, d) => void sent.push([e, d]), now: c.now, setTimer: c.setTimer, clearTimer: c.clearTimer });
+      t.phase("thinking");
+      t.partial(A); // 只到 delta，沒有 final（本機指令那一輪不給整句）
+      t.phase(cancelled);
+      t.phase("thinking");
+      t.partial("太好了！");
+      t.phase("speaking");
+      expect(sent, cancelled).toEqual([["happy", DUCK_EMOTION_MIN_S]]); // 不是先 sorry，happy 也從第 0 秒開始
+      expect(c.pending, cancelled).toBe(0);
+    }
+  });
+
+  it("逐字稿在 thinking 時就到：一直留到開口", () => {
+    const c = clock();
+    const sent: string[] = [];
+    const t = new DuckSpeechEmotionTracker({ send: (e) => void sent.push(e), now: c.now, setTimer: c.setTimer, clearTimer: c.clearTimer });
+    t.phase("hearing");
+    t.phase("thinking");
+    t.partial(A);
+    t.final();
+    t.phase("thinking"); // 重複的同一階段（頁面不會送，保險起見）
+    t.phase("speaking");
+    expect(sent).toEqual(["sorry"]);
+  });
 });
 
 describe("核心：轉送給鴨子", () => {
