@@ -8,7 +8,7 @@
   "commit_sha": "",
   "status": "running",
   "started_at": "2026-12-05T14:34:29.898Z",
-  "updated_at": "2026-12-05T14:34:36.373Z",
+  "updated_at": "2026-12-05T14:34:39.024Z",
   "ended_at": null,
   "steps": [
     {
@@ -23,10 +23,10 @@
     {
       "id": "architect",
       "title": "architect",
-      "status": "pending",
-      "started_at": null,
+      "status": "running",
+      "started_at": "2026-12-05T14:34:39.024Z",
       "ended_at": null,
-      "note": "",
+      "note": "Design drafted; awaiting owner confirmation",
       "evidence": []
     },
     {
@@ -89,6 +89,13 @@
       "step_id": "how",
       "status": "passed",
       "note": "Checked current search panel, web-search instructions, page CSP (img-src self/data/blob only), open PR #155 overlap (server/realtime.ts, live-tool-caller.ts)"
+    },
+    {
+      "at": "2026-12-05T14:34:39.024Z",
+      "type": "step_updated",
+      "step_id": "architect",
+      "status": "running",
+      "note": "Design drafted; awaiting owner confirmation"
     }
   ],
   "provenance": "Agent self-reported"
