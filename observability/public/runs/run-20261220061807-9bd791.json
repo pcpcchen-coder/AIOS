@@ -8,7 +8,7 @@
   "commit_sha": "",
   "status": "running",
   "started_at": "2026-12-20T06:18:07.295Z",
-  "updated_at": "2026-12-20T06:18:15.464Z",
+  "updated_at": "2026-12-20T06:18:18.132Z",
   "ended_at": null,
   "steps": [
     {
@@ -41,10 +41,10 @@
     {
       "id": "implement",
       "title": "implement",
-      "status": "pending",
-      "started_at": null,
+      "status": "running",
+      "started_at": "2026-12-20T06:18:18.132Z",
       "ended_at": null,
-      "note": "",
+      "note": "delegated",
       "evidence": []
     },
     {
@@ -103,6 +103,13 @@
       "step_id": "checkpoint",
       "status": "passed",
       "note": "Blocking: photo shape+image proxy; single owner"
+    },
+    {
+      "at": "2026-12-20T06:18:18.132Z",
+      "type": "step_updated",
+      "step_id": "implement",
+      "status": "running",
+      "note": "delegated"
     }
   ],
   "provenance": "Agent self-reported"
