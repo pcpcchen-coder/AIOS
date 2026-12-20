@@ -8,7 +8,7 @@
   "commit_sha": "",
   "status": "running",
   "started_at": "2026-12-20T05:29:24.261Z",
-  "updated_at": "2026-12-20T05:52:24.067Z",
+  "updated_at": "2026-12-20T05:52:26.986Z",
   "ended_at": null,
   "steps": [
     {
@@ -32,10 +32,10 @@
     {
       "id": "verify",
       "title": "verify",
-      "status": "pending",
-      "started_at": null,
-      "ended_at": null,
-      "note": "",
+      "status": "passed",
+      "started_at": "2026-12-20T05:52:26.985Z",
+      "ended_at": "2026-12-20T05:52:26.985Z",
+      "note": "Orchestrator: tsc, vitest 3789 passed, build, desktop check, verify-aios PASS, bilingual check",
       "evidence": []
     },
     {
@@ -85,6 +85,13 @@
       "step_id": "fix",
       "status": "passed",
       "note": "18b162f: goodbye close code, idle-input safety net, call surfaces closed, camera stall/ended/mute/throw → degraded, 30 s connect timeout, fetch keep-list+timeout, memories_hold heartbeat log"
+    },
+    {
+      "at": "2026-12-20T05:52:26.986Z",
+      "type": "step_updated",
+      "step_id": "verify",
+      "status": "passed",
+      "note": "Orchestrator: tsc, vitest 3789 passed, build, desktop check, verify-aios PASS, bilingual check"
     }
   ],
   "provenance": "Agent self-reported"
