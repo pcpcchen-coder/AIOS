@@ -52,6 +52,9 @@ function setup(options: { control?: () => HomeResult; exchange?: () => Promise<s
   const user: string[] = [];
   const assistant: string[] = [];
   const closed: string[] = [];
+  /** 每次 onClosed 的 code（沒有 code 記 null）與每次 end 帶的原因。 */
+  const closeCodes: (string | null)[] = [];
+  const endReasons: (string | null)[] = [];
   const spoken: string[] = [];
   const inputs: { kind: LiveInputKind; text: string }[] = [];
   const results: { id: string; output: Record<string, unknown> }[] = [];
@@ -80,7 +83,10 @@ function setup(options: { control?: () => HomeResult; exchange?: () => Promise<s
       log.push(`approval:${report.state}`);
       approvalsPosted.push(report.state);
     },
-    end: async () => void ended++,
+    end: async (reason) => {
+      ended++;
+      endReasons.push(reason ?? null);
+    },
     subscribe: (h) => {
       handlers = h;
       return () => (handlers = null);
@@ -106,7 +112,10 @@ function setup(options: { control?: () => HomeResult; exchange?: () => Promise<s
       onApprovalPrompt: (r) => prompts.push(r),
       onApprovalResolved: (r, approved, outcome) => resolved.push({ id: r.id, approved, outcome }),
       onToolActivity: (t) => activity.push(t),
-      onClosed: (r) => closed.push(r),
+      onClosed: (r, code) => {
+        closed.push(r);
+        closeCodes.push(code ?? null);
+      },
     },
     deps,
     { idleMs: 120_000, approvalMs: 60_000 },
@@ -128,7 +137,7 @@ function setup(options: { control?: () => HomeResult; exchange?: () => Promise<s
     peer.connect();
     peer.channel.emit({ type: "session.started", session: {} });
   }
-  return { voice, peer, track, phases, user, assistant, closed, spoken, inputs, results, approvalsPosted, reports, prompts, resolved, confirms, activity, tools, log, flush, host, core, sound, live, ended: () => ended, subscribed: () => !!handlers };
+  return { voice, peer, track, phases, user, assistant, closed, closeCodes, endReasons, spoken, inputs, results, approvalsPosted, reports, prompts, resolved, confirms, activity, tools, log, flush, host, core, sound, live, ended: () => ended, subscribed: () => !!handlers };
 }
 
 afterEach(() => {
@@ -331,6 +340,28 @@ describe("LiveVoice runs the shared executor for the core's host calls", () => {
     t.peer.channel.emit({ type: "turn.done", turn: { role: "assistant", transcript: "掰掰" } });
     vi.advanceTimersByTime(1_600);
     expect(t.closed).toEqual(["對話已結束。"]);
+  });
+
+  it("both goodbye endings close with code goodbye; the core's /end gets no page reason (goodbye is page-only)", async () => {
+    const viaCore = setup();
+    await viaCore.live();
+    viaCore.host("end_conversation", {});
+    await viaCore.flush();
+    viaCore.sound(SPEAKING_RMS * 5, SPEAKING_ON_MS);
+    viaCore.peer.channel.emit({ type: "turn.done", turn: { role: "assistant", transcript: "再見！" } });
+    vi.advanceTimersByTime(2_000);
+    viaCore.sound(0, SPEAKING_OFF_MS + 1_600);
+    expect(viaCore.voice.on).toBe(false);
+    expect(viaCore.closeCodes).toEqual(["goodbye"]);
+    expect(viaCore.endReasons).toEqual([null]);
+
+    const local = setup();
+    await local.live();
+    local.peer.channel.emit({ type: "turn.done", turn: { role: "user", transcript: "再見。" } });
+    local.peer.channel.emit({ type: "turn.done", turn: { role: "assistant", transcript: "掰掰" } });
+    vi.advanceTimersByTime(1_600);
+    expect(local.closeCodes).toEqual(["goodbye"]);
+    expect(local.endReasons).toEqual([null]);
   });
 
   it("typed text goes to the core as user_text and still answers an open card", async () => {
@@ -642,7 +673,8 @@ describe("MEM-2: openRealtime rebuild", () => {
     expect(began).toEqual(["live"]);
     const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
     expect(main).toContain("const greeting = rebuild ? null : greetingFor(");
-    expect(main).toContain("api.realtimeStart(sseClientId, source, realtimeLocale, rebuild, options.wake?.wake_id)");
+    // DUCK-2：多一個參數（鴨子喚醒的一次性權杖）；rebuild 仍然只送一次。
+    expect(main).toContain("api.realtimeStart(sseClientId, source, realtimeLocale, rebuild, options.wake?.wake_id, options.duckWake)");
   });
 });
 

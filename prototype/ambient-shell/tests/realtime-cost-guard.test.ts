@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CALL_WARN_BEFORE_MS, CallGuard, DEFAULT_MAX_CALL_MS } from "../src/call-guard.ts";
 import { ALIVE_INTERVAL_MS, ALIVE_TIMEOUT_MS, CallLifecycle, GONE_GRACE_MS, HIDDEN_END_MS, type AliveOutcome } from "../src/call-lifecycle.ts";
-import { RealtimeVoice, type RealtimeCallbacks } from "../src/realtime.ts";
+import { RealtimeVoice, type CallCloseCode, type RealtimeCallbacks } from "../src/realtime.ts";
 import { LiveVoice, type LiveDeps } from "../src/live-voice.ts";
 import { CALL_END_TEXT, type HostCall, type LiveCoreEvent } from "../shared/realtime-route.ts";
 import { ZH_TW_TRANSCRIPTION_PROMPT } from "../shared/zh-tw.ts";
@@ -109,7 +109,7 @@ class FakeChannel {
   emit(event: Record<string, unknown>) { this.onmessage?.({ data: JSON.stringify(event) }); }
 }
 
-function callbacks(closed: { reason: string; code?: PageEndReason }[], warnings: number[] = []): RealtimeCallbacks {
+function callbacks(closed: { reason: string; code?: CallCloseCode }[], warnings: number[] = []): RealtimeCallbacks {
   return {
     onPhase() {}, onUserTranscript() {}, onAssistantTranscript() {},
     onDelegate: async () => ({}), onGetTasks: async () => ({}), onWebSearch: async () => ({}), onHomeStatus: async () => ({}),
@@ -129,7 +129,7 @@ async function apiKeyCall(options: { maxCallMs?: number } = {}) {
     setLocalDescription: async () => {}, setRemoteDescription: async () => {}, close() {},
   };
   const track = { stop() {} };
-  const closed: { reason: string; code?: PageEndReason }[] = [];
+  const closed: { reason: string; code?: CallCloseCode }[] = [];
   const warnings: number[] = [];
   const voice = new RealtimeVoice(callbacks(closed, warnings), {
     getMicrophone: async () => ({ getAudioTracks: () => [track], getTracks: () => [track] }) as unknown as MediaStream,
@@ -261,7 +261,7 @@ async function liveCall(options: { maxCallMs?: number; quietPowerEnd?: boolean }
   let handlers: { host(call: HostCall): void; core(event: LiveCoreEvent): void } | null = null;
   let level: ((rms: number) => void) | null = null;
   const ends: (PageEndReason | undefined)[] = [];
-  const closed: { reason: string; code?: PageEndReason }[] = [];
+  const closed: { reason: string; code?: CallCloseCode }[] = [];
   const warnings: number[] = [];
   const spoken: string[] = [];
   const deps: LiveDeps = {

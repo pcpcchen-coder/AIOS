@@ -20,15 +20,15 @@
       "source": "CLAUDE.md",
       "sourceLanguage": "zh-TW",
       "translation": "CLAUDE.en.md",
-      "sourceSha256": "00265dc7945acf70dd67727eda8d2291fdfc0b747a6a11841973633bf96d2efd",
-      "translationSha256": "cffb0c7c3f0f6a443babcd8617442fd626563727e93b56b2448b64f6dc715dba"
+      "sourceSha256": "c12d51454c24a4f90d7ff12861bb59988099c13307061ffe8eaff72a177ed9b3",
+      "translationSha256": "2c24ec34a5a7de6557c600302ee2358569d06409c75e462d2a67f5c747177146"
     },
     {
       "source": "README.md",
       "sourceLanguage": "zh-TW",
       "translation": "README.en.md",
-      "sourceSha256": "99e0d93a2bb058e7a6b6f8ba3e2a8ebdf6f4bb36c9d74c33ef488ca7b5a1bafc",
-      "translationSha256": "4d3537ffd953289b0e0f46e66efffbcc34b0baf3b619398c1441bdd99c25ed07"
+      "sourceSha256": "5af0ae20cba28e4049e37fc35519a3c1d71fcd5581869139b8ff3eadf3ed8e2c",
+      "translationSha256": "59d4ed6a567b2b045e8655d4098e895ae622836c756fc99971310c287076ed53"
     },
     {
       "source": "SETUP.md",
@@ -185,6 +185,13 @@
       "translationSha256": "c8455ed5a745d0a4c10f16fa6db74a252f5b6f925fd841335ea708b51df24a55"
     },
     {
+      "source": "docs/24_Capability_Catalog_and_Skills_2026-11.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/24_Capability_Catalog_and_Skills_2026-11.en.md",
+      "sourceSha256": "2fcc3096bbe8c468e363e1df936678326ecb67a761c15453df3b7a42416b1d5f",
+      "translationSha256": "0e9f85d13edc60b11d6dd035c58f89038bd6e8626cdbf75358b38640f7864372"
+    },
+    {
       "source": "docs/BILINGUAL.md",
       "mode": "inline",
       "sha256": "d2ba4d1c494863262594e6d315bcc32759e377756ad7b7de0680e757955cc0cc"
@@ -193,15 +200,15 @@
       "source": "docs/Current_Implementation_Status.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/Current_Implementation_Status.en.md",
-      "sourceSha256": "66fc4477cd3798029a0ee280127375ac7e420a67faaad17bc431ac9ef38fed83",
-      "translationSha256": "40795dba3b4749fc314637b88c47990a156fcf88f331e2f3ee419ee5d3915eb2"
+      "sourceSha256": "668d0a4fae2d28c7f46bb07fc4b920c4e9aee071a4bbb82b1a51d0541b68d8fc",
+      "translationSha256": "e4458e52c3d43bb9fd130d007e54f75d2d4b6e8d40d9c2e82bed8b59a19a1edf"
     },
     {
       "source": "docs/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/README.en.md",
-      "sourceSha256": "9848e73678cab5addfe3b07e652bd14dfdff0633d77b0376d3a06f9b03bb4412",
-      "translationSha256": "47dab0873ec64594f0e1bbd58b09ac4feea4fae24ce25ecce7db26fad4748e41"
+      "sourceSha256": "4a5d9a336a10349c0380eaa76e0242ffd2243b331a4953f096f868628690f84f",
+      "translationSha256": "3825d98ba053abccf5de9c35b503c82e882cac304109a608482f948386ab3b01"
     },
     {
       "source": "docs/adr/ADR-0001-local-family-recognition.md",
@@ -223,6 +230,13 @@
       "translation": "docs/adr/ADR-0003-local-wake-and-voice-recognition.en.md",
       "sourceSha256": "e88990710c3c4e2103f2aa73f2188c042aa3de8e5de52615840167a9bbf80498",
       "translationSha256": "643d835c8b8471790a2a1a66aa1a75c38e5f3e7f3b656143b40ff328d2dd28a4"
+    },
+    {
+      "source": "docs/development/adding-an-adapter.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/development/adding-an-adapter.en.md",
+      "sourceSha256": "54445795bd88c1af7881ba9a52dfd793090e0ae413b00877ddcda5cb6ddbc584",
+      "translationSha256": "75836b97a90f0eb0a3853fc8b395f66c9ef5429d00c9d7a69a5f86818b76ea80"
     },
     {
       "source": "docs/development/brain-regions.md",
@@ -267,6 +281,13 @@
       "translationSha256": "65499f301e5e843028b086bb32ae67118394213953a5fd0ce98534a76093c190"
     },
     {
+      "source": "docs/development/writing-a-skill.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/development/writing-a-skill.en.md",
+      "sourceSha256": "f5c7463dd31a850c2e803a48677ada8d213d04e163292690b2d4b8060ba3eda9",
+      "translationSha256": "6d39539535f16736f80bfb33c969507ff864dd484ae9e632d130868e0fa05f9a"
+    },
+    {
       "source": "docs/experiments/RPI4_BLUETOOTH_EMEET_PLAN.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/experiments/RPI4_BLUETOOTH_EMEET_PLAN.en.md",
@@ -305,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "3f069f0ac3ce7c8e139d1f3ff76a5bbce37d55e6aa621bc2555149709f587b07",
-      "translationSha256": "3ba41e4467885997255fbbc6c9e6235a51edca51424cdc2929d41f0f358cf90c"
+      "sourceSha256": "7993bb008c42c1a189cecedac9783e391dfc8deaec0035b83bfe91e8dd7018bf",
+      "translationSha256": "9ab2be5f637f67130c261edb90c17ce6ced6b277e0694b273e0ea9fbde14072b"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -484,6 +505,20 @@
       "translationSha256": "fbef56294f1b8e2a361074a5042c692a75005ebea65d7aa82f8dac7384968823"
     },
     {
+      "source": "docs/validation/cap-1-capability-catalog-2026-11-24.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/cap-1-capability-catalog-2026-11-24.en.md",
+      "sourceSha256": "c37b97ebf7ea7e0d7641cc0ba32582539c581b52280a649d6195ea4466e9f65f",
+      "translationSha256": "290cf670cdebd587671e38a33f4d014d012c877f195730aa1d3d2d98b0bc3957"
+    },
+    {
+      "source": "docs/validation/cap-2-commands-from-catalog-2026-11-24.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/cap-2-commands-from-catalog-2026-11-24.en.md",
+      "sourceSha256": "1008a819beb042532066f48f175a1d45b0f3c8528d2d29d00744f10f08f9ab43",
+      "translationSha256": "b4aca738fa0994d89c1f18a3fd68f216bc74046ee279574482938cd9f7d1aaf7"
+    },
+    {
       "source": "docs/validation/chatgpt-conversation-2026-10-20.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/chatgpt-conversation-2026-10-20.en.md",
@@ -510,6 +545,62 @@
       "translation": "docs/validation/day-night-volume-2026-11-07.en.md",
       "sourceSha256": "4d6a895524da787b049245ac9d3f3e744c9dfc16a8bd1050f94cc09e1e03aa34",
       "translationSha256": "8e7ac983a3fa97ed7f06aff1e70cf2bdf6701857ad351b00f0f5242ae8720c0b"
+    },
+    {
+      "source": "docs/validation/duck-link-2026-11-26.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-link-2026-11-26.en.md",
+      "sourceSha256": "5524fc81334808e8825d76486ce9b5b84e3f7df49953f7c4a3e1d8c2f569fb7b",
+      "translationSha256": "10461642bdd41c09caafef3cad273bcee7aee368bb7262cb67844e8a0031ddb0"
+    },
+    {
+      "source": "docs/validation/duck-move-text-2026-11-29.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-move-text-2026-11-29.en.md",
+      "sourceSha256": "dd4ce5be88d87eacedba1c716a594642cf71f8c9775fce0cc229ec4632c2bd4a",
+      "translationSha256": "1b0ac38c5ca3fc7841c511c783a20167651fcf3fc1e81f34e5a374d3c9982efe"
+    },
+    {
+      "source": "docs/validation/duck-moves-2026-11-29.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-moves-2026-11-29.en.md",
+      "sourceSha256": "7c3afb3a350cdb3e14eb395e087a3883dc596308afe89a8e26bf507c01d7ef76",
+      "translationSha256": "7d84212d633528253dfec5cef9719819f7bcfded6d8e2b31d1f32d49af505d4b"
+    },
+    {
+      "source": "docs/validation/duck-speech-emotion-2026-12-04.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-speech-emotion-2026-12-04.en.md",
+      "sourceSha256": "989cef178166d481126c488a5ccf7c64ce83ba174f840212fe2f1a902ad76286",
+      "translationSha256": "23b290aa476f1d29ca616784811252aa5a5a4541b7a0de4f43e4d36cade0e7d2"
+    },
+    {
+      "source": "docs/validation/duck-speech-level-2026-11-29.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-speech-level-2026-11-29.en.md",
+      "sourceSha256": "fad3d3f154f8e4e7eadb49902f74717ccf2dc38efb100ba27cc5e3edea88dbd4",
+      "translationSha256": "9487a4115a835ea6465452d823b0fd8fd7e251c2d2d344b0c041faf643465898"
+    },
+    {
+      "source": "docs/validation/duck-voice-settings-2026-12-04.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-voice-settings-2026-12-04.en.md",
+      "sourceSha256": "47f4fd1fd349030a00b97632880bdece948cd35deee5a80ce77e9e0391b55a7c",
+      "translationSha256": "4f0f5091a738b286ace38202a67b3f03b2b111094f39c531bed5ad42f2d37564"
+    },
+    {
+      "source": "docs/validation/duck-voice-terminal-2026-11-26.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-voice-terminal-2026-11-26.en.md",
+      "sourceSha256": "686629329c30c715b987b34d34b010f5bde9191ad78b82380d25fc09a698180c",
+      "translationSha256": "bbbede5f3dcee7f61baf89b57108d9d8e84f19b8ce96d92ed174d2688d38ebd2"
+    },
+    {
+      "source": "docs/validation/duck-wake-silence-2026-12-04.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-wake-silence-2026-12-04.en.md",
+      "sourceSha256": "c9818ed61f97656ec2d1642a6c73373b42b9c019318e22531cc6fcd4ebe4aaea",
+      "translationSha256": "685ae565ba8b1725d58f27eb9afeec632aa5d3471f30e6cfd5cb353f26ca74a0"
     },
     {
       "source": "docs/validation/evidence/brain-distance-2026-10-22/brief.md",
@@ -701,6 +792,13 @@
       "translationSha256": "8f011de5c8bfe1abd17e67f779f87d6ee536a08a91b1a57a240c9a5d11eaba6a"
     },
     {
+      "source": "docs/validation/memories-resume-after-call-2026-12-20.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/memories-resume-after-call-2026-12-20.en.md",
+      "sourceSha256": "5bba5b26bef802adfab2d6c5923367015558caa04b02c2736eb4739dc8271629",
+      "translationSha256": "9fff474914e6e2b42382ae0b71ab9f4734d91063c438478efa1e268c6ba3ce87"
+    },
+    {
       "source": "docs/validation/memory-mem0-2026-10-26.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/memory-mem0-2026-10-26.en.md",
@@ -862,6 +960,13 @@
       "translationSha256": "e142a55eb7f90abbb2a7873b8612e45307a156467560a06798db2ce1a2ce451c"
     },
     {
+      "source": "docs/validation/skl-1-skill-format-2026-11-24.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/skl-1-skill-format-2026-11-24.en.md",
+      "sourceSha256": "a62eaf88d971c7eafd622265b907388a191eeac4b3b3608071d0ce47fdf51657",
+      "translationSha256": "c801cc6f41ad0b375d04f88dd99b1d609b0a88c6df93e9b33d5485a5bc89f7a9"
+    },
+    {
       "source": "docs/validation/small-decisions-2026-10-25.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/small-decisions-2026-10-25.en.md",
@@ -1012,8 +1117,8 @@
       "source": "prototype/ambient-shell/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "prototype/ambient-shell/README.en.md",
-      "sourceSha256": "95de67abbed80f2089992a11ec5729a763f33f4484b6b5918ae713a37e496687",
-      "translationSha256": "890ff3ff7b543c67de21c0b06eddbce3d636b1672e4861f729a4fa549d6d0375"
+      "sourceSha256": "65cbc809d038e25352324223a5c9f8d74f5e8f210e1321e9682f51647856bc3a",
+      "translationSha256": "0b30a3a90ea96efafad3a83e92618f69fa20e30c518ca3b644f2ffd30549b971"
     },
     {
       "source": "prototype/ambient-shell/desktop/README.md",
@@ -1023,11 +1128,18 @@
       "translationSha256": "762a9153d7c9a51f92840f5ca98e905590700028179212b1421af60c09c13149"
     },
     {
+      "source": "prototype/ambient-shell/skills/morning-briefing/SKILL.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "prototype/ambient-shell/skills/morning-briefing/SKILL.en.md",
+      "sourceSha256": "dddd5fa0da91e50013f88bcafe8b47b1f007b6ad10789e7498c39461fba2e475",
+      "translationSha256": "f9bf2eef09bcbacb27ee17c0f487b6a7f0a7c62316318e23aeae07b3db6e7d00"
+    },
+    {
       "source": "terminals/rpi4/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "terminals/rpi4/README.en.md",
-      "sourceSha256": "e803f0b091a0760298d81e2d666967cde1a92b7dcd41e9844f048dd5c7f16ad5",
-      "translationSha256": "6b1729eb179a29931ec410626318521a108901907fca7d368c192956b3238c37"
+      "sourceSha256": "4e8ba5a3774fb905218f33a745c28ed9a70fc06e367861d418c8a926fed2f998",
+      "translationSha256": "ef650036280cd04cea43d82dbbca2454f1ea3aeace2580de12be78682faee58c"
     }
   ]
 }

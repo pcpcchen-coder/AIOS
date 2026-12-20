@@ -6,6 +6,12 @@ import { join } from "node:path";
 import { createServer } from "node:net";
 import { parseEnv } from "node:util";
 import { createApp } from "./app.ts";
+import { sendDuckPresence, sendDuckSpeechEmotion } from "./duck/exec.ts";
+import { DuckLinkHub } from "./duck/link.ts";
+import { PresenceDriver } from "./duck/presence.ts";
+import { createPresenceBridge } from "./duck/session-bridge.ts";
+import { DuckWakeGate } from "./duck/wake-gate.ts";
+import { DUCK_WAKE_SILENCE_MAX_S, DUCK_WAKE_SILENCE_MIN_S, isDuckWakeSilence, resolveDuckWakeSilence } from "../shared/duck-terminal.ts";
 import { CameraSettingsStore } from "./camera-settings.ts";
 import { FaceTuningStore } from "./face-tuning-settings.ts";
 import { VoiceSettingsStore } from "./voice-settings.ts";
@@ -49,6 +55,7 @@ import { createTaskIpc } from "./task-ipc.ts";
 import { createIntegrations } from "./integrations/index.ts";
 import type { TasksResponse } from "../shared/protected-tasks.ts";
 import { TerminalPresence } from "./terminal-presence.ts";
+import { MemoriesHoldLog } from "./memories-hold-log.ts";
 import { isTerminalId, type TerminalStatus } from "../shared/terminal.ts";
 import { WeatherService, weatherNowView } from "./weather.ts";
 import { ClockSettingsStore } from "./clock-settings.ts";
@@ -318,7 +325,44 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     onAwakeChange: (needed) => options.alarms?.onAwakeChange?.(needed),
     onChange: () => notify(),
   });
-  const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null } }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
+  // DUCK-1：duck-link hub（NOUS_DUCK=on 才建立）。鴨子是 WebSocket client，經 SSH 通道連到核心的 /duck-link；
+  // hub 先建立（duck adapter 要拿它），等核心的 http server 建好再掛上去。presence 只由下面的工作階段觀察點驅動。
+  const duckLink = config.duck.enabled ? new DuckLinkHub({ log: (line) => log(`鴨子：${line}`) }) : null;
+  // DUCK-3：說話音量約 10 Hz（頁面每 100 ms 回報一次、變化夠大才送）；driver 再以 0.05 一格、變化 0.1 才轉送給鴨子。
+  const duckPresence = duckLink ? new PresenceDriver({ send: (state, level) => sendDuckPresence(duckLink, state, level), log: (line) => log(`鴨子：${line}`), levelIntervalMs: 100 }) : null;
+  // DUCK-7：說話時的情緒表情。鴨子沒宣告 speech_emotions 就不送；失敗只記一行（不影響通話、不重送：下一句會再送）。
+  const duckBridge = duckPresence && duckLink ? createPresenceBridge({
+    handle: (event) => duckPresence.handle(event),
+    emotion: (expression, durationS) => {
+      void sendDuckSpeechEmotion(duckLink, expression, durationS)
+        .then((result) => {
+          if (result.status !== "confirmed" && (result.data as { sent?: boolean } | undefined)?.sent !== false) log(`鴨子：說話情緒 ${expression} ${result.status}`);
+        })
+        .catch(() => undefined);
+    },
+  }) : null;
+  const duckWakes = duckLink ? new DuckWakeGate() : null;
+  // 鴨子（重新）連上時把目前的 presence 再送一次：它不知道 Nous 這時候在做什麼。
+  duckLink?.onLink((change) => {
+    if (change.up) duckPresence?.resend();
+  });
+  // 鴨子設定頁的「喚醒後等你開口」（hello.wake_silence_s）：以鴨子的為準；值變了就推給鴨子終端的頁面（下一通喚醒就用新值，
+  // 進行中的通話不變）。回讀：Nous 自己的 hello 帶「現在在用的秒數」，和鴨子上次收到的不同就重送（鴨子設定頁靠它顯示已生效）。
+  const duckWakeSilence = (): { seconds: number; source: "duck" | "config" } => resolveDuckWakeSilence(duckLink?.snapshot().hello?.wake_silence_s, config.duck.wakeSilenceS);
+  duckLink?.setHelloFields(() => ({ wake_silence_s: duckWakeSilence().seconds }));
+  let duckWakeSilenceSeen: number | null = null;
+  duckLink?.onHello((hello) => {
+    const raw = hello.wake_silence_s;
+    if (raw !== undefined && !isDuckWakeSilence(raw)) log(`鴨子：hello 的 wake_silence_s 不合法（要 ${DUCK_WAKE_SILENCE_MIN_S}～${DUCK_WAKE_SILENCE_MAX_S} 的整數），用 ${config.duck.wakeSilenceS} 秒`);
+    const { seconds, source } = duckWakeSilence();
+    if (seconds !== duckWakeSilenceSeen) {
+      duckWakeSilenceSeen = seconds;
+      log(`鴨子：喚醒後等使用者開口 ${seconds} 秒（${source === "duck" ? "鴨子設定頁" : "NOUS_DUCK_WAKE_SILENCE_S 或預設"}）`);
+      notify();
+    }
+    if (duckLink.nousHello()?.wake_silence_s !== seconds) duckLink.resendHello();
+  });
+  const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
   // PRO-2：CAL-1 有註冊時，認出行程擁有者（George）才說今天的行程（核心自己讀，不經模型）。
   const calendarReader = calendarReaderFrom(ail?.registry);
   const proactive = new ProactiveBriefing({ settings: proactiveSettings, log: new ProactiveDailyLog({ dir: config.configDir, log }), weather, calendar: calendarReader, logLine: log });
@@ -516,9 +560,14 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
       notify();
     },
   });
+  const memoriesHoldLog = new MemoriesHoldLog(log);
   const server = createApp({
     cameraEnable: options.cameraEnable ?? "http",
     terminals,
+    memoriesHold: (terminal, report) => memoriesHoldLog.note(terminal, report),
+    ...(duckBridge ? { voiceSessionObserver: (event) => duckBridge.observe(event) } : {}),
+    // DUCK-2：鴨子當語音終端。喚醒權杖的核對與鴨子終端頁面回報的語音狀態（→ presence，有真的 speaking）。
+    ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: () => duckWakeSilence().seconds, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => duckBridge.observe({ kind: "phase", sessionId, phase }), onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }) } } : {}),
     terminalDisplay: new TerminalDisplay(),
     store,
     runner,
@@ -568,6 +617,17 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     devPort: config.devPort,
     distDir: options.distDir,
   });
+  // DUCK-1：只接 /duck-link 的 WebSocket 升級；Host 必須是核心自己的埠（開發用的 Vite 埠不算），帶 Origin 的一律拒絕。
+  duckLink?.attach(server, { hosts: new Set([`127.0.0.1:${port}`, `localhost:${port}`]) });
+  // DUCK-2：鴨子本機偵測到喚醒詞（duck-link 的 wake_word 事件）→ 請鴨子終端的頁面開始一通即時語音。
+  // 核心不碰音訊：收音與播放都在那個頁面（鴨子 Pi 上的瀏覽器）。頁面沒連著就只記 log，不假裝開始了。
+  duckLink?.onEvent((event) => {
+    if (event.event !== "wake_word" || !duckWakes) return;
+    const terminal = config.duck.terminal;
+    if (!server.connectedSources().has(terminal)) return void log(`鴨子：聽到喚醒詞，但終端頁面（?terminal=${terminal}）沒有連著，沒有開始對話`);
+    const sent = server.requestVoice(terminal, duckWakes.issue(terminal));
+    log(`鴨子：聽到喚醒詞，已請終端頁面（${terminal}）開始對話（${sent} 個頁面）`);
+  });
   notify = server.notifySettings;
   pageConnected = (source) => server.connectedSources().has(source) && (source === MAIN_SOURCE || terminals.status().terminals.some((t) => t.id === source));
   notifyPresence = server.notifyMemoryPresence;
@@ -590,6 +650,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   const pref = realtimePrefs.view().route;
   log(`即時語音：${rt?.route ? `${rt.billing_line}（路徑偏好：${pref}）` : `不可用，${rt?.detail ?? "未設定"}（路徑偏好：${pref}）`}`);
   for (const option of rt?.routes ?? []) log(`  - ${option.id === "live" ? "ChatGPT 方案（Codex）" : "OpenAI API key"}：${option.available ? "可用" : "不可用"}，${option.detail}`);
+  if (duckLink) log(`鴨子：duck-link 已開在 ws://127.0.0.1:${port}/duck-link（只聽本機；等鴨子經 SSH 通道連進來）；語音終端頁面：http://localhost:${port}/?terminal=${config.duck.terminal}`);
   log(`武陵居中控：${home.available ? "已設定" : "未設定"}，${home.detail}`);
   const cam = camera.view();
   log(`雙目鏡頭：${cam.enabled ? `啟用（${cam.label}，影像只在本機處理${cam.active ? "" : "；使用者已在設定關閉"}）` : "未啟用（NOUS_CAMERA=on 開啟）"}`);
@@ -637,6 +698,9 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
         identity?.shutdown();
         void memory?.shutdown();
         terminals.dispose();
+        duckBridge?.dispose();
+        duckPresence?.stop();
+        void duckLink?.stop();
         alarms.dispose();
         // MEM-4c：結束 App 時丟棄解密內容與索引（只是放掉參照，不是安全抹除）。
         if (plaintextTimer) clearInterval(plaintextTimer);

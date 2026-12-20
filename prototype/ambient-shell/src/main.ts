@@ -32,7 +32,8 @@ import { CALL_END_TEXT, type CallAnswer, type LiveCoreEvent, type LiveMemoryReas
 import { Brain } from "./brain.ts";
 import { applyProfile, loadGpuDrawing, loadProfile, memoriesRenderBudget, saveGpuDrawing, saveProfile, type PerformanceProfile, type RenderBudget } from "./performance.ts";
 import { MEMORIES_OFF, memoryCaption, stepMemories, wakeMemories, type MemoriesItem, type MemoriesState } from "../shared/memories.ts";
-import { MEMORIES_TIMING, MemoriesPresenter } from "./memories.ts";
+import { MEMORIES_TIMING, MemoriesPresenter, refreshMemoriesItems } from "./memories.ts";
+import { MemoriesHoldTracker } from "../shared/memories-hold.ts";
 import { ClockCorner } from "./clock-corner.ts";
 import { HomeCorner } from "./home-corner.ts";
 import { CUE_TIMING, ProcessingCue, processingSource } from "./processing-cue.ts";
@@ -45,6 +46,8 @@ import { classify, settingsReply } from "./intent.ts";
 import { matchVoiceCommand, RealtimeLocalCommands } from "./voice-command.ts";
 import { runDesktopCommand } from "./desktop-command.ts";
 import { startTerminalHeartbeat } from "./terminal-heartbeat.ts";
+import { TerminalResultDismiss } from "./result-dismiss.ts";
+import { CallSurfaceGate, callSurfaceToClose, ConnectWatch, IdleInputGuard, inputAfterCall, stopClosesSearch, type CallStopBy } from "./call-end.ts";
 import { ScreenReporter } from "./screen-reporter.ts";
 import { selectBridges } from "./identity-bridge.ts";
 import { PAGE_PACE, pageTerminal, type TerminalPageReport } from "../shared/terminal.ts";
@@ -88,9 +91,13 @@ import {
   MAX_LISTED,
 } from "./views.ts";
 import { speakFinished, speakProgress } from "./speech-text.ts";
+import { DuckWakeWatch } from "./duck-wake-watch.ts";
+import { duckWakeSilenceMs } from "../shared/duck-terminal.ts";
+import { DuckSpeechLevel } from "./duck-speech-level.ts";
+import { DuckSpeechEmotionTracker } from "./duck-speech-emotion.ts";
 import type { PowerEvent, WakeCallWatch, WakeController } from "./audio/index.ts";
 import { DEFAULT_WAKE_SILENCE_S, WAKE_REASON_LABEL, WAKE_START_RATE, WAKE_TEXT, type WakeReason, type WakeReport, type WakeSettingsView, type WakeTrigger } from "../shared/wake.ts";
-import type { PageEndReason } from "../shared/voice-cost.ts";
+import { parsePageEndReason, type PageEndReason } from "../shared/voice-cost.ts";
 import { audioDevices, type AudioDeviceEvent } from "./audio-devices.ts";
 import { DAY_NIGHT_KEY, dayNightReasonText, loadLumaThresholds, saveLumaThresholds, VOICE_VOLUME_TEXT, voiceVolume } from "./voice-volume.ts";
 import { SettingsEntry, settingsEntryEnabled } from "./settings-entry.ts";
@@ -287,7 +294,34 @@ let memoriesState: MemoriesState = MEMORIES_OFF;
 let memoriesItems: MemoriesItem[] = [];
 let memoriesFetchedAt: number | null = null;
 let memoriesFetching = false;
+/** 最近一次讀清單失敗或逾時（診斷用；清單保留之前的）。 */
+let memoriesFetchFailed = false;
 let memoriesTicker: ReturnType<typeof setInterval> | null = null;
+/** 回憶卡住 5 分鐘的診斷（只有固定名稱；終端機頁面放進心跳）。 */
+const memoriesHold = new MemoriesHoldTracker();
+/** 安全網：沒有草稿、沒人操作的空白輸入列約 60 秒後關掉（src/call-end.ts）。 */
+const idleInput = new IdleInputGuard();
+/** 終端機頁面（Pi kiosk）：沒有鍵盤，安全網即使有錯誤訊息也關空白輸入列（錯誤仍在字幕）。 */
+const idleInputTerminal = pageTerminal(location.search, !!window.nousDesktop) !== null;
+/**
+ * 審查修正 8：終端機頁面（Pi）上，任務成果卡、失敗卡打開 5 分鐘沒人操作就收起（只關視圖，任務與成果都留著）。
+ * Mac 主視窗不建立計時器。操作這張卡（點按、捲動、按鍵）重新計時。
+ */
+const resultDismiss = new TerminalResultDismiss(idleInputTerminal);
+if (idleInputTerminal) {
+  setInterval(() => {
+    if (resultDismiss.step(performance.now(), shell.surface)) dispatch({ type: "dismiss" });
+  }, 1000);
+  for (const type of ["pointerdown", "wheel", "scroll", "keydown", "touchstart"] as const) {
+    surfaceRoot.addEventListener(type, () => resultDismiss.touch(performance.now()), { capture: true, passive: true });
+  }
+}
+let inputComposing = false;
+for (const type of ["keydown", "pointerdown", "input", "wheel", "touchstart"] as const) {
+  window.addEventListener(type, () => idleInput.touch(performance.now()), { capture: true, passive: true });
+}
+input.addEventListener("compositionstart", () => { inputComposing = true; });
+input.addEventListener("compositionend", () => { inputComposing = false; });
 
 /**
  * 背景處理中的提示（George 2026-11-02；docs/validation/brain-processing-cue-2026-11-02.md）：電子腦的「處理中」樣子與輕聲的聲納提示音。
@@ -448,9 +482,14 @@ const conversation = new VoiceConversation(
       brain.pulse("step");
     },
     onSentenceSpoken: () => brain.pulse("stream", "language"),
-    onClosed: (reason) => {
+    onClosed: (reason, code) => {
       showSubtitle(reason);
       session.interrupt();
+      // 閒置自動關閉（code idle）和即時語音一樣只關空白輸入列；錯誤照實顯示、可以打字重試。
+      if (inputAfterCall(code, input.value, shell.surface) === "close") {
+        dispatch({ type: "input.close" });
+        return;
+      }
       dispatch({ type: "input.open" });
       showCommandError(reason);
     },
@@ -481,6 +520,12 @@ const realtimeCommands = new RealtimeLocalCommands({
 /** 兩條路徑共用的 callbacks（工具、字幕、確認卡、腦區光脈衝都在這裡）：只建一次。 */
 const realtimeCallbacks: RealtimeCallbacks = {
   onPhase: (phase) => {
+    // DUCK-2：鴨子終端的頁面把真實的語音狀態回報給核心（→ 鴨子的互動狀態，含真的「說話中」）。失敗不影響通話。
+    if (settings?.duck?.terminal && phase !== "off" && realtimeTicket) void api.realtimePhase(ticketOf(realtimeTicket), phase).catch(() => undefined);
+    // DUCK-3：說話中才定時回報音量；其他階段停。
+    if (settings?.duck?.terminal) duckSpeechLevel.phase(phase);
+    // DUCK-7：開始播放＝這段回話的第 0 秒（逐句的情緒照估計的時間點送）；離開 speaking＝這段回話結束。
+    if (settings?.duck?.terminal) duckSpeechEmotion.phase(phase);
     // HIST-1 Mac F1（審查 M3）：播放與開口的時間給本機指令的回音判斷。
     realtimeCommands.notePhase(phase);
     searchPanel.setPhase(phase);
@@ -500,8 +545,10 @@ const realtimeCallbacks: RealtimeCallbacks = {
   onAssistantPartial: (text) => {
     realtimeCommands.noteAssistantPartial(text);
     searchPanel.assistantPartial(text);
+    if (settings?.duck?.terminal) duckSpeechEmotion.partial(text);
   },
   onAssistantTranscript: (text) => {
+    if (settings?.duck?.terminal) duckSpeechEmotion.final();
     realtimeCommands.noteAssistant(text);
     searchPanel.assistantFinal(text);
     showTranscript("assistant", text);
@@ -538,15 +585,19 @@ const realtimeCallbacks: RealtimeCallbacks = {
   },
   onClosed: (reason, code) => {
     // 費用防護自己結束（idle、max_duration）：原因交給 API key 路徑的費用紀錄（live 由 LiveVoice 的 end 帶）。
-    if (code && realtimeTicket?.route === "api_key") noteEndReason(realtimeTicket.session_id, code);
+    const pageReason = parsePageEndReason(code);
+    if (pageReason && realtimeTicket?.route === "api_key") noteEndReason(realtimeTicket.session_id, pageReason);
     realtimeCommands.reset();
-    endSearchPanel();
+    endCallSurfaces("system");
     wakeGreetingInteraction = null;
+    connectWatch.cancel();
     ambient.endInteraction();
     endRealtimeTicket();
     sense.conversationEnded();
     showSubtitle(reason);
-    if ((code === "idle" || code === "max_duration") && !input.value.trim() && shell.surface === null) {
+    // 正常結束（閒置、上限、道別）而且沒有草稿與畫面：只關空白輸入列（Pi 沒有鍵盤，開著會讓回憶一直「忙碌」）。
+    // 真正的錯誤（斷線、開始失敗、伺服器錯誤）照實顯示原因並打開輸入列；之後沒人操作由 idleInput 安全網關掉。
+    if (inputAfterCall(code, input.value, shell.surface) === "close") {
       dispatch({ type: "input.close" });
       return;
     }
@@ -585,6 +636,13 @@ let realtimeLocale: Locale = getLocale();
 let realtimeStart: AbortController | null = null;
 /** 費用防護：頁面正在關閉（pagehide）：結束通話的請求用 keepalive 送出。 */
 let pageClosing = false;
+/** 連線逾時：麥克風或 SDP 交換卡住時，REALTIME_CONNECT_TIMEOUT_MS 後照實結束，不永遠停在「連線中」。 */
+const connectWatch = new ConnectWatch(() => {
+  if (!realtimeStarting && realtime.current !== "connecting") return;
+  stopRealtime(undefined, "system");
+  showSubtitle(t(CONNECT_TIMEOUT_TEXT), true);
+});
+const CONNECT_TIMEOUT_TEXT = "即時語音連線逾時，已停止連線；請稍後再試。";
 /**
  * 費用防護（src/call-lifecycle.ts）：App 鎖定／睡眠、瀏覽器與 Pi 背景超過 30 秒或關閉時結束通話；通話中每 15 秒向核心報到。
  */
@@ -613,6 +671,28 @@ const callLifecycle = new CallLifecycle({
 });
 /** WK-02：喚醒開始的通話的「沒人出聲就結束」計時（通話結束時停止）與它的麥克風音量來源（租到的那一份）。 */
 let wakeCall: WakeCallWatch | null = null;
+/** DUCK-2：鴨子喚醒開始的通話的「沒人出聲就結束」計時（只看通話階段，不碰音訊）。 */
+let duckWakeWatch: DuckWakeWatch | null = null;
+/**
+ * DUCK-3：鴨子終端的頁面在 Nous 說話時回報回話的音量（遠端串流的 RMS，不是麥克風），鴨子跟著點頭。
+ * 只有鴨子終端的頁面建立；量測掛在 trackedPlayRemote（兩條即時語音路徑都經過它，而且只拿到遠端串流）。
+ */
+const duckSpeechLevel = new DuckSpeechLevel({
+  send: (rms) => {
+    if (!settings?.duck?.terminal || !realtimeTicket) return;
+    void api.realtimePhase(ticketOf(realtimeTicket), "speaking", rms).catch(() => undefined);
+  },
+});
+/**
+ * DUCK-7：鴨子終端的頁面在 Nous 說話時，依回話的逐字稿逐句判斷情緒（關鍵詞規則，shared/duck-speech-emotion.ts），
+ * 照估計的時間點把情緒名稱與秒數交給核心 → 鴨子的眼睛跟著那句話換表情（Nous Duck ADR-0023）。不送文字。
+ */
+const duckSpeechEmotion = new DuckSpeechEmotionTracker({
+  send: (emotion, durationS) => {
+    if (!settings?.duck?.terminal || !realtimeTicket) return;
+    void api.realtimeEmotion(ticketOf(realtimeTicket), emotion, durationS).catch(() => undefined);
+  },
+});
 let wakeLevel: { stream: MediaStream; stop(): void } | null = null;
 /** WK-02：喚醒開始、問候還沒決定的互動（這段時間同步辨識不需要「看著說話」設定，稱名設定仍要開）。 */
 let wakeGreetingInteraction: string | null = null;
@@ -681,13 +761,16 @@ function onLiveMemoryEvent(event: Extract<LiveCoreEvent, { kind: "memory" | "mem
       noteConsentNotice(event.reason);
       render();
       break;
-    case "memory_card":
+    case "memory_card": {
       if (!event.open) {
         if (memoryView.showing(event.card) && shell.surface?.kind === "memory") dispatch({ type: "dismiss" });
         break;
       }
-      void memoryView.showLiveCard(event.card).then((shown) => { if (shown) dispatch({ type: "show.memory", request_id: userRequest() }); });
+      // 卡片內容非同步取回：期間通話結束（或換了一通）就不打開（審查修正 2）。
+      const epoch = callSurfaces.capture();
+      void memoryView.showLiveCard(event.card).then((shown) => { if (shown) showCallMemory(epoch); });
       break;
+    }
     case "memory_default":
       // 記憶預設選人：等選定時經 IPC 取人物名；選定後重讀本次人物，只有就是卡上那位家人才顯示「正在用」。
       if (event.phase === "proposed") void presenceNotice.propose(event.card);
@@ -700,15 +783,17 @@ function onLiveMemoryEvent(event: Extract<LiveCoreEvent, { kind: "memory" | "mem
     case "delegate_blocked": {
       const title = event.title;
       memoryView.showDelegate(title, () => void delegateDirect(title));
-      dispatch({ type: "show.memory", request_id: userRequest() });
+      showCallMemory(callSurfaces.capture());
       break;
     }
     case "delegate_card": {
       // MEM-4b：受保護原句卡：SSE 只有卡片 ID，標題經 IPC 從核心取；按「交辦」也經 IPC（核心用自己持有的原句）。
       const card = event.card;
+      const epoch = callSurfaces.capture();
       void protectedTasks.cardTitle(card).then((title) => {
+        if (!callSurfaces.canOpen(epoch, realtime.on || realtimeStarting)) return;
         memoryView.showDelegate(title, () => void delegateCard(card));
-        dispatch({ type: "show.memory", request_id: userRequest() });
+        showCallMemory(epoch);
       }, (err: unknown) => showSubtitle(err instanceof Error ? err.message : t("這張卡片已失效（可能換了人物或超過時間）；請再說一次")));
       break;
     }
@@ -726,6 +811,30 @@ function onLiveMemoryEvent(event: Extract<LiveCoreEvent, { kind: "memory" | "mem
       break;
     }
   }
+}
+
+/** 通話自己打開的記憶卡、交辦卡的 request id：通話結束時只收這些（使用者在通話外打開的畫面不收）。 */
+const callSurfaceRequests = new Set<string>();
+/** 通話世代：事件到達時記下，非同步取回的卡在通話結束後才回來就不打開。 */
+const callSurfaces = new CallSurfaceGate();
+
+/** epoch：事件到達時的 callSurfaces.capture()；通話已結束或換了一通就不打開。 */
+function showCallMemory(epoch: number): void {
+  if (!callSurfaces.canOpen(epoch, realtime.on || realtimeStarting)) return;
+  const requestId = userRequest();
+  callSurfaceRequests.add(requestId);
+  dispatch({ type: "show.memory", request_id: requestId });
+}
+
+/**
+ * 通話結束：收起這通通話打開的記憶卡、交辦卡（「收起」只關視圖，不取消任務）。查詢結果只在系統結束時收起；
+ * 使用者自己掛斷時留著（stopClosesSearch）。之後才回來的通話卡不再打開（callSurfaces.end）。
+ */
+function endCallSurfaces(by: CallStopBy): void {
+  callSurfaces.end();
+  if (stopClosesSearch(by)) endSearchPanel();
+  if (callSurfaceToClose(shell.surface, callSurfaceRequests)) dispatch({ type: "dismiss" });
+  callSurfaceRequests.clear();
 }
 
 /** 沒有同意：每條路徑每次執行只說一次。 */
@@ -746,6 +855,10 @@ function onLiveRevoked(message: string, rebuild: boolean, accepted: boolean): vo
   pendingDelegate = null;
   ambient.endInteraction();
   endRealtimeTicket();
+  connectWatch.cancel();
+  endSearchPanel();
+  callSurfaces.end();
+  callSurfaceRequests.clear();
   if (shell.surface?.kind === "memory") dispatch({ type: "dismiss" });
   hideSubtitle();
   showSubtitle(t(message), true);
@@ -787,19 +900,28 @@ function noteEndReason(sessionId: string, reason: PageEndReason): void {
 
 /**
  * reason：WK-02 喚醒開始的通話沒人出聲而自動結束（no_voice），或費用防護（hidden、os_lock、suspend），記入費用紀錄。
+ * by：誰結束的。system（預設）收起查詢結果；使用者自己掛斷走 hangUpRealtime()（by＝user），查詢結果留著。
  */
-function stopRealtime(reason?: PageEndReason): void {
+function stopRealtime(reason?: PageEndReason, by: CallStopBy = "system"): void {
+  const hadCall = realtime.on || realtimeStarting;
   if (reason && realtimeTicket) noteEndReason(realtimeTicket.session_id, reason);
   stopWakeCall();
   // 通話在問候決定前就結束：同步辨識不再放寬（ambientEnabled）。
   wakeGreetingInteraction = null;
   realtimeCommands.reset();
   ambient.endInteraction();
+  connectWatch.cancel();
   realtimeStart?.abort();
   realtimeStart = null;
   realtimeStarting = false;
   realtime.stop();
   endRealtimeTicket();
+  if (hadCall) endCallSurfaces(by);
+}
+
+/** 使用者自己掛斷（點按、選單、說「收起」、關語音模式、手掌）：通話卡收起，查詢結果留著（審查修正 3）。 */
+function hangUpRealtime(): void {
+  stopRealtime(undefined, "user");
 }
 
 function makeRealtimeSession(decision: SessionDecision, greeting: GreetingOnce | null, rebuild = false): RealtimeSession {
@@ -834,7 +956,12 @@ function trackedPlayRemote(stream: MediaStream): () => void {
   applyLiveMute();
   liveAudioPaused = false;
   void audio.play().catch(() => {});
+  // DUCK-3：鴨子終端的頁面量這個遠端串流（Nous 的回話）的音量；只比大小、不保存聲音。
+  const stopDuckLevel = settings?.duck?.terminal ? browserWatchLevel(stream, (rms) => duckSpeechLevel.feed(rms)) : null;
   return () => {
+    stopDuckLevel?.();
+    duckSpeechLevel.stop();
+    duckSpeechEmotion.stop();
     // MEM-2：先靜音再暫停、拿掉來源（停播核對要看 paused）。
     audio.muted = true;
     audio.pause();
@@ -873,9 +1000,11 @@ function createRealtimeSession(decision: SessionDecision, greeting: GreetingOnce
       render();
       return answer.sdp;
     });
+    const mic = wakeMicrophone();
     return new RealtimeVoice(realtimeCallbacks, {
       ...base,
-      ...wakeMicrophone(),
+      ...mic,
+      getMicrophone: micOutsideConnectTimeout(mic.getMicrophone ?? base.getMicrophone),
       playRemote: trackedPlayRemote,
       // F2／F10：連線中與問候送出前看本機麥克風音量（只比門檻，不保存聲音）。
       watchLevel: browserWatchLevel,
@@ -903,11 +1032,12 @@ function createRealtimeSession(decision: SessionDecision, greeting: GreetingOnce
     }, { idleMs: idleTimeoutsMs(undefined).realtime, greeting, rebuild, rebuildLine: t("好，已經更新了。"), ...earlySpeechOption() });
   }
   const base = browserRealtimeDeps(async (sdp) => (await api.realtimeCall(sdp, ticket)).sdp);
+  const mic = wakeMicrophone();
   return new LiveVoice(
     realtimeCallbacks,
     {
-      getMicrophone: base.getMicrophone,
-      ...wakeMicrophone(),
+      ...mic,
+      getMicrophone: micOutsideConnectTimeout(mic.getMicrophone ?? base.getMicrophone),
       createPeer: base.createPeer,
       playRemote: trackedPlayRemote,
       exchange: base.exchange,
@@ -934,6 +1064,14 @@ function createRealtimeSession(decision: SessionDecision, greeting: GreetingOnce
     },
     { idleMs: idleTimeoutsMs(undefined).realtime, greeting, ...earlySpeechOption() },
   );
+}
+
+/**
+ * 等麥克風（第一次的權限提示可能等很久）不算進連線逾時（審查修正 5）：逾時訊息說的「連線」才是真的連線。
+ * 兩條路徑都經過這裡（喚醒租用的麥克風也一樣）。
+ */
+function micOutsideConnectTimeout(open: () => Promise<MediaStream>): () => Promise<MediaStream> {
+  return () => connectWatch.excluding(open);
 }
 
 /**
@@ -974,6 +1112,8 @@ function stopWakeCall(): void {
   stopWakeLevel();
   wakeCall?.stop();
   wakeCall = null;
+  duckWakeWatch?.stop();
+  duckWakeWatch = null;
 }
 
 /**
@@ -1080,7 +1220,8 @@ function applyEffectiveSettings(value: SettingsView, preserveEntry = false): voi
   bridges.syncPage?.();
   // 設定或家人辨識狀態改變：看著說話時的同步辨識重新向核心確認（不中斷正在進行的取樣）。
   ambient.refresh();
-  syncWake(value.wake);
+  // DUCK-2：鴨子終端的喚醒由鴨子本機偵測（duck-link），這個頁面不啟動自己的喚醒聆聽（避免兩個偵測器搶同一支麥克風）。
+  syncWake(value.duck?.terminal ? undefined : value.wake);
   syncAudioPrefs(value);
   clockCorner.setEnabled(value.clock?.enabled === true);
   homeCorner.setEnabled(value.home_corner?.enabled === true);
@@ -1446,7 +1587,7 @@ function closeConversation(): void {
   conversationEpoch++;
   session.dismiss();
   conversation.stop();
-  stopRealtime();
+  hangUpRealtime();
   voice.abort();
   hideSubtitle();
   dispatch({ type: "dismiss" });
@@ -1890,7 +2031,7 @@ const sense = new SenseController({
     // WK-01a：喚醒提示音播放中張掌＝取消這次喚醒（不觸發）。
     if (wake?.cancelEarcon()) return;
     // 即時語音還在連線（還沒打招呼）時舉手掌：直接結束這次語音，不再打招呼（ID-02 第 9 步）。
-    if (realtime.current === "connecting" || (realtime.current === "off" && realtimeStarting)) stopRealtime();
+    if (realtime.current === "connecting" || (realtime.current === "off" && realtimeStarting)) hangUpRealtime();
     // F7：回覆中或等工具結果（思考中）時舉手掌＝停止回覆：這一輪晚到的結果不再念出；背景任務照常、對話不結束。
     else if (realtime.current === "speaking" || realtime.current === "thinking") realtime.stopReply();
     else if (conversation.current === "speaking") conversation.interrupt();
@@ -1899,7 +2040,7 @@ const sense = new SenseController({
     // 人離開：待確認的外部動作不執行、收起畫面、結束即時語音（避免對空房間持續計費）。
     if (realtime.pendingApproval) realtime.resolveApproval(false, "dismissed");
     if (shell.surface) dispatch({ type: "dismiss" });
-    if (realtime.on || realtimeStarting) stopRealtime();
+    if (realtime.on || realtimeStarting) stopRealtime(undefined, "system");
     closePreview();
   },
   setScale: (scale) => {
@@ -2347,7 +2488,7 @@ function realtimeReady(): boolean {
  * rebuild：MEM-2 記憶撤銷後的自動重建（只走 live、不問候、保留「記憶已更新」字幕）。
  * wake：WK-02 這次喚醒（wake_id 交給核心的費用紀錄；限速時暫停喚醒聆聽）。
  */
-function startRealtime(source: RealtimeStartSource, options: { rebuild?: boolean; wake?: WakeTrigger } = {}): void {
+function startRealtime(source: RealtimeStartSource, options: { rebuild?: boolean; wake?: WakeTrigger; duckWake?: string } = {}): void {
   wakeMemoriesNow();
   if (servicePaused || realtime.on || realtimeStarting) return;
   if (!hasVoiceConsent("realtime")) {
@@ -2370,6 +2511,7 @@ function startRealtime(source: RealtimeStartSource, options: { rebuild?: boolean
   realtimeLocale = getLocale();
   const start = new AbortController();
   realtimeStart = start;
+  connectWatch.begin();
   // 一次開始一個招呼：改路徑時兩個工作階段共用，所以計費通知之後照樣打招呼、但整次最多一次。
   // ID-02：看著說話開始的互動綁定當下的追蹤世代（頁面的鍵 interaction）；核心在 /api/realtime/start 另外發出互動 ID
   // （coreInteraction），問候決策只認核心發出、工作階段真的連上的那一個。送出前由核心決定稱名或只說「我在」（只有 API key
@@ -2419,10 +2561,23 @@ function startRealtime(source: RealtimeStartSource, options: { rebuild?: boolean
       },
     });
   }
+  // DUCK-2：鴨子喚醒開始的通話也要「沒人出聲就結束」。這個頁面沒有喚醒控制器、也不載入 src/audio（鴨子自己偵測喚醒），
+  // 所以用只看通話階段的計時（src/duck-wake-watch.ts）：上游判斷使用者開口（hearing）就不再倒數。
+  // 秒數由核心放在 settings.duck.wake_silence_s（預設 10 秒，NOUS_DUCK_WAKE_SILENCE_S 可改）；鴨子叫醒後要先抬頭，5 秒常常不夠。
+  if (viaWake && !wake && options.duckWake && !rebuild) {
+    duckWakeWatch = new DuckWakeWatch({
+      timeoutMs: duckWakeSilenceMs(settings?.duck),
+      onTimeout: () => {
+        if (!realtime.on && !realtimeStarting) return;
+        stopRealtime("no_voice");
+        showSubtitle(t(WAKE_TEXT.noVoice));
+      },
+    });
+  }
   // 路徑在開麥克風前決定；auto 改用 API key 時先說出計費通知。
   void openRealtime({
     start: async () => {
-      const decision = await api.realtimeStart(sseClientId, source, realtimeLocale, rebuild, options.wake?.wake_id);
+      const decision = await api.realtimeStart(sseClientId, source, realtimeLocale, rebuild, options.wake?.wake_id, options.duckWake);
       coreInteraction = decision.ok ? (decision.interaction ?? null) : null;
       // WK-02：核心已發出喚醒的互動 ID，重新問一次同步辨識能不能做（之前問的時候核心還不知道這次喚醒）。
       if (viaWake && decision.ok) ambient.refresh();
@@ -2445,6 +2600,8 @@ function startRealtime(source: RealtimeStartSource, options: { rebuild?: boolean
     began: (next, decision) => {
       realtime = next;
       realtimeTicket = decision;
+      // 每個工作階段（含改路徑的第二個）各有一次連線時限。
+      connectWatch.begin();
       // SP-02b：沒有問候的通話（使用者自己開始的）在連上時開始通話中辨認說話者。
       if (!greeting && settings?.wake?.speaker_in_call === true) void wakeVoice?.startCall();
       // MEM-3：兩條路徑都記下憑證（結束後收到記憶撤銷時仍要回報停播）。
@@ -2466,6 +2623,8 @@ function startRealtime(source: RealtimeStartSource, options: { rebuild?: boolean
       if (realtimeStart === start) {
         realtimeStart = null;
         realtimeStarting = false;
+        // 開始流程結束：沒有在連線中的通話就不必再等（失敗、拒絕或已經連上）。
+        connectWatch.phase(realtime.current, false);
       }
       // 開始失敗或被中止：時序照實印出已有的部分（改路徑成功時要等 API key 的就緒、決策與首音，見 renderRealtimeState）。
       if (!realtime.on) lookTimeline.end();
@@ -2486,6 +2645,8 @@ function renderRealtimeState(phase: RealtimePhase): void {
   // 只在已經沒有任何進行中或開始中的通話時才歸還剩下的，不會停掉新通話的複製品）。
   // WK-02：喚醒開始的通話的「沒人出聲就結束」只看真的通話階段（改路徑時的 off 不算結束）。
   if (phase !== "off") wakeCall?.phase(phase);
+  if (phase !== "off") duckWakeWatch?.phase(phase);
+  connectWatch.phase(phase, realtimeStarting);
   // SP-02b：Nous 說話時的那一段不拿來辨認說話者。
   wakeVoice?.setSpeaking(phase === "speaking");
   if (phase === "off" && !realtime.on && !realtimeStarting) {
@@ -2749,7 +2910,7 @@ function taskSummary(source: Iterable<Task> = tasks.values()): Record<string, un
 
 function disableVoiceMode(): void {
   if (realtime.on) {
-    stopRealtime();
+    hangUpRealtime();
     showSubtitle("即時語音已結束。");
     return;
   }
@@ -2854,7 +3015,37 @@ function dispatch(event: ShellEvent): void {
 
 // ───────────── 伺服器事件 ─────────────
 
+/**
+ * DUCK-2：核心請這個頁面開始一通即時語音（只會送給鴨子終端的頁面；起因是鴨子本機偵測到喚醒詞）。
+ * 規則和頁面自己的喚醒觸發相同（onWakeTrigger）：通話中、開始中、家人辨識畫面開著時忽略；鈴響時不開始；
+ * 即時語音不能用時照實顯示原因。鴨子沒有螢幕可以按同意，所以還沒同意過即時語音時不開始，只顯示同意說明。
+ */
+function onDuckWake(duckWake: string): void {
+  if (alarmRing.ringing || alarmRing.audible) return;
+  const action = wakeTriggerAction({
+    callActive: realtime.on || realtimeStarting,
+    familyOpen: shell.surface?.kind === "family",
+    realtimeReady: realtimeReady(),
+    consent: hasVoiceConsent("realtime"),
+    consentAskedRecently: false,
+  });
+  if (action === "ignore") return;
+  if (action === "ask_consent") {
+    askConsent("realtime");
+    return;
+  }
+  if (action === "unavailable") {
+    showSubtitle(t(WAKE_TEXT.unavailable, t(realtimeSupported() ? (settings?.realtime?.detail ?? "未設定") : "這個環境不支援即時語音")));
+    return;
+  }
+  startRealtime("wake_word", { duckWake });
+}
+
 function onServerEvent(event: ServerEvent): void {
+  if (event.type === "voice.request") {
+    if (event.action === "start" && event.source === "wake_word") onDuckWake(event.duck_wake);
+    return;
+  }
   if (event.type === "realtime.host" || event.type === "realtime.live") {
     // 只有擁有工作階段的頁面會收到（核心只送到開始它的 SSE 串流）。
     // MEM-2：已結束的工作階段（停播未確認）的固定句回條沒有人訂閱，直接顯示。
@@ -2994,6 +3185,7 @@ function latestArtifactTask(): Task | undefined {
 async function handleCommand(text: string, source: "typed" | "speech" = "typed"): Promise<void> {
   // WK-02：喚醒開始的通話中使用者打字＝有人在，這通不再因為沒出聲而自動結束。
   if (source === "typed") wakeCall?.disarm();
+  if (source === "typed") duckWakeWatch?.disarm();
   // ALARM-1：鈴響時打「停」「好了」或按麥克風說，就在本機停鈴（不送給 AI）。
   if (alarmRing.stopByText(text, source === "typed" ? "typed" : "voice")) {
     dispatch({ type: "input.close" });
@@ -3632,18 +3824,34 @@ function render(): void {
 
 // ───────────── 回憶模式（MEMO-1） ─────────────
 
-/** 電子腦有沒有事：任務、通話、對話、收音、念話、處理中、畫面、輸入列、看著說話。 */
+/**
+ * 電子腦有沒有事：任務、通話、對話、收音、念話、處理中、畫面、輸入列、看著說話。回傳成立的條件（固定名稱，
+ * shared/memories-hold.ts 的允許清單）；空陣列＝沒事。
+ */
+function memoriesBusyFlags(): string[] {
+  const flags: string[] = [];
+  if ([...tasks.values()].some(isActive)) flags.push("task");
+  if (realtime.on) flags.push("realtime");
+  if (realtimeStarting) flags.push("realtime_starting");
+  if (conversation.current !== "off") flags.push("conversation");
+  if (voice.active || voice.capturing) flags.push("voice");
+  if (session.view.reply.kind === "pending") flags.push("reply_pending");
+  if (processingCue.active) flags.push("processing");
+  if (shell.surface !== null) flags.push(`surface:${shell.surface.kind}`);
+  if (shell.listening) flags.push("input");
+  if (speechActive > 0) flags.push("speech");
+  if (alarmRing.ringing || alarmRing.countingDown) flags.push("alarm");
+  if (document.body.dataset.facing === "yes") flags.push("facing");
+  return flags;
+}
+
 function memoriesBusy(): boolean {
-  return [...tasks.values()].some(isActive)
-    || realtime.on || realtimeStarting
-    || conversation.current !== "off"
-    || voice.active || voice.capturing
-    || session.view.reply.kind === "pending"
-    || processingCue.active
-    || shell.surface !== null || shell.listening
-    || speechActive > 0
-    || alarmRing.ringing || alarmRing.countingDown
-    || document.body.dataset.facing === "yes";
+  return memoriesBusyFlags().length > 0;
+}
+
+/** 卡住時的完整原因：忙碌條件，加上鏡頭狀態、照片數與讀取失敗（只有名稱與數字）。 */
+function memoriesHoldNames(): string[] {
+  return [...memoriesBusyFlags(), `sensor:${sensorState}`, `items:${memoriesItems.length}`, ...(memoriesFetchFailed ? ["fetch_failed"] : [])];
 }
 
 function wakeMemoriesNow(): void {
@@ -3655,9 +3863,23 @@ function syncMemories(): void {
   const prefs = settings?.memories?.prefs ?? null;
   const enabled = !!prefs?.enabled && connected && !currentNightEffects().pauseMemories;
   const now = performance.now();
+  // 安全網：任何原因留下、沒人用的空白輸入列（Pi 沒有鍵盤）關掉；dispatch 會重畫並再進來一次。
+  if (idleInput.step(now, {
+    listening: shell.listening,
+    draft: input.value,
+    consent: !consentBox.hidden,
+    composing: inputComposing,
+    callActive: realtime.on || realtimeStarting || conversation.current !== "off" || voice.active || voice.capturing,
+    errorShown: !commandError.hidden,
+    terminal: idleInputTerminal,
+  })) {
+    dispatch({ type: "input.close" });
+    return;
+  }
   const was = memoriesState.phase;
   memoriesState = stepMemories(memoriesState, { now, enabled, busy: memoriesBusy(), hasItems: memoriesItems.length > 0, idleMs: (prefs?.idle_s ?? 60) * 1000 });
   const phase = memoriesState.phase;
+  memoriesHold.step(now, phase, memoriesItems.length > 0, memoriesHoldNames);
   document.body.dataset.memories = phase;
   if (phase === "showing" && prefs) memoriesPresenter.show(memoriesItems, prefs);
   else memoriesPresenter.hide();
@@ -3690,10 +3912,11 @@ function syncMemories(): void {
   if (!memoriesFetching && phase !== "showing" && (memoriesFetchedAt === null || now - memoriesFetchedAt >= MEMORIES_TIMING.fetchRetryMs)) {
     memoriesFetching = true;
     memoriesFetchedAt = now;
-    void api.memoriesItems().then(
-      ({ items }) => { memoriesItems = items; },
-      () => { memoriesItems = []; },
-    ).finally(() => {
+    // 失敗或逾時保留之前的清單（不換成空的）；逾時後 memoriesFetching 一定會清掉。
+    void refreshMemoriesItems((signal) => api.memoriesItems(signal), memoriesItems).then(({ items, failed }) => {
+      memoriesItems = items;
+      memoriesFetchFailed = failed;
+    }).finally(() => {
       memoriesFetching = false;
       syncMemories();
     });
@@ -4311,7 +4534,7 @@ if (screenReporter) {
 }
 startTerminalHeartbeat({ desktop: !!window.nousDesktop, search: location.search, send: (terminal) => {
   bridges.syncPage?.(true);
-  return api.terminalHeartbeat(terminal);
+  return api.terminalHeartbeat(terminal, memoriesHold.report(performance.now()));
 } });
 onSpeechActivity((speaking) => {
   if (speaking) wake?.begin("speech");

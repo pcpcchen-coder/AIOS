@@ -21,7 +21,9 @@ import type { CameraPrefsPatch, CameraSettings } from "../shared/sense.ts";
 import { cameraPreviewDisabledReason, describeMenuPrefs } from "../shared/menu-prefs.ts";
 import { DEFAULT_VOICE_PREFS, type VoicePrefs, type VoicePrefsPatch } from "../shared/voice-prefs.ts";
 import { allowedHosts, checkRequest } from "./http-guard.ts";
-import { ApiKeyRoute, FallbackRequired, RealtimeSessions, RouteStartError, SessionError, type RealtimeRoute } from "./realtime-routes.ts";
+import { DEFAULT_DUCK_WAKE_SILENCE_S, isDuckReportLevel, isDuckReportPhase, type DuckReportPhase } from "../shared/duck-terminal.ts";
+import { isDuckEmotionDuration, isDuckSpeechEmotion, type DuckSpeechEmotion } from "../shared/duck-speech-emotion.ts";
+import { ApiKeyRoute, FallbackRequired, RealtimeSessions, RouteStartError, SessionError, type RealtimeRoute, type SessionLifecycleEvent } from "./realtime-routes.ts";
 import type { CodexAuth } from "./codex-auth.ts";
 import {
   APPROVAL_CARD_OUTCOMES,
@@ -50,6 +52,8 @@ import type { VoiceRoute } from "./memory/live.ts";
 import { forgetHistoryArtifact, HistoryQueryError, parseHistoryQuery, searchHistory, type HistorySource } from "./history.ts";
 import type { HistoryDetail } from "../shared/history.ts";
 import type { Integrations } from "./integrations/index.ts";
+import { liveCatalog } from "./integrations/catalog.ts";
+import { IntegrationRegistry } from "./integrations/registry.ts";
 import { HOME_OVERVIEW_PATH, type HomeCornerPrefs, type HomeCornerPrefsPatch, type HomeCornerSettingsView, type HomeOverviewView } from "../shared/home-corner.ts";
 import { isWindowMode, TERMINAL_WINDOW_PATH, type WindowMode } from "../shared/terminal-window.ts";
 import { isScreenState, TERMINAL_DISPLAY_PATH, type DayNightPatch, type DayNightSettingsView, type ScreenState } from "../shared/day-night.ts";
@@ -69,6 +73,7 @@ import { ALARM_WRITE_PATH, AlarmPatchError, STOP_SOURCES, type StopSource } from
 import type { AlarmCenter } from "./alarms.ts";
 import { repeatDays } from "../shared/alarm-schedule.ts";
 import { HttpError } from "./http-error.ts";
+import { parseMemoriesHold, type MemoriesHoldReport } from "../shared/memories-hold.ts";
 import { findSettingsWrite } from "./routes/settings.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -204,6 +209,28 @@ export interface AppOptions {
    * 服務模式：終端機（Pi kiosk）頁面的心跳（server/terminal-presence.ts）。未提供時 POST /api/terminal/heartbeat 落到 404。
    */
   terminals?: { heartbeat(id: string): void };
+  /**
+   * 回憶模式卡住的診斷（shared/memories-hold.ts）：心跳帶了合法的 memories_hold 時交給它記 log；沒有卡住時以 undefined 呼叫；
+   * 欄位不合法時以 null 呼叫（心跳照樣接受，診斷丟掉）。未提供時照舊驗證欄位，但不記。
+   */
+  memoriesHold?: (terminal: string, report: MemoriesHoldReport | null | undefined) => void;
+  /** DUCK-1：即時語音工作階段的觀察者（鴨子的 presence）。未提供時 RealtimeSessions 不通知任何人。 */
+  voiceSessionObserver?: (event: SessionLifecycleEvent) => void;
+  /**
+   * DUCK-2：鴨子當語音終端（NOUS_DUCK=on 才提供）。terminal＝鴨子終端頁面的來源；redeemWake＝核對並用掉核心發的喚醒權杖；
+   * onPhase＝鴨子終端的頁面回報的語音狀態。未提供時：/api/realtime/start 不認 duck_wake、沒有 /api/realtime/phase、settings 沒有 duck。
+   */
+  duck?: {
+    terminal: string;
+    /** 鴨子喚醒後等使用者開口幾秒（放進鴨子終端頁面的 settings.duck；每次產生設定時重讀，鴨子重送 hello 後由核心呼叫 notifySettings）。沒給時用 DEFAULT_DUCK_WAKE_SILENCE_S。 */
+    wakeSilenceS?: () => number;
+    redeemWake(token: unknown, page: string): boolean;
+    onPhase(sessionId: string, phase: DuckReportPhase): void;
+    /** DUCK-3：Nous 說話時頁面量到的回話音量（RMS 0～1，不是麥克風）。 */
+    onLevel?(sessionId: string, rms: number): void;
+    /** DUCK-7：Nous 說話時頁面依逐字稿判斷的「這句話的情緒」與這句估計念多久（秒）。只有名稱與秒數，沒有文字。 */
+    onEmotion?(sessionId: string, expression: DuckSpeechEmotion, durationS: number): void;
+  };
   /** DN-3：終端機的螢幕狀態（頁面回報、Pi 的 aios-display 讀）。未提供時兩條路由 404。 */
   terminalDisplay?: { report(id: string, screen: ScreenState): void; requestWindow(id: string, mode: WindowMode): void; view(id: string): { screen: ScreenState; fresh: boolean; window: WindowMode | null } };
   /**
@@ -273,7 +300,7 @@ export interface VoiceSettingsSource {
   update(patch: VoicePrefsPatch): VoicePrefs;
 }
 
-export function createApp(options: AppOptions): Server & { notifySettings(): void; notifyMemoryPresence(): void; connectedSources(): Set<string>; realtimeSessions: RealtimeSessions | null } {
+export function createApp(options: AppOptions): Server & { notifySettings(): void; notifyMemoryPresence(): void; connectedSources(): Set<string>; requestVoice(source: string, duckWake: string): number; realtimeSessions: RealtimeSessions | null } {
   const { store, runner, auth, chat, realtime, webSearch, home, codexAuth } = options;
   /** SSE 串流：client_id → 回應。工具呼叫只送到擁有工作階段的那一條。 */
   const clients = new Map<string, { response: ServerResponse; source: string }>();
@@ -301,6 +328,7 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
         maxCallMs: () => (options.voice?.view() ?? DEFAULT_VOICE_PREFS).realtime_max_call_s * 1000,
         // PRO-1：看著說話或喚醒開始（會打招呼的通話）時先取天氣，招呼決策時已在快取裡。
         ...(options.proactive ? { onGreetingStart: () => options.proactive?.prefetch() } : {}),
+        ...(options.voiceSessionObserver ? { onSessionEvent: options.voiceSessionObserver } : {}),
       })
     : null;
   const tasksFor = (target: ChatTarget | null) => tasksForTarget(store, options.memory ?? null, target);
@@ -313,6 +341,7 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
       const voice = options.voice?.view() ?? DEFAULT_VOICE_PREFS;
       return {
         ...options.settings.view(),
+        ...(options.duck && source === options.duck.terminal ? { duck: { terminal: true as const, wake_silence_s: options.duck.wakeSilenceS?.() ?? DEFAULT_DUCK_WAKE_SILENCE_S } } : {}),
         ...(live ? { realtime: options.earlySpeechRms !== undefined ? { ...live, early_speech_rms: options.earlySpeechRms } : live } : {}),
         ...(camera ? { camera } : {}),
         ...(camera?.enabled && options.faceTuning ? { face_tuning: options.faceTuning.view() } : {}),
@@ -361,6 +390,9 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
     ...(options.historySources ?? []),
   ];
 
+  // CAP-2：/help/commands 的整合工具列依即時總表。沒有整合層（只有測試會這樣）時沒有任何工具註冊，每列標「目前：未設定」。
+  const commandsCatalog = () => liveCatalog(options.integrations?.registry ?? new IntegrationRegistry({ enabled: { has: () => false } }));
+
   const heartbeat = setInterval(() => {
     for (const { response } of clients.values()) response.write(": keep-alive\n\n");
   }, 25_000);
@@ -376,7 +408,7 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
         const method = req.method ?? "GET";
         if (method !== "GET" && method !== "HEAD") throw new HttpError(405, "method not allowed");
         res.writeHead(200, commandsPageHeaders());
-        res.end(method === "HEAD" ? undefined : renderCommandsPage(settings.view(), new Date(), normalizeLocale(url.searchParams.get("lang"))));
+        res.end(method === "HEAD" ? undefined : renderCommandsPage(settings.view(), commandsCatalog(), new Date(), normalizeLocale(url.searchParams.get("lang"))));
       } else if (url.pathname.startsWith("/api/")) {
         await handleApi(req, res, url.pathname, url.searchParams);
       } else if (url.pathname.startsWith("/face-runtime/")) {
@@ -494,13 +526,17 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
       const clientId = typeof body.client_id === "string" && CLIENT_ID.test(body.client_id) && clients.has(body.client_id) ? body.client_id : null;
       // source 只決定要不要發互動 ID（ID-02）、問候與限速，不是授權；其他值都當成 user。
       // wake_word（WK-02）只有 NOUS_WAKE=on（options.wake 存在）時才接受，旗標關閉時當成 user（行為和之前相同）。
-      const source = body.source === "look_to_talk" ? "look_to_talk" : body.source === "wake_word" && options.wake ? "wake_word" : "user";
+      // DUCK-2：鴨子終端的頁面帶著核心剛發的一次性權杖（起因是 duck-link 的 wake_word 事件）時，也當成 wake_word——
+      // 喚醒是鴨子偵測的，不需要這個頁面自己開喚醒聆聽（NOUS_WAKE）。權杖不對就和以前一樣當成 user。限速仍在 RealtimeSessions.start。
+      const startPage = pageSource(req.headers["x-nous-terminal"]);
+      const wakeAllowed = body.source === "wake_word" && (!!options.wake || (options.duck !== undefined && body.duck_wake !== undefined && options.duck.redeemWake(body.duck_wake, startPage)));
+      const source = body.source === "look_to_talk" ? "look_to_talk" : wakeAllowed ? "wake_word" : "user";
       const wakeId = source === "wake_word" && typeof body.wake_id === "string" && WAKE_ID.test(body.wake_id) ? body.wake_id : null;
       const locale = normalizeLocale(req.headers["x-nous-locale"]);
       // rebuild：MEM-2 記憶撤銷後頁面自動重建（只走 live、不問候）；只是開始方式，不是授權。
       // RPI-ID：哪個頁面開始的（X-Nous-Terminal），記憶候選與喚醒時窗只看那個頁面；不是授權。
       // app：macOS App 主視窗報的（費用防護：Mac 鎖定只結束這些）；不是授權。
-      const decision = sessions.start(clientId, source, locale, body.rebuild === true, wakeId, pageSource(req.headers["x-nous-terminal"]), body.app === true);
+      const decision = sessions.start(clientId, source, locale, body.rebuild === true, wakeId, startPage, body.app === true);
       return sendJson(res, 200, decision.ok
         ? { ...decision, billing_line: localize(decision.billing_line, locale), notice: decision.notice === null ? null : localize(decision.notice, locale) }
         : { ...decision, message: localize(decision.message, locale) });
@@ -608,6 +644,28 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
       sessionCall(() => sessions!.alive(sessionId, owner, parseVoiceUsage(body.usage)));
       return sendJson(res, 200, { ok: true });
     }
+    if (options.duck && method === "POST" && path === "/api/realtime/phase") {
+      // DUCK-2：鴨子終端的頁面回報語音狀態（聽／想／說），核心轉成鴨子的 presence。只有狀態名稱，沒有內容。
+      // 只接受擁有這通的頁面、而且這通是鴨子終端開始的；其他頁面的回報不理（不是錯誤，只是和鴨子無關）。
+      const body = await readJson(req);
+      const { sessionId, owner } = sessionAuth(body);
+      if (!isDuckReportPhase(body.phase)) throw new HttpError(400, "valid phase is required");
+      // DUCK-3：說話中可以多帶 rms（Nous 回話的音量，0～1）。帶了 rms 的回報只更新音量，不重送階段。
+      const hasLevel = body.rms !== undefined;
+      if (hasLevel && (body.phase !== "speaking" || !isDuckReportLevel(body.rms))) throw new HttpError(400, "rms must be 0..1 and only while speaking");
+      // DUCK-7：說話中可以改帶 emotion（這句話的情緒名稱）與 duration_s（這句估計念多久）。只更新情緒，不重送階段；和 rms 不能同時帶。
+      const hasEmotion = body.emotion !== undefined;
+      if (hasEmotion && (body.phase !== "speaking" || hasLevel || !isDuckSpeechEmotion(body.emotion) || !isDuckEmotionDuration(body.duration_s))) {
+        throw new HttpError(400, "emotion must be a speech emotion with duration_s 0..30, only while speaking, without rms");
+      }
+      if (!sessions!.isOwner(sessionId, owner)) throw new HttpError(403, "not the session owner");
+      if (pageSource(req.headers["x-nous-terminal"]) === options.duck.terminal) {
+        if (hasLevel) options.duck.onLevel?.(sessionId, body.rms as number);
+        else if (hasEmotion) options.duck.onEmotion?.(sessionId, body.emotion as DuckSpeechEmotion, body.duration_s as number);
+        else options.duck.onPhase(sessionId, body.phase);
+      }
+      return sendJson(res, 200, { ok: true });
+    }
     if (method === "POST" && path === "/api/realtime/end") {
       const body = await readJson(req);
       const { sessionId, owner } = sessionAuth(body);
@@ -624,7 +682,11 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
       // 只有識別碼；不記 IP、不寫檔、不逐次記 log（連線與斷線的轉換由 TerminalPresence 的呼叫端記）。
       const body = await readJson(req);
       if (!isTerminalId(body.terminal)) throw new HttpError(400, "terminal must be a lowercase id (a-z, 0-9, -; up to 32 characters)");
+      // 可選的回憶模式診斷：只收允許清單內的固定名稱與秒數（不收文字、標題、檔名或影像）。
+      // 不合法的診斷只丟掉診斷（null），心跳照樣接受：診斷欄位出錯不能讓終端機看起來離線。
+      const hold = parseMemoriesHold(body);
       options.terminals.heartbeat(body.terminal);
+      options.memoriesHold?.(body.terminal, hold);
       return sendJson(res, 200, { ok: true });
     }
     if (options.terminalDisplay && path === TERMINAL_DISPLAY_PATH && (method === "POST" || method === "GET")) {
@@ -1052,6 +1114,20 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
     realtimeSessions: sessions,
     /** 設定或登入狀態改變時呼叫，推送給所有畫面。 */
     notifySettings: () => notifyAll(),
+    /**
+     * DUCK-2：請某個頁面來源開始一通即時語音（SSE voice.request）。回傳送到幾條串流；0＝那個頁面沒有連著。
+     * 核心只在收到鴨子的 wake_word 事件時呼叫，對象只有鴨子終端。
+     */
+    requestVoice: (source: string, duckWake: string): number => {
+      let sent = 0;
+      for (const client of clients.values()) {
+        if (client.source !== source) continue;
+        const event: ServerEvent = { type: "voice.request", sequence: ++sequence, action: "start", source: "wake_word", duck_wake: duckWake };
+        client.response.write(`data: ${JSON.stringify(event)}\n\n`);
+        sent += 1;
+      }
+      return sent;
+    },
     /** ALARM-1：現在有 SSE 串流的頁面來源（"main" 或終端機識別碼）。 */
     connectedSources: (): Set<string> => new Set([...clients.values()].map((c) => c.source)),
     /** RPI-ID：本次人物世代改變（不含內容）；每個頁面（含 Pi）自己用 status 重讀。Mac 主視窗另有 IPC 通知。 */

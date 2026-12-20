@@ -916,3 +916,20 @@ describe("greeting deviation metadata (fixture sideband)", () => {
     expect(logs).not.toContain("live:greeting_mismatch");
   });
 });
+
+describe("DUCK-4：通話結束的診斷計數（fixture sideband）", () => {
+  it("只記數字：上游事件、使用者與助理逐字稿、交辦次數，不記內容", async () => {
+    const logs: string[] = [];
+    const t = await setup({ log: (line) => logs.push(line) });
+    const call = await t.route.connect("v=0 offer", t.ctx);
+    const conn = await sideband!.next();
+    conn.send({ type: "session.started", session: {} });
+    conn.send({ type: "turn.done", turn: { role: "user", transcript: "鴨子抬頭", id: "u1" } });
+    conn.send({ type: "turn.done", turn: { role: "assistant", transcript: "好", id: "a1" } });
+    await vi.waitFor(() => expect(t.events.filter((event) => event.kind === "transcript")).toHaveLength(2));
+    await call.close("ended");
+    const line = logs.find((l) => l.includes("通話結束"));
+    expect(line).toMatch(/通話結束（ended）：上游事件 3 則（最後一則 \d+ 秒前）、使用者逐字稿 1 則（最後一則 \d+ 秒前）、助理逐字稿 1 則、交辦 0 次/);
+    expect(logs.join("\n")).not.toContain("鴨子抬頭");
+  });
+});

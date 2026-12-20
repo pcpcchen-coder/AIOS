@@ -188,15 +188,53 @@ These are not fixed phrases. AI decides whether to use tools from meaning.
 <a id="定時器與鬧鐘即時語音由模型判斷不保證"></a>
 #### Timers and alarms (realtime, model decides, no guarantee)
 
-Timers and alarms are saved and scheduled by the Nous core and survive a restart. While the Mac sleeps the core stops; after waking it still rings anything up to 30 minutes late and says how late, and only logs older ones as missed.
+Timers and alarms are saved and scheduled by the Nous core and survive a restart. While the Mac sleeps the core stops; after waking it still rings anything up to 30 minutes late and says how late, and only logs older ones as missed. With several timers or alarms and none named, the AI asks which one. This section is generated from the capability catalog (one row per tool).
 
-| Ask | Possible AI action | Conditions |
-|---|---|---|
-| 「計時 10 分鐘」「泡麵 3 分鐘」「5 分鐘後叫我」 | Sets a timer (it can have a name, and several can run at once). When it ends it rings on the device where it was set (every screen if that device is offline); a countdown shows in the bottom-right corner while timers exist | Requires realtime and “Alarms and timers” on in settings (on by default) |
-| 「泡麵還剩多久」「有哪些定時器」 | Says how much time each timer has left | Requires realtime |
-| 「暫停泡麵」「繼續」「再加 5 分鐘」「取消雞蛋的定時器」「全部取消」 | Pauses, resumes, extends or cancels; with several timers and none named, the AI asks which one | Requires realtime |
-| 「明天早上 7 點叫我」「每個工作天 6:30 叫我」「週一三五晚上 9 點提醒我倒垃圾」 | Sets an alarm (ALARM-2): one-off or repeating (every day, weekdays, weekends, chosen days), optionally named; uses this Mac's time zone and rings at local time across daylight-saving changes; rings on the device where it was set, and an alarm within the hour shows a countdown in the bottom-right corner | Requires realtime and “Alarms and timers” on in settings (on by default) |
-| 「有哪些鬧鐘」「關掉明天的鬧鐘」「刪掉 6:30 的鬧鐘」 | Lists, turns on or off, or deletes alarms (also manageable in settings) | Requires realtime |
+| Service | Ask | Possible AI action | Conditions |
+|---|---|---|---|
+| Timer | 「計時 10 分鐘」「泡麵 3 分鐘」「5 分鐘後叫我」 | Starts a countdown timer; it can have a name, and several can run at once. When it ends it rings on the device where it was set (on every screen if that device is offline), and a countdown shows in the bottom-right corner while timers exist. | Requires realtime and Alarms and timers turned on in settings (on by default) |
+| Timer | 「泡麵還剩多久」「有哪些定時器」 | Says how much time each timer has left. | Requires realtime and Alarms and timers turned on in settings (on by default) |
+| Timer | 「暫停泡麵」 | Pauses a timer. | Requires realtime and Alarms and timers turned on in settings (on by default) |
+| Timer | 「泡麵繼續計時」「繼續」 | Resumes a paused timer. | Requires realtime and Alarms and timers turned on in settings (on by default) |
+| Timer | 「再加 5 分鐘」 | Adds time to a timer. | Requires realtime and Alarms and timers turned on in settings (on by default) |
+| Timer | 「取消雞蛋的定時器」「定時器全部取消」 | Cancels one timer or all of them. | Requires realtime and Alarms and timers turned on in settings (on by default) |
+| Timer | 「定時器響了，關掉」 | Stops a ringing timer. | Requires realtime and Alarms and timers turned on in settings (on by default) |
+| Alarm | 「明天早上 7 點叫我」「每個工作天 6:30 叫我」「週一三五晚上 9 點提醒我倒垃圾」 | Sets a one-off or repeating alarm (daily, weekdays, weekends, or chosen days), optionally named; it uses this Mac's time zone and rings at local time across daylight-saving changes. It rings on the device where it was set, and an alarm within the hour shows a countdown in the bottom-right corner. | Requires realtime and Alarms and timers turned on in settings (on by default) |
+| Alarm | 「有哪些鬧鐘」 | Lists alarms, when each rings next, and any snoozed alarms (alarms can also be managed in settings). | Requires realtime and Alarms and timers turned on in settings (on by default) |
+| Alarm | 「關掉明天的鬧鐘」「把 7 點的鬧鐘打開」 | Turns an alarm on or off (without deleting it). | Requires realtime and Alarms and timers turned on in settings (on by default) |
+| Alarm | 「刪掉 6:30 的鬧鐘」 | Deletes one alarm or all of them. | Requires realtime and Alarms and timers turned on in settings (on by default) |
+| Alarm | 「貪睡」「再睡一下」 | Snoozes a ringing alarm so it rings again in a few minutes. | Requires realtime and Alarms and timers turned on in settings (on by default) |
+| Alarm | 「我起來了」「不用再叫我了」 | Stops a ringing alarm, and can cancel snoozed ones too. | Requires realtime and Alarms and timers turned on in settings (on by default) |
+
+<a id="app-整合即時語音由模型判斷不保證"></a>
+#### App integrations (realtime, model decides, no guarantee)
+
+This section is generated from the capability catalog (server/integrations/catalog.ts, one row per tool); the AI decides from what you mean whether to use a tool. The page marks which tools cannot be used right now, based on the settings when it was opened.
+
+| Service | Ask | Possible AI action | Conditions |
+|---|---|---|---|
+| Duck | 「鴨子現在怎麼樣？」「鴨子有連線嗎？」 | Checks the duck's status and which capabilities it can use right now. | Requires realtime; the duck must be powered on and connected to Nous. |
+| Duck | 「鴨子停」「鴨子不要動」 | Stops the duck right away. | Requires realtime; the duck must be powered on and connected to Nous. |
+| Duck | 「鴨子看左邊」「鴨子抬頭」 | Turns the duck's head toward a direction. | Requires realtime; the duck must be powered on and connected to Nous. |
+| Duck | 「鴨子點點頭」「鴨子搖頭」 | Makes the duck nod, shake its head or play another pre-recorded gesture. | Requires realtime; the duck must be powered on and connected to Nous. |
+| Duck | 「鴨子笑一個」「鴨子做個好奇的表情」 | Changes the expression on the duck's eyes. | Requires realtime; the eye displays must be installed. |
+| Duck | 「鴨子看著我」「鴨子不要一直看我」 | Makes the duck's head follow a face or a voice, or stops following. | Requires realtime; needs a camera (faces) or a microphone array (voices). |
+| Duck | 「鴨子現在音量多少」 | Reads the duck's settings (e.g. what the speaker volume is now). | Requires realtime; the duck must be powered on and connected to Nous. |
+| Duck | 「鴨子小聲一點」「鴨子不要轉頭」 | Changes the duck's settings by voice (e.g. quieter, stop turning your head). | Requires realtime; the duck must be powered on and connected to Nous. |
+| Nearby smart speakers (voice relay) | 「叫音箱下一首」「叫音箱把音量調到 30」 | Speaks a reviewed command to a nearby smart speaker with synthesized speech (next song, pause, volume, lights on or off); the result is at most "sent, unconfirmed". | Requires realtime and NOUS_VCR=fake (mock, no real sound) or mac (spoken by the Mac's say), and at least one enabled speaker target |
+| Google Calendar | 「我今天有什麼行程」「明天下午有空嗎」「這週有哪些行程」 | Reads your own Google Calendar: today, tomorrow, this week, or a given day. | Requires realtime and a Google account in NOUS_GOG_ACCOUNT (or NOUS_MAIL_SELF), with gog authorized for Calendar |
+| Google Calendar | 「明天下午三點記一個看牙醫」「把下週三晚上七點的聚餐記到行事曆」 | Adds an event to your own Google Calendar without inviting anyone. | Requires realtime and a Google account in NOUS_GOG_ACCOUNT (or NOUS_MAIL_SELF), with gog authorized for Calendar |
+| Weather | 「今天天氣怎麼樣」「今天會下雨嗎」 | Tells today's weather: condition, low and high temperature, and when rain is most likely (Open-Meteo). | Requires realtime and a place in the menu bar's Proactive notices (chosen, or inferred from the system time zone) |
+| Living-room TV | 「電視開著嗎」「電視現在在看什麼」 | Checks whether the living-room LG TV is on, which app or input it shows, and its volume and mute. | Requires realtime and NOUS_LGTV_HOST (the TV's LAN IP), paired once on the Mac with npm run tv:pair |
+| Living-room TV | 「開電視」「把電視關掉」 | Turns the living-room LG TV on or off (Wake-on-LAN from standby, which can take more than ten seconds). | Requires realtime and NOUS_LGTV_HOST (the TV's LAN IP), paired once on the Mac with npm run tv:pair |
+| Living-room TV | 「電視大聲一點」「電視音量調到 20」 | Changes the living-room TV volume: set a level, or step it up or down. | Requires realtime and NOUS_LGTV_HOST (the TV's LAN IP), paired once on the Mac with npm run tv:pair |
+| Living-room TV | 「電視靜音」「電視取消靜音」 | Mutes or unmutes the living-room TV. | Requires realtime and NOUS_LGTV_HOST (the TV's LAN IP), paired once on the Mac with npm run tv:pair |
+| Living-room TV | 「電視切到 HDMI 2」 | Switches the TV input (such as HDMI 1); turns the TV on first if needed. | Requires realtime and NOUS_LGTV_HOST (the TV's LAN IP), paired once on the Mac with npm run tv:pair |
+| Living-room TV | 「電視開 Netflix」「在電視上打開 YouTube」 | Opens an app on the TV (such as YouTube or Netflix); turns the TV on first if needed. | Requires realtime and NOUS_LGTV_HOST (the TV's LAN IP), paired once on the Mac with npm run tv:pair |
+| Living-room TV | 「在電視上用 YouTube 播周杰倫的晴天」 | Plays a video in the TV's YouTube app from a link or from what you ask for; turns the TV on first if needed. | Requires realtime and NOUS_LGTV_HOST, paired with npm run tv:pair; searching by name also needs NOUS_YOUTUBE_API_KEY (a link does not) |
+| Living-room TV | 「選第一個帳號」 | When the TV's YouTube is stuck on the "Who's watching?" screen, picks an account and replays the last video. | Requires realtime and NOUS_LGTV_HOST (the TV's LAN IP), paired once on the Mac with npm run tv:pair |
+| Living-room TV | 「電視暫停」「電視繼續播放」 | TV playback control: play, pause, stop, rewind, fast forward (the TV does not report playback state). | Requires realtime and NOUS_LGTV_HOST (the TV's LAN IP), paired once on the Mac with npm run tv:pair |
+| Gmail (to yourself) | 「把剛才的重點寄到我的信箱」「email 給我今天要買的東西」 | Sends an email to your own Gmail; the recipient is always you and cannot be anyone else. | Requires realtime and NOUS_MAIL_SELF (your own Gmail), with gog signed in |
 
 <a id="不用說話"></a>
 #### Without speaking
@@ -443,6 +481,8 @@ prototype/ambient-shell/
 │   ├── realtime-tools.ts   # 兩條路徑共用的工具執行器與確認卡佇列
 │   ├── realtime-session.ts # 頁面的接縫（RealtimeSession、openRealtime）
 │   ├── call-guard.ts / call-lifecycle.ts   # 即時語音費用防護（閒置、時限、頁面隱藏與鎖定）
+│   ├── call-end.ts         # 通話結束後的收尾：空白輸入列、通話開的畫面、連線逾時（回憶模式能恢復）
+│   ├── result-dismiss.ts   # Pi（終端機頁面）的任務成果卡、失敗卡 5 分鐘沒人操作就收起（只關畫面，任務照常）
 │   ├── early-speech.ts     # 連線中與問候前，本機判斷使用者是否已經開口
 │   ├── approval.ts         # 確認語句（規則在 shared/approval.ts）
 │   ├── voice.ts            # 按下說話與連續語音對話模式（Web Speech API + speechSynthesis，需同意）
@@ -521,6 +561,7 @@ prototype/ambient-shell/
 │   ├── proactive.ts / proactive-calendar.ts / weather.ts   # 主動提醒（PRO-1 天氣、PRO-2 行程）
 │   ├── memories.ts / memories-meta.ts / memories-google.ts  # 回憶模式（MEMO-1 本機資料夾與中繼資料、MEMO-2 Google 相簿 Picker）
 │   ├── terminal-routes.ts / terminal-presence.ts / terminal-display.ts   # 終端機（Pi）：認人、心跳、螢幕狀態
+│   ├── memories-hold-log.ts   # 終端機心跳帶來的回憶卡住診斷（只記固定名稱，原因改變時一行）
 │   ├── prefs-file.ts       # 設定檔共用：逐鍵驗證、讀不懂時 fail closed、原子寫入
 │   ├── prefs-store.ts      # 設定 store 共用基底：建立 PrefsFile、保存值疊預設值、寫檔後通知（11 個 store 繼承）
 │   ├── fs-atomic.ts        # 共用的「先寫暫存檔再 rename」（writeAtomic）；簡單的設定檔與紀錄檔用，不 fsync
@@ -545,7 +586,7 @@ prototype/ambient-shell/
 ├── wake-runtime/           # 喚醒引擎 KWS wasm 與模型（npm run wake:setup -- --product；不進 git、不進 dist）
 ├── shared/                 # 前後端共用型別與進度計算；prefs.ts、voice-prefs.ts（設定規格）、
 │                           # menu-prefs.ts（選單列鏡頭開關、秒數與倍率；原名 seconds-menu.ts）、voice-commands.ts（指令表唯一來源）、
-│                           # memory.ts（家庭記憶）、memories.ts（回憶模式）、integrations.ts、alarm.ts、wake.ts、day-night.ts 等；
+│                           # memory.ts（家庭記憶）、memories.ts（回憶模式）、memories-hold.ts（回憶卡住診斷的允許清單）、integrations.ts、alarm.ts、wake.ts、day-night.ts 等；
 │                           # realtime-route.ts 的 HOST_TOOL_NAMES 是即時語音頁面工具名單的唯一來源，home.ts 的 HOME_ARG_MAX 是家電參數長度上限
 └── tests/                  # vitest
 ```

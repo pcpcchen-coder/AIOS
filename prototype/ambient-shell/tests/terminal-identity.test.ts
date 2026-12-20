@@ -864,7 +864,7 @@ describe("page bridges (src/identity-bridge.ts)", () => {
     expect(main).toMatch(/function terminalPageReport\(\): TerminalPageReport \{\n {2}const cam = settings\?\.camera;\n {2}return \{ camera_active: pipeline\?\.running === true,/);
     expect(main).toContain('if (event.type === "sensor") bridges.syncPage?.();');
     expect(main).toMatch(/applyFacingTuning\(\);\n {2}bridges\.syncPage\?\.\(\);/);
-    expect(main).toContain("bridges.syncPage?.(true);\n  return api.terminalHeartbeat(terminal);");
+    expect(main).toContain("bridges.syncPage?.(true);\n  return api.terminalHeartbeat(terminal, memoriesHold.report(performance.now()));");
     expect(main).toMatch(/const ambient = new AmbientIdentity\(\{\n {2}bridge: identityBridge \? \{ identity: identityBridge \} : null,/);
     expect(main).toMatch(/return !!identityBridge && !!cam\?\.enabled/);
     expect(main).toMatch(/const sendIdentity = identityBridge;\n {4}if \(sendIdentity && !wakeVoice\) \{/);
