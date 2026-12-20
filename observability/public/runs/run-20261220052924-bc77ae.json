@@ -8,7 +8,7 @@
   "commit_sha": "",
   "status": "running",
   "started_at": "2026-12-20T05:29:24.261Z",
-  "updated_at": "2026-12-20T05:29:51.431Z",
+  "updated_at": "2026-12-20T05:29:54.363Z",
   "ended_at": null,
   "steps": [
     {
@@ -23,8 +23,8 @@
     {
       "id": "fix",
       "title": "fix",
-      "status": "pending",
-      "started_at": null,
+      "status": "running",
+      "started_at": "2026-12-20T05:29:54.363Z",
       "ended_at": null,
       "note": "",
       "evidence": []
@@ -71,6 +71,13 @@
       "step_id": "investigate",
       "status": "passed",
       "note": "Probe reproduces: call ended by goodbye/no code opens empty input → shell.listening keeps memories busy forever (leftover of 2026-11-07 fix). Also: surfaces not closed on stopRealtime, frozen camera keeps facing=yes, no connect timeout, failed fetch wipes list."
+    },
+    {
+      "at": "2026-12-20T05:29:54.363Z",
+      "type": "step_updated",
+      "step_id": "fix",
+      "status": "running",
+      "note": ""
     }
   ],
   "provenance": "Agent self-reported"
