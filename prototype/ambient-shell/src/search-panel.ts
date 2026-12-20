@@ -7,19 +7,33 @@ import type { RealtimePhase } from "./realtime.ts";
 // 收起由呼叫端核對同一張畫面還開著才做。
 
 /** 查詢失敗的種類（畫面顯示翻譯過的固定句，不顯示核心回的中文原文）。 */
-export type SearchErrorKind = "timeout" | "unavailable" | "auth" | "network" | "generic" | "no_photos" | "photo_source";
+export type SearchErrorKind =
+  | "timeout"
+  | "unavailable"
+  | "auth"
+  | "network"
+  | "generic"
+  | "no_photos"
+  | "photo_source"
+  | "photo_timeout"
+  | "photo_unavailable"
+  | "photo_generic";
 
+/**
+ * token：這一批結果的序號。候選卡的代表圖是畫面顯示之後才抓回來的，中間可能已經換成下一次查詢的結果，
+ * 所以帶著它的畫面與 DOM 位子都標上序號，晚到的圖只能填回自己那一批。
+ */
 export type SearchPanel =
-  | { mode: "candidates"; query: string; candidates: SearchCandidate[] }
-  | { mode: "reading"; query: string; candidate: SearchCandidate; active: number | null }
+  | { mode: "candidates"; query: string; candidates: SearchCandidate[]; token: number }
+  | { mode: "reading"; query: string; candidate: SearchCandidate; active: number | null; token: number }
   | { mode: "photos"; query: string; photos: SearchPhoto[] }
   | { mode: "photo"; query: string; photo: SearchPhoto }
   | { mode: "failed"; query: string; error: SearchErrorKind };
 
 /** 這通通話目前可以選的結果：編號候選或照片方格（show_search_result 的 index 指哪一種由它決定）。 */
 type Results =
-  | { kind: "candidates"; list: SearchCandidate[] }
-  | { kind: "photos"; list: SearchPhoto[] };
+  | { kind: "candidates"; token: number; list: SearchCandidate[] }
+  | { kind: "photos"; token: number; list: SearchPhoto[] };
 
 /** 畫面文字（經 t() 翻譯；src/messages.en.json 有英文）。 */
 export const SEARCH_TEXT = {
@@ -50,6 +64,9 @@ export const SEARCH_ERROR_TEXT: Record<SearchErrorKind, string> = {
   generic: "上網查詢失敗",
   no_photos: "沒有找到照片",
   photo_source: "照片來源暫時無法使用",
+  photo_timeout: "找照片逾時，請稍後再問一次",
+  photo_unavailable: "找照片目前不可用",
+  photo_generic: "找照片失敗",
 };
 
 /** 依 HTTP 狀態與核心的錯誤訊息分類（訊息是核心的固定句，見 server/web-search.ts、server/app.ts、src/api.ts）。 */
@@ -62,15 +79,16 @@ export function classifySearchError(status: number | null, message: string): Sea
 }
 
 /**
- * 找照片的錯誤分類。Commons 的 429（Wikimedia 速率限制）與 5xx 由核心轉成 503：照實說「照片來源暫時無法使用」，
- * 不改用其他圖片來源，也不顯示任何替代圖。
+ * 找照片的錯誤分類，每一種都有自己的固定句（不借用上網查詢的句子：失敗的是找照片，不是上網查詢）。
+ * Commons 的 429（Wikimedia 速率限制）與 5xx 由核心轉成 503：照實說「照片來源暫時無法使用」，
+ * 不改用其他圖片來源，也不顯示任何替代圖。network 是連不上本機核心，兩種查詢共用同一句。
  */
 export function classifyPhotoError(status: number | null, message: string): SearchErrorKind {
-  if (status === 504 || /逾時|timed? ?out/i.test(message)) return "timeout";
+  if (status === 504 || /逾時|timed? ?out/i.test(message)) return "photo_timeout";
   if (status === 503 || status === 429 || /照片來源/.test(message)) return "photo_source";
   if (status === 0) return "network";
-  if (status === 409) return "unavailable";
-  return "generic";
+  if (status === 409) return "photo_unavailable";
+  return "photo_generic";
 }
 
 /** 進入念重點（或失敗）之後，在待命（listening）中這麼久都沒有開始播放，就不再等播放，直接開始收起倒數。 */
@@ -103,6 +121,8 @@ export interface SearchPanelDeps {
 export class SearchPanelController {
   private current: SearchPanel | null = null;
   private results_: Results | null = null;
+  /** 每一批結果的序號（晚到的代表圖靠它認得自己那一批）。 */
+  private token = 0;
   private phase: RealtimePhase = "off";
   private visible = false;
   /** 每次換內容（enter）加一；畫面的重畫 key 帶著它，同一則重選也會重畫。 */
@@ -140,22 +160,28 @@ export class SearchPanelController {
     return this.rev;
   }
 
+  /** 目前這一批結果的序號（呼叫端抓代表圖時帶著它回來）。 */
+  get resultsToken(): number {
+    return this.token;
+  }
+
   /** 查詢結果回來：兩則以上列出候選；只有一則直接念重點；沒有任何候選時不顯示（回 null，呼叫端收起舊的查詢畫面）。 */
   results(query: string, candidates: SearchCandidate[]): SearchPanel | null {
-    this.results_ = { kind: "candidates", list: candidates };
+    const token = ++this.token;
+    this.results_ = { kind: "candidates", token, list: candidates };
     if (candidates.length === 0) {
       this.enter(null);
     } else if (candidates.length === 1) {
-      this.enter({ mode: "reading", query, candidate: candidates[0], active: null });
+      this.enter({ mode: "reading", query, candidate: candidates[0], active: null, token });
     } else {
-      this.enter({ mode: "candidates", query, candidates });
+      this.enter({ mode: "candidates", query, candidates, token });
     }
     return this.current;
   }
 
   /** 找照片的結果：照片方格（和候選列表一樣留著不自動收起）。沒有照片時由呼叫端用 failed("no_photos") 顯示。 */
   photos(query: string, photos: SearchPhoto[]): SearchPanel | null {
-    this.results_ = { kind: "photos", list: photos };
+    this.results_ = { kind: "photos", token: ++this.token, list: photos };
     this.enter(photos.length ? { mode: "photos", query, photos } : null);
     return this.current;
   }
@@ -183,21 +209,24 @@ export class SearchPanelController {
     }
     const candidate = results.list.find((c) => c.n === index);
     if (!candidate) return { ok: false, error: SEARCH_ERRORS.outOfRange };
-    this.enter({ mode: "reading", query, candidate, active: null });
+    this.enter({ mode: "reading", query, candidate, active: null, token: results.token });
     return pickToolOutput(candidate, show());
   }
 
   /**
    * 來源頁的代表圖抓到了（頁面顯示候選之後才向核心要）：記在結果裡，之後重畫（例如選了某一則）仍帶著。
-   * 畫面上的那張圖由呼叫端直接填進去，不重畫整張畫面（重畫會打斷跟讀）。
+   * 畫面上的那張圖由呼叫端直接填進去，不重畫整張畫面（重畫會打斷跟讀），所以回傳有沒有真的收下。
+   * 比對這一批結果的序號與那一則的網址：抓圖期間換過查詢時，編號會對到另一批結果的另一個網址。
    */
-  noteCandidateImage(n: number, id: string): void {
+  noteCandidateImage(token: number, n: number, url: string, id: string): boolean {
     const results = this.results_;
-    if (results?.kind !== "candidates") return;
+    if (results?.kind !== "candidates" || results.token !== token) return false;
+    if (!results.list.some((c) => c.n === n && c.url === url)) return false;
     results.list = results.list.map((c) => (c.n === n ? { ...c, image: { id } } : c));
     const panel = this.current;
-    if (panel?.mode === "candidates") this.current = { ...panel, candidates: results.list };
-    else if (panel?.mode === "reading" && panel.candidate.n === n) this.current = { ...panel, candidate: { ...panel.candidate, image: { id } } };
+    if (panel?.mode === "candidates" && panel.token === token) this.current = { ...panel, candidates: results.list };
+    else if (panel?.mode === "reading" && panel.token === token && panel.candidate.n === n) this.current = { ...panel, candidate: { ...panel.candidate, image: { id } } };
+    return true;
   }
 
   setPhase(phase: RealtimePhase): void {

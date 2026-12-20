@@ -59,6 +59,12 @@ const SIMULATED = {
   ],
 };
 
+/**
+ * Pixel sizes of the generated fixture images, one per tile plus the source thumbnail (last).
+ * Real Commons results are 4:3, wide and portrait alike, so the grid screenshots have to show that mix.
+ */
+const SIMULATED_SIZES = [[800, 600], [1280, 540], [600, 900], [800, 600], [1000, 1000], [1600, 900], [800, 600]];
+
 /** SIMULATED photo results (George 2026-12-20). The images are generated in this script, not real photos. */
 const SIMULATED_PHOTOS = {
   ok: true,
@@ -71,8 +77,8 @@ const SIMULATED_PHOTOS = {
     source: 'Wikimedia Commons',
     pageUrl: `https://commons.wikimedia.org/wiki/File:Simulated${n}.jpg`,
     imageId: `sim-${n}`,
-    width: 1280,
-    height: 960,
+    width: SIMULATED_SIZES[n - 1][0],
+    height: SIMULATED_SIZES[n - 1][1],
   })),
 };
 
@@ -86,12 +92,11 @@ const SIMULATED_PHOTOS_EN = {
 async function simulatedPngs(browser) {
   const context = await browser.newContext();
   const page = await context.newPage();
-  const encoded = await page.evaluate(() => {
+  const encoded = await page.evaluate((sizes) => {
     const colours = ['#1f6feb', '#b36b00', '#0f7b6c', '#8250df', '#9e2b25', '#0b4f79', '#394150'];
     return colours.map((colour, i) => {
       const canvas = document.createElement('canvas');
-      canvas.width = 800;
-      canvas.height = 600;
+      [canvas.width, canvas.height] = sizes[i];
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = colour;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -104,12 +109,12 @@ async function simulatedPngs(browser) {
       ctx.fillText(i === colours.length - 1 ? 'SRC' : String(i + 1), canvas.width / 2, canvas.height / 2 + 80);
       return canvas.toDataURL('image/png').split(',')[1];
     });
-  });
+  }, SIMULATED_SIZES);
   await context.close();
   return encoded.map(base64 => Buffer.from(base64, 'base64'));
 }
 
-const report = { fixture: 'SIMULATED search response (page.route) and directly invoked realtime callbacks in the real built page; isolated mock core; no microphone, voice model, web search, Wikimedia Commons call or real photo', shots: [], errors: [] };
+const report = { fixture: 'SIMULATED search response (page.route) and directly invoked realtime callbacks in the real built page; isolated mock core; no microphone, voice model, web search, Wikimedia Commons call or real photo', shots: [], photoFit: [], errors: [] };
 let browser;
 try {
   const moduleName = process.env.PLAYWRIGHT_MODULE || 'playwright';
@@ -239,6 +244,49 @@ try {
       return { use: next => { current = next; } };
     }
 
+    /**
+     * Every loaded grid photo is shown whole: computed object-fit is contain and the img box stays inside its tile,
+     * so a portrait or wide photo is letterboxed instead of cropped. Returns the measured boxes for the report.
+     */
+    async function assertGridPhotosWhole(page, locale) {
+      await page.waitForFunction(
+        () => [...document.querySelectorAll('.search-photo-frame')].every(f => f.classList.contains('is-failed') || f.querySelector('.search-photo-img').naturalWidth > 0),
+        null,
+        { timeout: 10_000 },
+      );
+      const tiles = await page.$$eval('.search-photo-frame', frames => frames.map(frame => {
+        const img = frame.querySelector('.search-photo-img');
+        const f = frame.getBoundingClientRect();
+        const b = img.getBoundingClientRect();
+        return {
+          failed: frame.classList.contains('is-failed'),
+          fit: getComputedStyle(img).objectFit,
+          natural: [img.naturalWidth, img.naturalHeight],
+          box: [b.width, b.height],
+          tile: [Math.round(f.width), Math.round(f.height)],
+          inside: b.left >= f.left - 1 && b.top >= f.top - 1 && b.right <= f.right + 1 && b.bottom <= f.bottom + 1,
+        };
+      }));
+      const shown = tiles.filter(tile => !tile.failed);
+      assert.ok(shown.length >= 5, `expected at least five loaded tiles: ${JSON.stringify(tiles)}`);
+      for (const tile of shown) {
+        assert.equal(tile.fit, 'contain', `grid photos must be letterboxed, not cropped: ${JSON.stringify(tile)}`);
+        assert.ok(tile.natural[0] > 0 && tile.natural[1] > 0, 'the fixture image really decoded');
+        assert.ok(tile.inside, `the img box leaves its tile: ${JSON.stringify(tile)}`);
+      }
+      const ratios = shown.map(tile => tile.natural[0] / tile.natural[1]);
+      assert.ok(ratios.some(r => r < 0.95), 'one fixture photo is portrait, so the screenshots show the letterboxing');
+      assert.ok(ratios.some(r => Math.abs(r - 4 / 3) < 0.02), 'one fixture photo is 4:3');
+      return {
+        locale,
+        objectFit: 'contain',
+        tiles: shown.map(tile => {
+          const scale = Math.min(tile.box[0] / tile.natural[0], tile.box[1] / tile.natural[1]);
+          return { natural: tile.natural, tile: tile.tile, visible: [Math.round(tile.natural[0] * scale), Math.round(tile.natural[1] * scale)] };
+        }),
+      };
+    }
+
     for (const locale of ['zh-TW', 'en']) {
       const { context, page, call, shot } = await open(locale);
       const photos = locale === 'en' ? SIMULATED_PHOTOS_EN : SIMULATED_PHOTOS;
@@ -269,10 +317,29 @@ try {
       await page.locator('.search-photo-frame.is-failed').first().waitFor({ timeout: 10_000 });
       assert.equal(await page.locator('.search-photo-frame.is-failed').count(), 1);
       assert.equal(await page.locator('.search-photo[data-selectable]').count(), 6);
+      report.photoFit.push({ shot: `photos-grid-one-failed-tile.${locale}.png`, ...await assertGridPhotosWhole(page, locale) });
       await capture('photos-grid-one-failed-tile');
 
       await call('cb.onUserTranscript("SIMULATED the third one"); const out = cb.onShowSearchResult(3); if (!out.ok) throw new Error(JSON.stringify(out));');
       await page.locator('.search-photo-large-img').waitFor({ state: 'visible', timeout: 10_000 });
+      // The enlarged photo is shown whole too (fixture 3 is portrait, so a cropping rule would show here).
+      // The img's layout box can stick out of a container that clips it, so compare the two boxes, not the box alone.
+      const large = await page.$eval('.search-photo-large-img', img => {
+        const box = img.getBoundingClientRect();
+        const frame = img.closest('.search-photo-large').getBoundingClientRect();
+        const scale = Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight);
+        return {
+          fit: getComputedStyle(img).objectFit,
+          natural: [img.naturalWidth, img.naturalHeight],
+          frame: [Math.round(frame.width), Math.round(frame.height)],
+          visible: [Math.round(img.naturalWidth * scale), Math.round(img.naturalHeight * scale)],
+          inside: box.left >= frame.left - 1 && box.top >= frame.top - 1 && box.right <= frame.right + 1 && box.bottom <= frame.bottom + 1,
+        };
+      });
+      assert.equal(large.fit, 'contain', `the enlarged photo must not be cropped: ${JSON.stringify(large)}`);
+      assert.ok(large.natural[0] > 0 && large.natural[1] > 0, 'the fixture image really decoded');
+      assert.ok(large.inside, `the enlarged photo is clipped by its container: ${JSON.stringify(large)}`);
+      report.photoFit.push({ shot: `photo-enlarged.${locale}.png`, enlarged: large });
       await capture('photo-enlarged');
 
       if (locale === 'zh-TW') {
@@ -286,6 +353,7 @@ try {
         await call('cb.onUserTranscript("SIMULATED 再找一次照片"); return cb.onSearchPhotos(arg, "golden retriever")', photos.query);
         await page.locator('.search-photo-img').nth(5).waitFor({ state: 'visible', timeout: 10_000 });
         assert.equal(await page.locator('.search-photo-frame.is-failed').count(), 0);
+        report.photoFit.push({ shot: `photos-grid.${locale}.png`, ...await assertGridPhotosWhole(page, locale) });
         await capture('photos-grid');
 
         routes.use({ ok: true, query: 'SIMULATED 沒有這種照片', photos: [] });

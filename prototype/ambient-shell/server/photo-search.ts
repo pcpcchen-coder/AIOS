@@ -3,6 +3,7 @@
 // 不產生圖、不描述內容：標題、作者與授權都照 Commons 的 extmetadata，沒有就說沒有。
 
 import {
+  commonsApiError,
   commonsSearchUrl,
   MAX_PHOTOS,
   parseCommonsPhotos,
@@ -59,16 +60,29 @@ export class PhotoSearch {
     try {
       res = await this.fetch(commonsSearchUrl(term), { headers: { "User-Agent": WIKIMEDIA_USER_AGENT, Accept: "application/json" }, signal });
     } catch (err) {
-      if (signal.aborted) throw new PhotoSearchError(`找照片逾時（${PHOTO_SEARCH_TIMEOUT_MS / 1000} 秒）。`, 504, { cause: err });
+      if (signal.aborted) throw timedOut(err);
       throw new PhotoSearchError("找照片失敗：連不上 Wikimedia Commons。", 503, { cause: err });
     }
     // 429 是 Wikimedia 的速率限制（雲端容器常遇到）；5xx 是對方暫時故障。兩者都照實說「照片來源暫時無法使用」。
     if (res.status === 429 || res.status >= 500) throw new PhotoSearchError(`照片來源暫時無法使用（HTTP ${res.status}）。`, 503);
     if (!res.ok) throw new PhotoSearchError(`找照片失敗（HTTP ${res.status}）。`, 502);
+    let payload: unknown;
     try {
-      return await res.json();
+      payload = await res.json();
     } catch (err) {
+      // 讀內容讀到一半逾時也會從這裡出來：先看 signal，不然會說成「回應不是 JSON」。
+      if (signal.aborted) throw timedOut(err);
       throw new PhotoSearchError("照片來源的回應不是 JSON。", 502, { cause: err });
     }
+    const apiError = commonsApiError(payload);
+    if (apiError) {
+      const code = apiError.code || "unknown";
+      throw new PhotoSearchError(apiError.status === 503 ? `照片來源暫時無法使用（${code}）。` : `找照片失敗（${code}）。`, apiError.status);
+    }
+    return payload;
   }
+}
+
+function timedOut(cause: unknown): PhotoSearchError {
+  return new PhotoSearchError(`找照片逾時（${PHOTO_SEARCH_TIMEOUT_MS / 1000} 秒）。`, 504, { cause });
 }

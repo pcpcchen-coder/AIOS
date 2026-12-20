@@ -1497,7 +1497,7 @@ export function renderSearch(panel: SearchPanel, actions: ViewActions): HTMLElem
         "li",
         { class: "search-candidate", "data-selectable": "", "data-label": c.title },
         badge,
-        sourceImage(c, "search-thumb"),
+        sourceImage(c, "search-thumb", panel.token),
         h("div", { class: "search-candidate-text" }, h("p", { class: "search-title" }, raw(c.title)), h("p", { class: "search-host" }, raw(c.host), ...uncitedNote(c.cited))),
       ));
     }
@@ -1542,7 +1542,7 @@ export function renderSearch(panel: SearchPanel, actions: ViewActions): HTMLElem
     body = [
       h("p", { class: "eyebrow search-eyebrow" }, t(SEARCH_TEXT.readingEyebrow, c.n)),
       h("h2", { class: "search-title" }, raw(c.title)),
-      h("div", { class: "search-reading-body" }, points, sourceImage(c, "search-reading-image")),
+      h("div", { class: "search-reading-body" }, points, sourceImage(c, "search-reading-image", panel.token)),
       h("p", { class: "search-host" }, h("span", { class: "search-source-label" }, t(SEARCH_TEXT.source)), " ", raw(c.host), ...uncitedNote(c.cited)),
     ];
   } else {
@@ -1575,15 +1575,22 @@ function photoImage(src: string, alt: string, className: string, host: HTMLEleme
  * 查詢結果來源頁的代表圖。核心的查詢結果沒有它，頁面顯示之後才去抓（applySearchImage 填 src），
  * 所以這裡先放一個空的位子；沒有代表圖時這個位子一直是空的，CSS 不佔空間。
  */
-function sourceImage(candidate: SearchCandidate, className: string): HTMLElement {
-  const slot = h("div", { class: `search-image-slot ${className}`, "data-search-image": String(candidate.n) });
+function sourceImage(candidate: SearchCandidate, className: string, token: number): HTMLElement {
+  const slot = h("div", {
+    class: `search-image-slot ${className}`,
+    "data-search-image": String(candidate.n),
+    "data-search-results": String(token),
+  });
   if (candidate.image) slot.append(photoImage(imageSrc(candidate.image.id), candidate.title, "search-image", slot));
   return slot;
 }
 
-/** 代表圖抓到了：填進已經在畫面上的那個位子，不重畫整張畫面（重畫會打斷跟讀）。 */
-export function applySearchImage(root: ParentNode, n: number, id: string, alt: string): void {
-  for (const slot of root.querySelectorAll<HTMLElement>(`.search-image-slot[data-search-image="${n}"]`)) {
+/**
+ * 代表圖抓到了：填進已經在畫面上的那個位子，不重畫整張畫面（重畫會打斷跟讀）。
+ * 只填同一批結果（token）的位子：抓圖期間換過查詢時，畫面上第 n 格已經是另一則結果。
+ */
+export function applySearchImage(root: ParentNode, token: number, n: number, id: string, alt: string): void {
+  for (const slot of root.querySelectorAll<HTMLElement>(`.search-image-slot[data-search-results="${token}"][data-search-image="${n}"]`)) {
     if (slot.querySelector("img")) continue;
     slot.append(photoImage(imageSrc(id), alt, "search-image", slot));
   }

@@ -2443,7 +2443,7 @@ body.alarm-ringing .alarm-countdown {
 .surface--search .search-uncited {
   color: var(--amber);
 }
-/* 照片（George 2026-12-20）：3 欄 × 2 列、4:3 的方格，編號圓標疊在左上角，作者在方格下面。 */
+/* 照片（George 2026-12-20）：3 欄 × 2 列的方格，編號圓標疊在左上角，作者在方格下面。 */
 .search-photos {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2476,21 +2476,33 @@ body.alarm-ringing .alarm-countdown {
 .surface--search-photos .search-photos {
   margin-top: clamp(6px, 1.2vh, 18px);
 }
+/* 照片畫面往上貼近電子腦、多拿 6vh 高度：照片本身才是內容，1080p 下原本每格只剩約 168 px 高。 */
+.surface-root:has(> .surface--search-photos),
+.surface-root:has(> .surface--search-photo) {
+  top: calc(var(--surface-top) - 6vh);
+}
+.surface.surface--search-photos,
+.surface.surface--search-photo {
+  max-height: calc(100vh - var(--surface-top) + 6vh - 64px - 48px);
+}
+/* 方格就是格子本身的大小（1080p 的兩列各分一半高度）；照片在裡面完整顯示，上下或左右留深色底。 */
 .search-photo-frame {
   position: relative;
   width: 100%;
-  /* 有高度時是 4:3；放不下兩列時由列高決定（照片以 cover 裁切，不變形）。 */
-  max-height: 100%;
+  height: 100%;
+  /* 列高不確定時（窄視窗多出來的第三列）仍有形狀可依。 */
   aspect-ratio: 4 / 3;
+  min-height: 0;
   border-radius: 18px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(0, 0, 0, 0.42);
   border: 1px solid var(--panel-border);
 }
+/* contain 不是 cover：找來的照片有直式也有橫式，裁掉一半不算給使用者看到那張照片。 */
 .search-photo-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 .search-photo-badge {
@@ -2533,22 +2545,22 @@ body.alarm-ringing .alarm-countdown {
   flex-direction: column;
   overflow: hidden;
 }
+/* 想要的高度寫成 vh（確定的值）；卡片放不下時由 flex 縮小這一塊，照片跟著縮。 */
 .search-photo-large {
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   flex: 1 1 auto;
+  height: 64vh;
   min-height: 0;
   overflow: hidden;
   margin: clamp(8px, 1.6vh, 24px) 0 0;
 }
+/* 照片填滿這一塊再 contain：直式照片也是整張看得到，不會被卡片的高度切掉。 */
 .search-photo-large-img {
+  position: absolute;
+  inset: 0;
   display: block;
-  width: auto;
-  height: auto;
-  max-width: 100%;
-  max-height: min(68vh, 100%);
+  width: 100%;
+  height: 100%;
   object-fit: contain;
 }
 /* 照片以外的每一行都不能被壓扁（標題、作者與收起列要完整看得到）。 */

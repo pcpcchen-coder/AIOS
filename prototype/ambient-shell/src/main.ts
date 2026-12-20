@@ -2611,12 +2611,13 @@ async function webSearchFromRealtime(query: string): Promise<Record<string, unkn
     const candidates = result.candidates ?? [];
     const current = epoch === searchEpoch;
     const panel = current ? searchPanel.results(query, candidates) : null;
+    const token = searchPanel.resultsToken;
     // 有答案但沒有任何候選：收起上一次的查詢畫面（不留空白卡），由模型用說的回答。
     if (current && dismissEmptySearch(panel, shell.surface)) dispatch({ type: "dismiss" });
     const shown = !!panel && showSearchSurface();
     if (!shown && result.sources.length) showSubtitle(`來源：${result.sources.map((s) => s.title).slice(0, 3).join("、")}`);
     // 代表圖在畫面顯示之後才抓（語音回答不等它）；沒有代表圖或抓不到就不放圖。
-    if (shown) void fillSourceImages(candidates);
+    if (shown) void fillSourceImages(candidates, token);
     return searchToolOutput({ answer: result.answer, candidates }, shown);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -2669,15 +2670,16 @@ async function searchPhotosFromRealtime(query: string, queryEn: string | null): 
 /**
  * 查詢結果來源頁的代表圖（og:image）：核心只抓它自己從這次查詢登記過的網址。失敗、沒有代表圖或畫面已經換掉時
  * 就不放圖（這只是裝飾，不顯示錯誤）。
+ * 每則平行抓（最多 3 則）：晚到的圖由 token 擋在自己那一批之外，不必靠一則一則等來維持順序。
  */
-async function fillSourceImages(candidates: readonly SearchCandidate[]): Promise<void> {
+async function fillSourceImages(candidates: readonly SearchCandidate[], token: number): Promise<void> {
   const epoch = searchEpoch;
-  for (const candidate of candidates) {
+  await Promise.all(candidates.map(async (candidate) => {
     const id = await api.pageImage(candidate.url).then((r) => r.id, () => null);
-    if (!id || epoch !== searchEpoch) continue;
-    searchPanel.noteCandidateImage(candidate.n, id);
-    if (shell.surface?.kind === "search") applySearchImage(surfaceRoot, candidate.n, id, candidate.title);
-  }
+    if (!id || epoch !== searchEpoch) return;
+    if (!searchPanel.noteCandidateImage(token, candidate.n, candidate.url, id)) return;
+    if (shell.surface?.kind === "search") applySearchImage(surfaceRoot, token, candidate.n, id, candidate.title);
+  }));
 }
 
 /** 通話結束：晚到的查詢結果不再顯示，結果與還沒用的使用者那一句話清掉，查詢畫面收起。 */

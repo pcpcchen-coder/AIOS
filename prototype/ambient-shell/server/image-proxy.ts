@@ -6,7 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { extractPageImage, PAGE_IMAGE_READ_LIMIT, PAGE_IMAGE_TIMEOUT_MS, WIKIMEDIA_USER_AGENT } from "../shared/photo-search.ts";
 
-/** 代號與來源頁網址各自的上限（LRU：超過就丟最舊的）。 */
+/** 代號與來源頁網址各自的上限（LRU：超過就丟最久沒用到的）。 */
 export const IMAGE_REGISTRY_MAX = 300;
 export const IMAGE_REGISTRY_TTL_MS = 30 * 60_000;
 /** 取圖的時限與大小上限。 */
@@ -55,6 +55,9 @@ class Registry<V> {
       this.map.delete(key);
       return null;
     }
+    // 讀過的排到最後（超過上限時丟最久沒用到的那一筆）。過期時間仍從登記時算，讀取不會延長它。
+    this.map.delete(key);
+    this.map.set(key, entry);
     return entry.value;
   }
 
@@ -67,19 +70,26 @@ export class ImageProxy {
   private readonly fetch: typeof fetch;
   private readonly now: () => number;
   private readonly images: Registry<string>;
+  /** 網址 → 已經發出去的代號（同一張圖再登記時不另外發代號，免得 300 筆的位子被同一張圖佔掉）。 */
+  private readonly imageIds: Registry<string>;
   private readonly pages: Registry<true>;
 
   constructor(options: ImageProxyOptions = {}) {
     this.fetch = options.fetch ?? fetch;
     this.now = options.now ?? (() => Date.now());
     this.images = new Registry<string>(this.now);
+    this.imageIds = new Registry<string>(this.now);
     this.pages = new Registry<true>(this.now);
   }
 
-  /** 登記一個核心自己查到的圖片網址，回傳頁面要用的代號。 */
+  /** 登記一個核心自己查到的圖片網址，回傳頁面要用的代號；同一個網址回同一個代號。 */
   registerImage(url: string): string {
+    const known = this.imageIds.get(url);
+    // 反查表可能先被丟掉或過期，所以要回頭確認那個代號現在還指著同一個網址。
+    if (known && this.images.get(known) === url) return known;
     const id = randomBytes(16).toString("hex");
     this.images.set(id, url);
+    this.imageIds.set(url, id);
     return id;
   }
 

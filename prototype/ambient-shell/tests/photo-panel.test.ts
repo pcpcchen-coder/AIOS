@@ -208,23 +208,55 @@ describe("panel: photo grid and the enlarged photo", () => {
   it("a source page image noted later survives picking that candidate; photo results ignore it", () => {
     const { controller } = panel();
     controller.results("台股", CANDIDATES);
-    controller.noteCandidateImage(2, "abc");
+    const token = controller.resultsToken;
+    expect(controller.noteCandidateImage(token, 2, CANDIDATES[1]!.url, "abc")).toBe(true);
     const shown = controller.state as { mode: "candidates"; candidates: { n: number; image?: { id: string } }[] };
     expect(shown.candidates.map((c) => c.image?.id ?? null)).toEqual([null, "abc"]);
     controller.pick(2, shownOk);
     expect(controller.state).toMatchObject({ mode: "reading", candidate: { n: 2, image: { id: "abc" } } });
     controller.photos("cat", PHOTOS.slice(0, 1));
-    controller.noteCandidateImage(1, "zzz");
+    expect(controller.noteCandidateImage(controller.resultsToken, 1, CANDIDATES[0]!.url, "zzz")).toBe(false);
     expect(controller.state).toMatchObject({ mode: "photos" });
   });
 
-  it("classifies the photo source's own failures", () => {
-    expect(classifyPhotoError(504, "找照片逾時（15 秒）。")).toBe("timeout");
+  it("a second search while the first search's images are still loading never takes the first search's image", () => {
+    const { controller } = panel();
+    controller.results("台股", CANDIDATES);
+    const first = controller.resultsToken;
+    // 第二次查詢的第 1 則是另一個網址：第一次查詢晚到的圖不能填到它上面。
+    const second = parseCandidates(`fixture\n${JSON.stringify({
+      candidates: [{ title: "C", url: "https://later.example.com/c", points: ["三"] }, { title: "D", url: "https://later.example.org/d", points: ["四"] }],
+    })}`, []).candidates;
+    controller.results("天氣", second);
+    expect(controller.resultsToken).not.toBe(first);
+    expect(controller.noteCandidateImage(first, 1, CANDIDATES[0]!.url, "stale")).toBe(false);
+    const after = controller.state as { mode: "candidates"; candidates: { n: number; image?: { id: string } }[] };
+    expect(after.candidates.map((c) => c.image?.id ?? null)).toEqual([null, null]);
+    // 同一批結果但網址對不上（編號相同、內容不同）也不收下。
+    expect(controller.noteCandidateImage(controller.resultsToken, 1, CANDIDATES[0]!.url, "stale")).toBe(false);
+    expect(controller.noteCandidateImage(controller.resultsToken, 1, second[0]!.url, "fresh")).toBe(true);
+    expect((controller.state as { candidates: { image?: { id: string } }[] }).candidates[0]!.image).toEqual({ id: "fresh" });
+  });
+
+  it("classifies the photo source's own failures with photo-specific sentences", () => {
+    expect(classifyPhotoError(504, "找照片逾時（15 秒）。")).toBe("photo_timeout");
     expect(classifyPhotoError(503, "照片來源暫時無法使用（HTTP 429）。")).toBe("photo_source");
-    expect(classifyPhotoError(502, "照片來源暫時無法使用（HTTP 500）。")).toBe("photo_source");
-    expect(classifyPhotoError(409, "找照片未啟用")).toBe("unavailable");
+    expect(classifyPhotoError(502, "照片來源暫時無法使用（ratelimited）。")).toBe("photo_source");
+    expect(classifyPhotoError(409, "找照片未啟用")).toBe("photo_unavailable");
     expect(classifyPhotoError(0, "無法連到本機核心（伺服器未啟動或已停止）")).toBe("network");
-    expect(classifyPhotoError(502, "boom")).toBe("generic");
+    expect(classifyPhotoError(502, "boom")).toBe("photo_generic");
+    // 找照片失敗時畫面不說「上網查詢…」：那不是失敗的那件事。
+    for (const kind of ["photo_timeout", "photo_unavailable", "photo_generic", "photo_source", "no_photos"] as const) {
+      expect(SEARCH_ERROR_TEXT[kind], kind).not.toContain("上網查詢");
+    }
+  });
+
+  it("there is only one 還沒有結果 sentence for the model (photos have no separate one)", () => {
+    const { controller } = panel();
+    expect(Object.keys(PHOTO_ERRORS)).toEqual(["outOfRange"]);
+    expect(controller.pick(1, shownOk)).toEqual({ ok: false, error: SEARCH_ERRORS.none });
+    controller.photos("nothing", []);
+    expect(controller.pick(1, shownOk)).toEqual({ ok: false, error: SEARCH_ERRORS.none });
   });
 });
 
@@ -245,6 +277,16 @@ describe("photo views and English", () => {
     }
     get textContent(): string { return this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
     all(): El[] { return this.children.flatMap((c) => (typeof c === "string" ? [] : [c, ...c.all()])); }
+    /** 只認 views.ts 用的那種選擇器（類別加上幾個 [attr="value"]）。 */
+    querySelectorAll(selector: string): El[] {
+      const classes = [...selector.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!);
+      const attrs = [...selector.matchAll(/\[([\w-]+)="([^"]*)"\]/g)].map((m) => [m[1]!, m[2]!] as const);
+      return this.all().filter((el) => {
+        const own = new Set((el.getAttribute("class") ?? "").split(" "));
+        return classes.every((c) => own.has(c)) && attrs.every(([key, value]) => el.getAttribute(key) === value);
+      });
+    }
+    querySelector(tag: string): El | null { return this.all().find((el) => el.tagName === tag) ?? null; }
   }
   let views: typeof import("../src/views.ts");
   beforeAll(async () => {
@@ -299,15 +341,31 @@ describe("photo views and English", () => {
 
   it("candidate cards and reading mode leave an empty slot until the source image arrives", () => {
     const withImage = { ...CANDIDATES[0]!, image: { id: "a".repeat(32) } };
-    const cards = views.renderSearch({ mode: "candidates", query: "台股", candidates: [withImage, CANDIDATES[1]!] }, actions) as unknown as El;
+    const cards = views.renderSearch({ mode: "candidates", query: "台股", candidates: [withImage, CANDIDATES[1]!], token: 7 }, actions) as unknown as El;
     const slots = byClass(cards, "search-image-slot");
     expect(slots).toHaveLength(2);
     expect(slots.map((s) => s.getAttribute("data-search-image"))).toEqual(["1", "2"]);
+    expect(slots.map((s) => s.getAttribute("data-search-results"))).toEqual(["7", "7"]);
     expect(byClass(cards, "search-image")).toHaveLength(1);
     expect(byClass(cards, "search-image")[0]!.getAttribute("src")).toBe(`/api/realtime/image?id=${"a".repeat(32)}`);
-    const reading = views.renderSearch({ mode: "reading", query: "台股", candidate: withImage, active: null }, actions) as unknown as El;
+    const reading = views.renderSearch({ mode: "reading", query: "台股", candidate: withImage, active: null, token: 7 }, actions) as unknown as El;
     expect(byClass(reading, "search-reading-image")).toHaveLength(1);
     expect(byClass(reading, "search-image")[0]!.getAttribute("alt")).toBe(withImage.title);
+  });
+
+  it("a source image that arrives after the next search fills no slot on screen", () => {
+    const first = views.renderSearch({ mode: "candidates", query: "台股", candidates: CANDIDATES, token: 7 }, actions) as unknown as El;
+    const root = new El("div");
+    root.append(first);
+    views.applySearchImage(root as unknown as ParentNode, 8, 1, "b".repeat(32), "SIMULATED later");
+    expect(byClass(root, "search-image")).toHaveLength(0);
+    views.applySearchImage(root as unknown as ParentNode, 7, 1, "b".repeat(32), "SIMULATED same search");
+    const filled = byClass(root, "search-image");
+    expect(filled).toHaveLength(1);
+    expect(filled[0]!.getAttribute("alt")).toBe("SIMULATED same search");
+    // 同一個位子不會再填第二次（重複抓到同一則時）。
+    views.applySearchImage(root as unknown as ParentNode, 7, 1, "c".repeat(32), "SIMULATED again");
+    expect(byClass(root, "search-image")).toHaveLength(1);
   });
 
   it("every photo string has an English entry without Han characters", () => {

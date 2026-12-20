@@ -500,7 +500,7 @@ describe("search panel view and English", () => {
   const byClass = (root: El, cls: string) => root.all().filter((e) => (e.getAttribute("class") ?? "").split(" ").includes(cls));
 
   it("candidates: three selectable cards with number badges", () => {
-    const el = views.renderSearch({ mode: "candidates", query: "台股", candidates: CANDIDATES }, actions) as unknown as El;
+    const el = views.renderSearch({ mode: "candidates", query: "台股", candidates: CANDIDATES, token: 1 }, actions) as unknown as El;
     expect(el.getAttribute("class")).toBe("surface surface--search surface--search-candidates");
     const cards = byClass(el, "search-candidate");
     expect(cards.map((c) => c.attributes.has("data-selectable"))).toEqual([true, true, true]);
@@ -508,10 +508,10 @@ describe("search panel view and English", () => {
   });
 
   it("reading: the active point is marked and the others dimmed; unsummarized says so honestly", () => {
-    const el = views.renderSearch({ mode: "reading", query: "台股", candidate: CANDIDATES[0], active: 1 }, actions) as unknown as El;
+    const el = views.renderSearch({ mode: "reading", query: "台股", candidate: CANDIDATES[0], active: 1, token: 1 }, actions) as unknown as El;
     expect(byClass(el, "search-point").map((p) => p.getAttribute("class"))).toEqual(["search-point is-dim", "search-point is-active", "search-point is-dim"]);
     expect(el.textContent).toContain("來源 news.example.com");
-    const none = views.renderSearch({ mode: "reading", query: "台股", candidate: CANDIDATES[2] as SearchCandidate, active: null }, actions) as unknown as El;
+    const none = views.renderSearch({ mode: "reading", query: "台股", candidate: CANDIDATES[2] as SearchCandidate, active: null, token: 1 }, actions) as unknown as El;
     expect(none.textContent).toContain("這則沒有摘要，只有來源");
   });
 
@@ -525,14 +525,14 @@ describe("search panel view and English", () => {
       expect(translate(source, "en"), source).not.toMatch(/\p{Script=Han}/u);
     }
     setLocale("en");
-    const el = views.renderSearch({ mode: "reading", query: "SIMULATED", candidate: { ...CANDIDATES[2], title: "Title", host: "example.com" }, active: null }, actions) as unknown as El;
+    const el = views.renderSearch({ mode: "reading", query: "SIMULATED", candidate: { ...CANDIDATES[2], title: "Title", host: "example.com" }, active: null, token: 1 }, actions) as unknown as El;
     expect(el.textContent).not.toMatch(/\p{Script=Han}/u);
     expect(el.getAttribute("aria-label")).toBe(en[SEARCH_TEXT.region]);
     const failed = views.renderSearch({ mode: "failed", query: "SIMULATED", error: "timeout" }, actions) as unknown as El;
     expect(failed.textContent).not.toMatch(/\p{Script=Han}/u);
     expect(failed.textContent).toContain("Search failed");
     expect(failed.textContent).toContain(en[SEARCH_ERROR_TEXT.timeout]);
-    const uncited = views.renderSearch({ mode: "reading", query: "SIMULATED", candidate: { ...CANDIDATES[0], title: "Title", points: ["Point"], cited: false }, active: null }, actions) as unknown as El;
+    const uncited = views.renderSearch({ mode: "reading", query: "SIMULATED", candidate: { ...CANDIDATES[0], title: "Title", points: ["Point"], cited: false }, active: null, token: 1 }, actions) as unknown as El;
     expect(uncited.textContent).toContain(en[SEARCH_TEXT.uncited]);
     expect(uncited.textContent).not.toMatch(/\p{Script=Han}/u);
   });

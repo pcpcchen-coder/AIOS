@@ -151,6 +151,22 @@ export function parseCommonsPhotos(payload: unknown): CommonsPhoto[] {
   return kept.slice(0, MAX_PHOTOS).map((k) => k.photo);
 }
 
+/**
+ * MediaWiki 回報錯誤時 HTTP 狀態仍是 200，錯誤放在 `{"error":{"code":…}}`：不先看它就會把擋流量與故障
+ * 當成「沒有找到照片」。這幾個 code 是對方暫時擋流量或故障（照片來源暫時無法使用，503），其餘是請求本身的問題（502）。
+ * https://www.mediawiki.org/wiki/API:Errors_and_warnings
+ */
+const COMMONS_UNAVAILABLE_CODE = /^(ratelimited|maxlag|readonly|internal_api_error)/;
+
+/** Commons 回應裡的 API 錯誤；沒有錯誤時回 null。 */
+export function commonsApiError(payload: unknown): { code: string; status: number } | null {
+  const error = (payload as { error?: unknown } | null | undefined)?.error;
+  if (!error || typeof error !== "object") return null;
+  const raw = (error as { code?: unknown }).code;
+  const code = typeof raw === "string" ? raw.trim() : "";
+  return { code, status: COMMONS_UNAVAILABLE_CODE.test(code.toLowerCase()) ? 503 : 502 };
+}
+
 // ---- 來源頁的代表圖（og:image）----
 
 /** 讀來源頁 HTML 時最多讀這麼多（代表圖的 meta 都在 <head>）。 */
@@ -198,7 +214,9 @@ export function extractPageImage(html: string, pageUrl: string): string | null {
 /** 模型看不到圖：只能說張數、標題與作者，不能描述畫面內容。 */
 const NO_VISION_NOTE = "你看不到圖片內容，只能說標題與作者，不要描述照片裡有什麼。";
 
-export const PHOTO_ERRORS = { none: "還沒有照片結果", outOfRange: "沒有這一張" } as const;
+// 一張都沒有的時候畫面走的是失敗畫面（SEARCH_ERROR_TEXT.no_photos），控制器也不會留下空的照片結果，
+// 所以「還沒有結果」只有 SEARCH_ERRORS.none 一種說法（照片沒有自己的版本）。
+export const PHOTO_ERRORS = { outOfRange: "沒有這一張" } as const;
 
 /** search_photos 交回模型的內容：張數與編號標題；shown 為 false 時不能說「畫面已顯示」。 */
 export function photoSearchToolOutput(result: Pick<PhotoSearchResult, "query" | "photos">, shown: boolean): Record<string, unknown> {

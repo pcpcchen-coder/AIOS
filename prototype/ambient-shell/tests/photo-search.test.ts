@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  commonsApiError,
   commonsSearchUrl,
   extractPageImage,
   MAX_PHOTOS,
@@ -114,6 +115,18 @@ describe("FIXTURE: Commons 回應的解析", () => {
     expect(parseCommonsPhotos(null)).toEqual([]);
   });
 
+  it("MediaWiki 的錯誤格式：成功的回應沒有 error，擋流量與故障的 code 歸 503", () => {
+    expect(commonsApiError(payload([fixturePage({ pageTitle: "File:A.jpg", index: 1 })]))).toBeNull();
+    expect(commonsApiError({ query: { pages: [] } })).toBeNull();
+    expect(commonsApiError(null)).toBeNull();
+    expect(commonsApiError({ error: { code: "MaxLag", info: "SIMULATED" } })).toEqual({ code: "MaxLag", status: 503 });
+    expect(commonsApiError({ error: { code: "internal_api_error_ReadOnlyError" } })).toEqual({ code: "internal_api_error_ReadOnlyError", status: 503 });
+    expect(commonsApiError({ error: { code: "badvalue" } })).toEqual({ code: "badvalue", status: 502 });
+    expect(commonsApiError({ error: {} })).toEqual({ code: "", status: 502 });
+    // 錯誤的回應裡本來就沒有 pages：解析本身仍回空陣列，分類由 commonsApiError 負責。
+    expect(parseCommonsPhotos({ error: { code: "ratelimited" } })).toEqual([]);
+  });
+
   it("純文字化與檔名標題的邊界", () => {
     expect(plainText("  <p>one</p>\n<p>two</p> ")).toBe("one two");
     expect(plainText("&#39;quoted&#x27;")).toBe("'quoted'");
@@ -162,6 +175,46 @@ describe("FIXTURE: 核心的照片查詢", () => {
     const controller = new AbortController();
     controller.abort();
     await expect(aborted.search("cat", null, controller.signal)).rejects.toMatchObject({ status: 504 });
+  });
+
+  it("HTTP 200 加 {\"error\":{code}} 不是「沒有找到照片」：擋流量與故障算 503，其餘算 502", async () => {
+    for (const code of ["ratelimited", "maxlag", "readonly", "internal_api_error_DBQueryError"]) {
+      const search = new PhotoSearch({ images, fetch: (async () => new Response(JSON.stringify({ error: { code, info: "SIMULATED" } }), { status: 200 })) as unknown as typeof fetch });
+      await expect(search.search("cat")).rejects.toMatchObject({ status: 503, message: `照片來源暫時無法使用（${code}）。` });
+    }
+    for (const code of ["badvalue", "unknown_action"]) {
+      const search = new PhotoSearch({ images, fetch: (async () => new Response(JSON.stringify({ error: { code } }), { status: 200 })) as unknown as typeof fetch });
+      await expect(search.search("cat")).rejects.toMatchObject({ status: 502, message: `找照片失敗（${code}）。` });
+    }
+  });
+
+  it("英文查詢詞那一次回 API 錯誤時就照實報，不會再用原查詢詞當成沒有結果", async () => {
+    const terms: string[] = [];
+    const search = new PhotoSearch({
+      images,
+      fetch: (async (input: string | URL | Request) => {
+        terms.push(String(input));
+        return new Response(JSON.stringify({ error: { code: "ratelimited" } }), { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    await expect(search.search("黃金獵犬", "golden retriever")).rejects.toMatchObject({ status: 503 });
+    expect(terms).toHaveLength(1);
+  });
+
+  it("讀內容讀到一半逾時算 504，不算「回應不是 JSON」", async () => {
+    const controller = new AbortController();
+    const search = new PhotoSearch({
+      images,
+      fetch: (async () => ({
+        status: 200,
+        ok: true,
+        json: async () => {
+          controller.abort();
+          throw new Error("The operation was aborted");
+        },
+      })) as unknown as typeof fetch,
+    });
+    await expect(search.search("cat", null, controller.signal)).rejects.toMatchObject({ status: 504, message: "找照片逾時（15 秒）。" });
   });
 
   it("空的查詢內容被擋下", async () => {

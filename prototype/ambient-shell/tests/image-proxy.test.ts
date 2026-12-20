@@ -63,6 +63,35 @@ describe("FIXTURE: 代號登記（LRU 與過期）", () => {
     await expect(proxy.image(first)).rejects.toMatchObject({ status: 404 });
   });
 
+  it("最近用過的代號不會被丟掉（真的 LRU，不是只看登記順序）", async () => {
+    const proxy = new ImageProxy({ fetch: (async () => new Response(PNG, { headers: { "Content-Type": "image/png" } })) as unknown as typeof fetch });
+    const first = proxy.registerImage("https://cdn.example.com/0.png");
+    const second = proxy.registerImage("https://cdn.example.com/1.png");
+    await expect(proxy.image(first)).resolves.toMatchObject({ contentType: "image/png" });
+    for (let i = 2; i <= IMAGE_REGISTRY_MAX; i++) proxy.registerImage(`https://cdn.example.com/${i}.png`);
+    expect(proxy.counts.images).toBe(IMAGE_REGISTRY_MAX);
+    await expect(proxy.image(first)).resolves.toMatchObject({ contentType: "image/png" });
+    await expect(proxy.image(second)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("讀過不會延長過期時間（30 分鐘從登記那一刻算）", async () => {
+    let now = 1_000;
+    const proxy = new ImageProxy({ now: () => now, fetch: (async () => new Response(PNG, { headers: { "Content-Type": "image/png" } })) as unknown as typeof fetch });
+    const id = proxy.registerImage("https://cdn.example.com/a.png");
+    now += IMAGE_REGISTRY_TTL_MS - 1;
+    await expect(proxy.image(id)).resolves.toMatchObject({ contentType: "image/png" });
+    now += 2;
+    await expect(proxy.image(id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("同一個網址重複登記回同一個代號（不佔掉上限的位子）", () => {
+    const proxy = new ImageProxy();
+    const id = proxy.registerImage("https://cdn.example.com/same.png");
+    expect(proxy.registerImage("https://cdn.example.com/same.png")).toBe(id);
+    expect(proxy.registerImage("https://cdn.example.com/other.png")).not.toBe(id);
+    expect(proxy.counts.images).toBe(2);
+  });
+
   it("來源頁只有登記過的才算（忽略 # 與結尾斜線）", () => {
     const proxy = new ImageProxy();
     proxy.registerPage("https://news.example.com/a/");
