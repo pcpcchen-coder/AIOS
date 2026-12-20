@@ -8,7 +8,7 @@
   "commit_sha": "",
   "status": "running",
   "started_at": "2026-12-20T05:29:24.261Z",
-  "updated_at": "2026-12-20T05:52:26.986Z",
+  "updated_at": "2026-12-20T05:52:29.889Z",
   "ended_at": null,
   "steps": [
     {
@@ -41,8 +41,8 @@
     {
       "id": "review",
       "title": "review",
-      "status": "pending",
-      "started_at": null,
+      "status": "running",
+      "started_at": "2026-12-20T05:52:29.889Z",
       "ended_at": null,
       "note": "",
       "evidence": []
@@ -92,6 +92,13 @@
       "step_id": "verify",
       "status": "passed",
       "note": "Orchestrator: tsc, vitest 3789 passed, build, desktop check, verify-aios PASS, bilingual check"
+    },
+    {
+      "at": "2026-12-20T05:52:29.889Z",
+      "type": "step_updated",
+      "step_id": "review",
+      "status": "running",
+      "note": ""
     }
   ],
   "provenance": "Agent self-reported"
