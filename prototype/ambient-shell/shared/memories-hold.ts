@@ -24,7 +24,7 @@ export const MEMORIES_HOLD_FLAGS = [
 export type MemoriesHoldFlag = (typeof MEMORIES_HOLD_FLAGS)[number];
 
 /** 與 src/shell-state.ts 的 SurfaceKind 相同（tests/memories-hold.test.ts 核對）。 */
-export const MEMORIES_HOLD_SURFACES = ["progress", "artifact", "error", "notice", "settings", "conversation", "confirm", "family", "memory", "history", "search"] as const;
+export const MEMORIES_HOLD_SURFACES = ["progress", "artifact", "error", "notice", "settings", "conversation", "confirm", "family", "memory", "history", "search", "wake_calibration"] as const;
 /** 與 shared/sense.ts 的 SensorState 相同。 */
 export const MEMORIES_HOLD_SENSORS = ["off", "starting", "ok", "degraded", "error"] as const;
 
