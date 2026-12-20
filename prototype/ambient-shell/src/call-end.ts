@@ -24,6 +24,38 @@ export function callSurfaceToClose(surface: Surface | null, callRequests: Readon
   return surface !== null && surface.kind === "memory" && callRequests.has(surface.request_id);
 }
 
+/**
+ * 誰結束通話（審查修正 3）。user：使用者自己掛斷（點按、選單、說「收起」、關語音模式、手掌）——查詢結果留著，
+ * 和改版前一樣，使用者可能還在看。system：頁面或環境結束（逾時、沒人出聲、人離開、背景／鎖定／睡眠、服務模式）——
+ * 查詢結果收起（Pi 上這時沒人在看）。通話自己打開的記憶卡、交辦卡兩種都收。
+ */
+export type CallStopBy = "user" | "system";
+
+/** 結束通話時要不要收起查詢結果畫面。 */
+export function stopClosesSearch(by: CallStopBy): boolean {
+  return by === "system";
+}
+
+/**
+ * 通話自己打開的記憶卡、交辦卡的世代（審查修正 2）：事件到達時 capture()，卡片內容非同步取回後用 canOpen() 確認
+ * 同一通通話還在才打開。通話結束時 end()，之後才回來的卡不再打開（不會在回憶模式前留下一張沒人收的卡）。
+ */
+export class CallSurfaceGate {
+  private epoch = 0;
+
+  capture(): number {
+    return this.epoch;
+  }
+
+  canOpen(epoch: number, callActive: boolean): boolean {
+    return callActive && epoch === this.epoch;
+  }
+
+  end(): void {
+    this.epoch++;
+  }
+}
+
 /** 空白輸入列沒有任何操作多久之後自動關掉（安全網）。 */
 export const IDLE_INPUT_CLOSE_MS = 60_000;
 
@@ -38,6 +70,10 @@ export interface IdleInputView {
   composing: boolean;
   /** 通話、語音模式或開始中：這段時間回憶本來就不播，不需要安全網。 */
   callActive: boolean;
+  /** 輸入列下方的錯誤訊息（commandError）正在顯示。 */
+  errorShown: boolean;
+  /** 終端機頁面（Pi kiosk，?terminal=）：沒有鍵盤，錯誤另外留在字幕。 */
+  terminal: boolean;
 }
 
 /**
@@ -56,7 +92,9 @@ export class IdleInputGuard {
   }
 
   step(now: number, view: IdleInputView): boolean {
-    const eligible = view.listening && !view.draft.trim() && !view.consent && !view.composing && !view.callActive;
+    // 非終端機頁面（Mac）上有錯誤訊息時不關：使用者回來還要看得到錯誤（審查修正 4）。Pi 照關，錯誤仍在字幕。
+    const keepForError = view.errorShown && !view.terminal;
+    const eligible = view.listening && !view.draft.trim() && !view.consent && !view.composing && !view.callActive && !keepForError;
     if (!eligible) {
       this.since = null;
       return false;
@@ -77,11 +115,13 @@ export const REALTIME_CONNECT_TIMEOUT_MS = 30_000;
 export interface ConnectWatchTimers {
   set(run: () => void, ms: number): unknown;
   clear(id: unknown): void;
+  now(): number;
 }
 
 const realTimers: ConnectWatchTimers = {
   set: (run, ms) => setTimeout(run, ms),
   clear: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+  now: () => Date.now(),
 };
 
 /**
@@ -90,6 +130,11 @@ const realTimers: ConnectWatchTimers = {
  */
 export class ConnectWatch {
   private timer: unknown = null;
+  private deadline = 0;
+  /** 暫停中（等麥克風權限）剩下的時間；null＝沒有暫停。 */
+  private pausedLeft: number | null = null;
+  /** begin／cancel 都會換；舊一輪的 resume 不會重新計時。 */
+  private token = 0;
 
   constructor(
     private readonly onTimeout: () => void,
@@ -103,10 +148,20 @@ export class ConnectWatch {
 
   begin(): void {
     this.cancel();
-    this.timer = this.timers.set(() => {
-      this.timer = null;
-      this.onTimeout();
-    }, this.ms);
+    this.arm(this.ms);
+  }
+
+  /**
+   * 等麥克風（權限提示）期間不計時（審查修正 5）：run 進行中暫停倒數，結束後以剩下的時間繼續。
+   * 期間被 cancel 或重新 begin 時，舊的這次結束不會重新計時。
+   */
+  async excluding<T>(run: () => Promise<T>): Promise<T> {
+    const token = this.pause();
+    try {
+      return await run();
+    } finally {
+      this.resume(token);
+    }
   }
 
   /** starting：頁面的 realtimeStarting（開始流程還沒結束，例如正在改路徑）。 */
@@ -116,8 +171,33 @@ export class ConnectWatch {
   }
 
   cancel(): void {
+    this.token++;
+    this.pausedLeft = null;
     if (this.timer === null) return;
     this.timers.clear(this.timer);
     this.timer = null;
+  }
+
+  private arm(ms: number): void {
+    this.deadline = this.timers.now() + ms;
+    this.timer = this.timers.set(() => {
+      this.timer = null;
+      this.onTimeout();
+    }, ms);
+  }
+
+  private pause(): number | null {
+    if (this.timer === null) return null;
+    this.timers.clear(this.timer);
+    this.timer = null;
+    this.pausedLeft = Math.max(0, this.deadline - this.timers.now());
+    return ++this.token;
+  }
+
+  private resume(token: number | null): void {
+    if (token === null || token !== this.token || this.pausedLeft === null) return;
+    const left = this.pausedLeft;
+    this.pausedLeft = null;
+    this.arm(left);
   }
 }

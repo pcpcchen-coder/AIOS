@@ -5,7 +5,16 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { callSurfaceToClose, ConnectWatch, IDLE_INPUT_CLOSE_MS, IdleInputGuard, inputAfterCall, REALTIME_CONNECT_TIMEOUT_MS } from "../src/call-end.ts";
+import {
+  CallSurfaceGate,
+  callSurfaceToClose,
+  ConnectWatch,
+  IDLE_INPUT_CLOSE_MS,
+  IdleInputGuard,
+  inputAfterCall,
+  REALTIME_CONNECT_TIMEOUT_MS,
+  stopClosesSearch,
+} from "../src/call-end.ts";
 import { initialShell, reduceShell, type ShellState, type Surface, type SurfaceKind } from "../src/shell-state.ts";
 import { MEMORIES_OFF, stepMemories, type MemoriesItem, type MemoriesState } from "../shared/memories.ts";
 import {
@@ -19,6 +28,8 @@ import {
 import type { SensorState } from "../shared/sense.ts";
 import { MEMORIES_FETCH_TIMEOUT_MS, refreshMemoriesItems } from "../src/memories.ts";
 import { MemoriesHoldLog } from "../server/memories-hold-log.ts";
+import { isTaskResultSurface, TERMINAL_RESULT_DISMISS_MS, TerminalResultDismiss } from "../src/result-dismiss.ts";
+import type { Task } from "../shared/types.ts";
 import { startNous, type NousHandle } from "../server/nous.ts";
 
 const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
@@ -72,7 +83,7 @@ describe("fix 1a: a goodbye ending is a normal ending (probe: goodbye left memor
 });
 
 describe("fix 1b: idle empty-input safety net", () => {
-  const view = { listening: true, draft: "", consent: false, composing: false, callActive: false };
+  const view = { listening: true, draft: "", consent: false, composing: false, callActive: false, errorShown: false, terminal: false };
 
   it("closes an empty, untouched input after IDLE_INPUT_CLOSE_MS (about a minute)", () => {
     expect(IDLE_INPUT_CLOSE_MS).toBe(60_000);
@@ -126,15 +137,15 @@ describe("fix 2: surfaces opened by the call close when it ends", () => {
     expect(callSurfaceToClose(null, callIds)).toBe(false);
   });
 
-  it("main.ts: stopRealtime and onClosed both end the search panel and call cards; call cards register their request id", () => {
+  it("main.ts: stopRealtime and onClosed both end the call cards; call cards register their request id", () => {
     const stop = main.slice(main.indexOf("function stopRealtime("), main.indexOf("function makeRealtimeSession("));
-    expect(stop).toContain("if (hadCall) endCallSurfaces();");
-    const end = main.slice(main.indexOf("function endCallSurfaces(): void {"), main.indexOf("/** 沒有同意：每條路徑每次執行只說一次。 */"));
-    expect(end).toContain("endSearchPanel();");
+    expect(stop).toContain("if (hadCall) endCallSurfaces(by);");
+    const end = main.slice(main.indexOf("function endCallSurfaces(by: CallStopBy): void {"), main.indexOf("/** 沒有同意：每條路徑每次執行只說一次。 */"));
+    expect(end).toContain("if (stopClosesSearch(by)) endSearchPanel();");
     expect(end).toContain('if (callSurfaceToClose(shell.surface, callSurfaceRequests)) dispatch({ type: "dismiss" });');
     const events = main.slice(main.indexOf("function onLiveMemoryEvent("), main.indexOf("function showCallMemory("));
     expect(events).not.toContain('dispatch({ type: "show.memory", request_id: userRequest() })');
-    expect(events.match(/showCallMemory\(\)/g)).toHaveLength(3);
+    expect(events.match(/showCallMemory\(/g)).toHaveLength(3);
   });
 });
 
@@ -169,7 +180,7 @@ describe("fix 4: realtime connect timeout", () => {
   it("main.ts arms it on start and per session, and the timeout stops the call with an honest reason", () => {
     const watch = main.slice(main.indexOf("const connectWatch = new ConnectWatch("), main.indexOf("const CONNECT_TIMEOUT_TEXT"));
     expect(watch).toContain('if (!realtimeStarting && realtime.current !== "connecting") return;');
-    expect(watch).toContain("stopRealtime();");
+    expect(watch).toContain('stopRealtime(undefined, "system");');
     expect(watch).toContain("showSubtitle(t(CONNECT_TIMEOUT_TEXT), true);");
     const start = main.slice(main.indexOf("function startRealtime("), main.indexOf("const REALTIME_STATE_LABEL"));
     expect(start.match(/connectWatch\.begin\(\);/g)).toHaveLength(2);
@@ -295,11 +306,246 @@ describe("POST /api/terminal/heartbeat with memories_hold through startNous", ()
     expect((await beat({ terminal: "rpi4" })).status).toBe(200);
     expect((await beat({ terminal: "rpi4", memories_hold: ["input", "sensor:ok", "items:4"], memories_hold_s: 300 })).status).toBe(200);
     expect((await beat({ terminal: "rpi4", memories_hold: ["input", "sensor:ok", "items:4"], memories_hold_s: 310 })).status).toBe(200);
-    expect((await beat({ terminal: "rpi4", memories_hold: ["秘密的標題"], memories_hold_s: 320 })).status).toBe(400);
+    // 審查修正 6：不合法的診斷不讓整個心跳失敗（終端機仍算在線），只丟掉診斷、記一行不帶內容的 log。
+    expect((await beat({ terminal: "rpi4", memories_hold: ["秘密的標題"], memories_hold_s: 320 })).status).toBe(200);
+    expect((await beat({ terminal: "rpi4", memories_hold: ["秘密的標題"], memories_hold_s: 330 })).status).toBe(200);
     expect((await beat({ terminal: "rpi4" })).status).toBe(200);
     const memories = lines.filter((l) => l.startsWith("[memories]"));
-    expect(memories).toEqual(["[memories] terminal=rpi4 held 300s by: input, items:4, sensor:ok", "[memories] terminal=rpi4 hold cleared"]);
+    expect(memories).toEqual([
+      "[memories] terminal=rpi4 held 300s by: input, items:4, sensor:ok",
+      "[memories] terminal=rpi4 invalid memories_hold ignored",
+      "[memories] terminal=rpi4 hold cleared",
+    ]);
     expect(lines.join("\n")).not.toContain("秘密的標題");
+  });
+});
+
+describe("review fixes (2026-12-20 審查修正)", () => {
+  it("1/2: a call card that resolves after the call ended does not open (race: card after onClosed)", async () => {
+    const gate = new CallSurfaceGate();
+    const opened: number[] = [];
+    let callActive = true;
+    let resolveCard!: (shown: boolean) => void;
+    const card = new Promise<boolean>((r) => (resolveCard = r));
+    // 事件到達：記下世代；卡片內容非同步取回。
+    const epoch = gate.capture();
+    const done = card.then((shown) => { if (shown && gate.canOpen(epoch, callActive)) opened.push(epoch); });
+    // onClosed 先到：通話結束。
+    callActive = false;
+    gate.end();
+    resolveCard(true);
+    await done;
+    expect(opened).toEqual([]);
+    // 結束後馬上又開一通：舊一通的卡也不能在新一通裡打開。
+    const old = gate.capture();
+    gate.end();
+    expect(gate.canOpen(old, true)).toBe(false);
+    expect(gate.canOpen(gate.capture(), true)).toBe(true);
+    expect(gate.canOpen(gate.capture(), false)).toBe(false);
+  });
+
+  it("2: main.ts captures the epoch when the event arrives and checks it before opening; every call end bumps it", () => {
+    const events = main.slice(main.indexOf("function onLiveMemoryEvent("), main.indexOf("/** 通話自己打開的記憶卡、交辦卡的 request id"));
+    expect(events).toContain("const epoch = callSurfaces.capture();\n      void memoryView.showLiveCard(event.card).then((shown) => { if (shown) showCallMemory(epoch); });");
+    expect(events).toContain("if (!callSurfaces.canOpen(epoch, realtime.on || realtimeStarting)) return;\n        memoryView.showDelegate(title");
+    const show = main.slice(main.indexOf("function showCallMemory(epoch: number): void {"), main.indexOf("function endCallSurfaces("));
+    expect(show).toContain("if (!callSurfaces.canOpen(epoch, realtime.on || realtimeStarting)) return;");
+    const end = main.slice(main.indexOf("function endCallSurfaces(by: CallStopBy): void {"), main.indexOf("/** 沒有同意：每條路徑每次執行只說一次。 */"));
+    expect(end).toContain("callSurfaces.end();");
+    const revoked = main.slice(main.indexOf("function onLiveRevoked("), main.indexOf("function ticketOf("));
+    expect(revoked).toContain("callSurfaces.end();");
+  });
+
+  it("3: a user hang-up keeps the search results; system ends (goodbye/idle/error, leaving, background) close them", () => {
+    expect(stopClosesSearch("user")).toBe(false);
+    expect(stopClosesSearch("system")).toBe(true);
+    const hangUp = main.slice(main.indexOf("function hangUpRealtime(): void {"), main.indexOf("function makeRealtimeSession("));
+    expect(hangUp).toContain('stopRealtime(undefined, "user");');
+    // 使用者自己掛斷的路徑：關語音模式（點按、選單、指令）、收起對話、手掌。
+    const disable = main.slice(main.indexOf("function disableVoiceMode(): void {"), main.indexOf("function disableVoiceMode(): void {") + 200);
+    expect(disable).toContain("hangUpRealtime();");
+    expect(disable).not.toContain("stopRealtime(");
+    const close = main.slice(main.indexOf("function closeConversation(): void {"), main.indexOf("function closeConversation(): void {") + 500);
+    expect(close).toContain("hangUpRealtime();");
+    expect(close).not.toContain("stopRealtime(");
+    const palm = main.slice(main.indexOf("interruptSpeech: () => {"), main.indexOf("onLeave: () => {"));
+    expect(palm).toContain('realtimeStarting)) hangUpRealtime();');
+    expect(palm).not.toContain("stopRealtime(");
+    // 系統結束：人離開、費用防護（背景／鎖定）、連線逾時、通話自己結束。
+    const leave = main.slice(main.indexOf("onLeave: () => {"), main.indexOf("setScale: (scale) => {"));
+    expect(leave).toContain('stopRealtime(undefined, "system");');
+    const lifecycle = main.slice(main.indexOf("const callLifecycle = new CallLifecycle({"), main.indexOf("alive: async (signal) => {"));
+    expect(lifecycle).toContain("stopRealtime(reason ?? undefined);");
+    expect(main).toMatch(/function stopRealtime\(reason\?: PageEndReason, by: CallStopBy = "system"\): void \{/);
+    const callbacks = main.slice(main.indexOf("const realtimeCallbacks: RealtimeCallbacks = {"));
+    const closed = callbacks.slice(callbacks.indexOf("onClosed: (reason, code) => {"), callbacks.indexOf("\n};\n"));
+    expect(closed).toContain('endCallSurfaces("system");');
+    // 「使用者」只出現在 hangUpRealtime 一處。
+    expect(main.match(/stopRealtime\([^)]*"user"\)/g)).toHaveLength(1);
+  });
+
+  it("4: the idle-input guard keeps an input with a visible error on the Mac, but still closes it on the Pi kiosk", () => {
+    const base = { listening: true, draft: "", consent: false, composing: false, callActive: false };
+    const mac = new IdleInputGuard();
+    for (let t = 0; t <= 10 * IDLE_INPUT_CLOSE_MS; t += 1000) expect(mac.step(t, { ...base, errorShown: true, terminal: false })).toBe(false);
+    // 錯誤收起後才開始計時。
+    expect(mac.step(10 * IDLE_INPUT_CLOSE_MS + 1000, { ...base, errorShown: false, terminal: false })).toBe(false);
+    expect(mac.step(11 * IDLE_INPUT_CLOSE_MS + 1000, { ...base, errorShown: false, terminal: false })).toBe(true);
+    const pi = new IdleInputGuard();
+    expect(pi.step(0, { ...base, errorShown: true, terminal: true })).toBe(false);
+    expect(pi.step(IDLE_INPUT_CLOSE_MS, { ...base, errorShown: true, terminal: true })).toBe(true);
+    const sync = main.slice(main.indexOf("function syncMemories(): void {"), main.indexOf("const was = memoriesState.phase;", main.indexOf("function syncMemories(): void {")));
+    expect(sync).toContain("errorShown: !commandError.hidden,");
+    expect(sync).toContain("terminal: idleInputTerminal,");
+    expect(main).toContain("const idleInputTerminal = pageTerminal(location.search, !!window.nousDesktop) !== null;");
+  });
+
+  it("5: time spent waiting for the microphone permission does not count toward the connect timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const fired: number[] = [];
+      const w = new ConnectWatch(() => fired.push(Date.now()));
+      w.begin();
+      vi.advanceTimersByTime(5_000); // 決定路徑、交換前的準備
+      let grant!: (s: string) => void;
+      const mic = w.excluding(() => new Promise<string>((r) => (grant = r)));
+      expect(w.armed).toBe(false);
+      vi.advanceTimersByTime(REALTIME_CONNECT_TIMEOUT_MS * 3); // 權限提示等了很久
+      expect(fired).toHaveLength(0);
+      grant("mic");
+      expect(await mic).toBe("mic");
+      expect(w.armed).toBe(true);
+      vi.advanceTimersByTime(REALTIME_CONNECT_TIMEOUT_MS - 5_000 - 1);
+      expect(fired).toHaveLength(0);
+      vi.advanceTimersByTime(1);
+      expect(fired).toHaveLength(1);
+
+      // 等麥克風時被停掉（cancel）或換了一輪（begin）：舊的這次結束不會重新計時。
+      w.begin();
+      let grant2!: (s: string) => void;
+      const mic2 = w.excluding(() => new Promise<string>((r) => (grant2 = r)));
+      w.cancel();
+      grant2("mic");
+      await mic2;
+      expect(w.armed).toBe(false);
+      vi.advanceTimersByTime(REALTIME_CONNECT_TIMEOUT_MS * 2);
+      expect(fired).toHaveLength(1);
+      w.begin();
+      let grant3!: (s: string) => void;
+      const mic3 = w.excluding(() => new Promise<string>((r) => (grant3 = r)));
+      w.begin(); // 新的一輪（例如改路徑）
+      vi.advanceTimersByTime(10_000);
+      grant3("mic");
+      await mic3;
+      vi.advanceTimersByTime(REALTIME_CONNECT_TIMEOUT_MS - 10_000 - 1);
+      expect(fired).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(fired).toHaveLength(2); // 只有新一輪自己的時限，舊一輪沒有多排一個
+      // 麥克風失敗也恢復計時。
+      w.begin();
+      await expect(w.excluding(async () => { throw new Error("denied (fixture)"); })).rejects.toThrow("denied");
+      expect(w.armed).toBe(true);
+      w.cancel();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("5: main.ts wraps getMicrophone on both routes (including the wake lease)", () => {
+    expect(main.match(/getMicrophone: micOutsideConnectTimeout\(mic\.getMicrophone \?\? base\.getMicrophone\),/g)).toHaveLength(2);
+    expect(main).toContain("return () => connectWatch.excluding(open);");
+  });
+
+  it("6: the core log skips an empty hold list and logs an invalid diagnostic once, without its content", () => {
+    const lines: string[] = [];
+    const log = new MemoriesHoldLog((l) => lines.push(l));
+    log.note("rpi4", { memories_hold: [], memories_hold_s: 300 });
+    log.note("rpi4", null);
+    log.note("rpi4", null);
+    log.note("rpi4", { memories_hold: ["input"], memories_hold_s: 300 });
+    log.note("rpi4", null);
+    expect(lines).toEqual([
+      "[memories] terminal=rpi4 invalid memories_hold ignored",
+      "[memories] terminal=rpi4 held 300s by: input",
+      "[memories] terminal=rpi4 invalid memories_hold ignored",
+    ]);
+    expect(lines.join("\n")).not.toContain("(none)");
+  });
+});
+
+describe("review fix 8: task result cards on the Pi close after 5 minutes (George 2026-12-20)", () => {
+  const task = { task_id: "task_1", request_id: "req_r1", title: "整理收據（fixture）", status: "succeeded", artifact_id: "art_1", error: null } as unknown as Task;
+  /** 真正的 reducer：交辦 → 完成 → 成果卡。 */
+  function resultShell(): ShellState {
+    const working = reduceShell(initialShell, { type: "task.submitted", task_id: task.task_id, request_id: task.request_id });
+    return reduceShell(working, { type: "task.updated", task });
+  }
+
+  it("dismisses an artifact or error card TERMINAL_RESULT_DISMISS_MS after it opens on a terminal page", () => {
+    expect(TERMINAL_RESULT_DISMISS_MS).toBe(300_000);
+    const shell = resultShell();
+    expect(shell.surface?.kind).toBe("artifact");
+    const d = new TerminalResultDismiss(true);
+    expect(d.step(1_000, shell.surface)).toBe(false);
+    expect(d.step(1_000 + TERMINAL_RESULT_DISMISS_MS - 1, shell.surface)).toBe(false);
+    expect(d.step(1_000 + TERMINAL_RESULT_DISMISS_MS, shell.surface)).toBe(true);
+    const failed = reduceShell(reduceShell(initialShell, { type: "task.submitted", task_id: "task_2", request_id: "req_r2" }), { type: "task.updated", task: { ...task, task_id: "task_2", request_id: "req_r2", status: "failed", artifact_id: null, error: "timeout (fixture)" } });
+    expect(failed.surface?.kind).toBe("error");
+    const e = new TerminalResultDismiss(true);
+    e.step(0, failed.surface);
+    expect(e.step(TERMINAL_RESULT_DISMISS_MS, failed.surface)).toBe(true);
+  });
+
+  it("never dismisses on a non-terminal page (Mac main window)", () => {
+    const shell = resultShell();
+    const d = new TerminalResultDismiss(false);
+    for (let t = 0; t <= 10 * TERMINAL_RESULT_DISMISS_MS; t += 10_000) expect(d.step(t, shell.surface)).toBe(false);
+  });
+
+  it("any interaction with the card restarts the 5 minutes; a different card starts its own", () => {
+    const shell = resultShell();
+    const d = new TerminalResultDismiss(true);
+    d.step(0, shell.surface);
+    d.touch(200_000);
+    expect(d.step(TERMINAL_RESULT_DISMISS_MS, shell.surface)).toBe(false);
+    expect(d.step(200_000 + TERMINAL_RESULT_DISMISS_MS - 1, shell.surface)).toBe(false);
+    expect(d.step(200_000 + TERMINAL_RESULT_DISMISS_MS, shell.surface)).toBe(true);
+    const other = reduceShell(initialShell, { type: "show.artifact", request_id: "req_r3", task_id: "task_3", artifact_id: "art_3" }).surface;
+    const e = new TerminalResultDismiss(true);
+    e.step(0, shell.surface);
+    expect(e.step(TERMINAL_RESULT_DISMISS_MS - 1_000, other)).toBe(false);
+    expect(e.step(TERMINAL_RESULT_DISMISS_MS, other)).toBe(false);
+  });
+
+  it("dismiss only closes the view: the task is untouched and its result can be opened again", () => {
+    const tasks = new Map([[task.task_id, task]]);
+    const closed = reduceShell(resultShell(), { type: "dismiss" });
+    expect(closed.surface).toBeNull();
+    expect(tasks.get(task.task_id)).toEqual(task);
+    const reopened = reduceShell(closed, { type: "show.artifact", request_id: "req_r4", task_id: task.task_id, artifact_id: task.artifact_id! });
+    expect(reopened.surface).toMatchObject({ kind: "artifact", task_id: task.task_id, artifact_id: "art_1" });
+    const tick = main.slice(main.indexOf("const resultDismiss = new TerminalResultDismiss(idleInputTerminal);"), main.indexOf("input.addEventListener(\"compositionstart\""));
+    expect(tick).toContain('if (resultDismiss.step(performance.now(), shell.surface)) dispatch({ type: "dismiss" });');
+    expect(tick).toContain("if (idleInputTerminal) {");
+    expect(tick).toContain("surfaceRoot.addEventListener(type, () => resultDismiss.touch(performance.now()), { capture: true, passive: true });");
+    expect(tick).not.toMatch(/cancel|delete/i);
+  });
+
+  it("approval/confirm cards, settings, memory, history, search and notices are never auto-dismissed", () => {
+    const others: Surface[] = [
+      reduceShell(initialShell, { type: "show.confirm", request_id: "apr_1", message: "寄出這封信？（fixture）" }).surface!,
+      reduceShell(initialShell, { type: "show.settings", request_id: "req_s" }).surface!,
+      reduceShell(initialShell, { type: "show.memory", request_id: "req_m" }).surface!,
+      reduceShell(initialShell, { type: "show.history", request_id: "req_h" }).surface!,
+      reduceShell(initialShell, { type: "show.search", request_id: "req_q" }).surface!,
+      reduceShell(initialShell, { type: "show.notice", request_id: "req_n", message: "n" }).surface!,
+      reduceShell(initialShell, { type: "show.progress", request_id: "req_p" }).surface!,
+    ];
+    for (const surface of others) {
+      expect(isTaskResultSurface(surface), surface.kind).toBe(false);
+      const d = new TerminalResultDismiss(true);
+      for (let t = 0; t <= 10 * TERMINAL_RESULT_DISMISS_MS; t += 10_000) expect(d.step(t, surface), surface.kind).toBe(false);
+    }
   });
 });
 

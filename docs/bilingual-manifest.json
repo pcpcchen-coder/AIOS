@@ -795,8 +795,8 @@
       "source": "docs/validation/memories-resume-after-call-2026-12-20.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/memories-resume-after-call-2026-12-20.en.md",
-      "sourceSha256": "0dbc769fdad64458a0aaee1b588709f907eaf4ab7b1c7bfc8668cca4191f756c",
-      "translationSha256": "e4cee340dd04bc7247575116ca449899da9230e5531576cf886e118172582992"
+      "sourceSha256": "5bba5b26bef802adfab2d6c5923367015558caa04b02c2736eb4739dc8271629",
+      "translationSha256": "9fff474914e6e2b42382ae0b71ab9f4734d91063c438478efa1e268c6ba3ce87"
     },
     {
       "source": "docs/validation/memory-mem0-2026-10-26.md",
@@ -1117,8 +1117,8 @@
       "source": "prototype/ambient-shell/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "prototype/ambient-shell/README.en.md",
-      "sourceSha256": "2c8dc5dc65bede18b54ec0a01fe59c66189d9dfb81c55937f9226f7e88964386",
-      "translationSha256": "da071424b7b584ce2da4aa1f1d0717c5e31f5c3da2e27dca6adf99fc9cb68a7b"
+      "sourceSha256": "65cbc809d038e25352324223a5c9f8d74f5e8f210e1321e9682f51647856bc3a",
+      "translationSha256": "0b30a3a90ea96efafad3a83e92618f69fa20e30c518ca3b644f2ffd30549b971"
     },
     {
       "source": "prototype/ambient-shell/desktop/README.md",
@@ -1138,8 +1138,8 @@
       "source": "terminals/rpi4/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "terminals/rpi4/README.en.md",
-      "sourceSha256": "41313fe07230416673e8db8b6ac8f9fb823af49336557e89f18a455766bdfd57",
-      "translationSha256": "a4be586f2382d32f483a70ddc5ff6e035dbaba4fece678b2997896ebf2793541"
+      "sourceSha256": "4e8ba5a3774fb905218f33a745c28ed9a70fc06e367861d418c8a926fed2f998",
+      "translationSha256": "ef650036280cd04cea43d82dbbca2454f1ea3aeace2580de12be78682faee58c"
     }
   ]
 }

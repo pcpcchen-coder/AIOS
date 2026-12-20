@@ -482,6 +482,7 @@ prototype/ambient-shell/
 │   ├── realtime-session.ts # 頁面的接縫（RealtimeSession、openRealtime）
 │   ├── call-guard.ts / call-lifecycle.ts   # 即時語音費用防護（閒置、時限、頁面隱藏與鎖定）
 │   ├── call-end.ts         # 通話結束後的收尾：空白輸入列、通話開的畫面、連線逾時（回憶模式能恢復）
+│   ├── result-dismiss.ts   # Pi（終端機頁面）的任務成果卡、失敗卡 5 分鐘沒人操作就收起（只關畫面，任務照常）
 │   ├── early-speech.ts     # 連線中與問候前，本機判斷使用者是否已經開口
 │   ├── approval.ts         # 確認語句（規則在 shared/approval.ts）
 │   ├── voice.ts            # 按下說話與連續語音對話模式（Web Speech API + speechSynthesis，需同意）

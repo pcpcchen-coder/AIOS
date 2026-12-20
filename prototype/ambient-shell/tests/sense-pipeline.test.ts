@@ -7,6 +7,8 @@ const closed: string[] = [];
 let gateOn = false;
 /** 設成 true 時 detectForVideo 丟例外（MediaPipe／GPU 失敗的 fixture）。 */
 let detectThrows = false;
+/** detectForVideo 回傳的關鍵點（正規化座標）；null 表示沒偵測到人。 */
+let poseLandmarks: { x: number; y: number; visibility?: number }[] | null = null;
 let releaseModels: (() => void) | null = null;
 
 vi.mock("@mediapipe/tasks-vision", () => {
@@ -14,7 +16,7 @@ vi.mock("@mediapipe/tasks-vision", () => {
     close: () => closed.push(name),
     detectForVideo: () => {
       if (detectThrows) throw new Error("detect failed (fixture)");
-      return { landmarks: [] };
+      return { landmarks: poseLandmarks ? [poseLandmarks] : [] };
     },
     recognizeForVideo: () => ({ gestures: [] }),
   });
@@ -50,6 +52,7 @@ beforeEach(() => {
   videos.length = 0;
   tracks.length = 0;
   detectThrows = false;
+  poseLandmarks = null;
   gateOn = false;
   releaseModels = null;
   playGateOn = false;
@@ -291,5 +294,30 @@ describe("SensePipeline stale camera (George 2026-12-20: frozen camera kept data
     old.fire("ended");
     expect(t.states()).toEqual(["starting", "ok", "off", "starting", "ok"]);
     t.pipeline.stop();
+  });
+
+  it("degrade then recover while the person keeps facing: facing:true is emitted again (review: trackers were not reset)", async () => {
+    const t = await running();
+    try {
+      // 正面朝鏡頭的人（fixture 關鍵點）：鼻子在雙耳中點，肩膀不可見，只靠鼻子判斷在場。
+      const person = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0 }));
+      person[0] = { x: 0.5, y: 0.4, visibility: 1 };
+      person[7] = { x: 0.45, y: 0.4, visibility: 1 };
+      person[8] = { x: 0.55, y: 0.4, visibility: 1 };
+      poseLandmarks = person;
+      for (let i = 0; i < 12; i++) t.tick(160, true);
+      expect(attention(t.events)).toEqual([true]);
+      tracks.at(-1)!.fire("mute");
+      expect(attention(t.events)).toEqual([true, false]);
+      tracks.at(-1)!.fire("unmute");
+      for (let i = 0; i < 12; i++) t.tick(160, true);
+      expect(t.states()).toEqual(["starting", "ok", "degraded", "ok"]);
+      // 舊版：追蹤器仍記得 facing=true，恢復後不再發事件，停在 [true, false]。
+      expect(attention(t.events)).toEqual([true, false, true]);
+      expect(t.events.filter((e) => e.type === "presence").map((e) => (e as { present: boolean }).present)).toEqual([true, true]);
+    } finally {
+      t.clock.mockRestore();
+      t.pipeline.stop();
+    }
   });
 });

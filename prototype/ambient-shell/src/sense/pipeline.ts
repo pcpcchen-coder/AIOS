@@ -89,7 +89,7 @@ export class SensePipeline {
     private readonly emit: Emit,
     private readonly options: { frameIntervalMs?: number } = {},
   ) {
-    this.processor = new SenseProcessor({ width_mm: settings.screen_width_mm, offset_mm: settings.screen_offset_mm });
+    this.processor = this.newProcessor();
     for (const c of [this.canvasL, this.canvasR]) {
       c.width = EYE_W;
       c.height = EYE_H;
@@ -138,8 +138,7 @@ export class SensePipeline {
         return;
       }
       ({ poseL: this.poseL, poseR: this.poseR, gesture: this.gesture } = models);
-      this.processor = new SenseProcessor({ width_mm: this.settings.screen_width_mm, offset_mm: this.settings.screen_offset_mm });
-      if (this.facingYawRatio !== null) this.processor.facingYawRatio = this.facingYawRatio;
+      this.processor = this.newProcessor();
       this.timer = setInterval(() => this.tick(), this.frameIntervalMs);
       this.lastFrameAt = performance.now();
       this.lastProgressAt = this.lastFrameAt;
@@ -184,6 +183,13 @@ export class SensePipeline {
   setPreview(targets: PreviewTargets | null): void {
     if (this.preview && this.preview !== targets) clearPreview(this.preview);
     this.preview = targets;
+  }
+
+  /** 新的 processor（追蹤器全部歸零），沿用面向寬鬆度的校正值。 */
+  private newProcessor(): SenseProcessor {
+    const processor = new SenseProcessor({ width_mm: this.settings.screen_width_mm, offset_mm: this.settings.screen_offset_mm });
+    if (this.facingYawRatio !== null) processor.facingYawRatio = this.facingYawRatio;
+    return processor;
   }
 
   /** 釋放鏡頭、模型與預覽，不發事件。 */
@@ -316,6 +322,9 @@ export class SensePipeline {
     this.degraded = value;
     this.emit(value ? { type: "sensor", state: "degraded", detail } : { type: "sensor", state: "ok", detail: "鏡頭運作中（影像只在本機處理）" });
     if (value) {
+      // 降級時對外已清掉面向（控制器也清掉在場）；追蹤器必須一起歸零，否則恢復後人還看著時
+      // 追蹤器仍以為「已面向」，不會再發 facing:true，看著說話會一直失效直到轉開再轉回來。
+      this.processor = this.newProcessor();
       this.emit({ type: "attention", facing: false });
       this.emit({ type: "pointing", zone: null });
     }

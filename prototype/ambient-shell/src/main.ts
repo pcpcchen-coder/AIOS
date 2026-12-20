@@ -46,7 +46,8 @@ import { classify, settingsReply } from "./intent.ts";
 import { matchVoiceCommand, RealtimeLocalCommands } from "./voice-command.ts";
 import { runDesktopCommand } from "./desktop-command.ts";
 import { startTerminalHeartbeat } from "./terminal-heartbeat.ts";
-import { callSurfaceToClose, ConnectWatch, IdleInputGuard, inputAfterCall } from "./call-end.ts";
+import { TerminalResultDismiss } from "./result-dismiss.ts";
+import { CallSurfaceGate, callSurfaceToClose, ConnectWatch, IdleInputGuard, inputAfterCall, stopClosesSearch, type CallStopBy } from "./call-end.ts";
 import { ScreenReporter } from "./screen-reporter.ts";
 import { selectBridges } from "./identity-bridge.ts";
 import { PAGE_PACE, pageTerminal, type TerminalPageReport } from "../shared/terminal.ts";
@@ -299,6 +300,21 @@ let memoriesTicker: ReturnType<typeof setInterval> | null = null;
 const memoriesHold = new MemoriesHoldTracker();
 /** 安全網：沒有草稿、沒人操作的空白輸入列約 60 秒後關掉（src/call-end.ts）。 */
 const idleInput = new IdleInputGuard();
+/** 終端機頁面（Pi kiosk）：沒有鍵盤，安全網即使有錯誤訊息也關空白輸入列（錯誤仍在字幕）。 */
+const idleInputTerminal = pageTerminal(location.search, !!window.nousDesktop) !== null;
+/**
+ * 審查修正 8：終端機頁面（Pi）上，任務成果卡、失敗卡打開 5 分鐘沒人操作就收起（只關視圖，任務與成果都留著）。
+ * Mac 主視窗不建立計時器。操作這張卡（點按、捲動、按鍵）重新計時。
+ */
+const resultDismiss = new TerminalResultDismiss(idleInputTerminal);
+if (idleInputTerminal) {
+  setInterval(() => {
+    if (resultDismiss.step(performance.now(), shell.surface)) dispatch({ type: "dismiss" });
+  }, 1000);
+  for (const type of ["pointerdown", "wheel", "scroll", "keydown", "touchstart"] as const) {
+    surfaceRoot.addEventListener(type, () => resultDismiss.touch(performance.now()), { capture: true, passive: true });
+  }
+}
 let inputComposing = false;
 for (const type of ["keydown", "pointerdown", "input", "wheel", "touchstart"] as const) {
   window.addEventListener(type, () => idleInput.touch(performance.now()), { capture: true, passive: true });
@@ -571,7 +587,7 @@ const realtimeCallbacks: RealtimeCallbacks = {
     const pageReason = parsePageEndReason(code);
     if (pageReason && realtimeTicket?.route === "api_key") noteEndReason(realtimeTicket.session_id, pageReason);
     realtimeCommands.reset();
-    endCallSurfaces();
+    endCallSurfaces("system");
     wakeGreetingInteraction = null;
     connectWatch.cancel();
     ambient.endInteraction();
@@ -622,7 +638,7 @@ let pageClosing = false;
 /** 連線逾時：麥克風或 SDP 交換卡住時，REALTIME_CONNECT_TIMEOUT_MS 後照實結束，不永遠停在「連線中」。 */
 const connectWatch = new ConnectWatch(() => {
   if (!realtimeStarting && realtime.current !== "connecting") return;
-  stopRealtime();
+  stopRealtime(undefined, "system");
   showSubtitle(t(CONNECT_TIMEOUT_TEXT), true);
 });
 const CONNECT_TIMEOUT_TEXT = "即時語音連線逾時，已停止連線；請稍後再試。";
@@ -744,13 +760,16 @@ function onLiveMemoryEvent(event: Extract<LiveCoreEvent, { kind: "memory" | "mem
       noteConsentNotice(event.reason);
       render();
       break;
-    case "memory_card":
+    case "memory_card": {
       if (!event.open) {
         if (memoryView.showing(event.card) && shell.surface?.kind === "memory") dispatch({ type: "dismiss" });
         break;
       }
-      void memoryView.showLiveCard(event.card).then((shown) => { if (shown) showCallMemory(); });
+      // 卡片內容非同步取回：期間通話結束（或換了一通）就不打開（審查修正 2）。
+      const epoch = callSurfaces.capture();
+      void memoryView.showLiveCard(event.card).then((shown) => { if (shown) showCallMemory(epoch); });
       break;
+    }
     case "memory_default":
       // 記憶預設選人：等選定時經 IPC 取人物名；選定後重讀本次人物，只有就是卡上那位家人才顯示「正在用」。
       if (event.phase === "proposed") void presenceNotice.propose(event.card);
@@ -763,15 +782,17 @@ function onLiveMemoryEvent(event: Extract<LiveCoreEvent, { kind: "memory" | "mem
     case "delegate_blocked": {
       const title = event.title;
       memoryView.showDelegate(title, () => void delegateDirect(title));
-      showCallMemory();
+      showCallMemory(callSurfaces.capture());
       break;
     }
     case "delegate_card": {
       // MEM-4b：受保護原句卡：SSE 只有卡片 ID，標題經 IPC 從核心取；按「交辦」也經 IPC（核心用自己持有的原句）。
       const card = event.card;
+      const epoch = callSurfaces.capture();
       void protectedTasks.cardTitle(card).then((title) => {
+        if (!callSurfaces.canOpen(epoch, realtime.on || realtimeStarting)) return;
         memoryView.showDelegate(title, () => void delegateCard(card));
-        showCallMemory();
+        showCallMemory(epoch);
       }, (err: unknown) => showSubtitle(err instanceof Error ? err.message : t("這張卡片已失效（可能換了人物或超過時間）；請再說一次")));
       break;
     }
@@ -793,16 +814,24 @@ function onLiveMemoryEvent(event: Extract<LiveCoreEvent, { kind: "memory" | "mem
 
 /** 通話自己打開的記憶卡、交辦卡的 request id：通話結束時只收這些（使用者在通話外打開的畫面不收）。 */
 const callSurfaceRequests = new Set<string>();
+/** 通話世代：事件到達時記下，非同步取回的卡在通話結束後才回來就不打開。 */
+const callSurfaces = new CallSurfaceGate();
 
-function showCallMemory(): void {
+/** epoch：事件到達時的 callSurfaces.capture()；通話已結束或換了一通就不打開。 */
+function showCallMemory(epoch: number): void {
+  if (!callSurfaces.canOpen(epoch, realtime.on || realtimeStarting)) return;
   const requestId = userRequest();
   callSurfaceRequests.add(requestId);
   dispatch({ type: "show.memory", request_id: requestId });
 }
 
-/** 通話結束：收起查詢結果與這通通話打開的記憶卡、交辦卡（「收起」只關視圖，不取消任務）。 */
-function endCallSurfaces(): void {
-  endSearchPanel();
+/**
+ * 通話結束：收起這通通話打開的記憶卡、交辦卡（「收起」只關視圖，不取消任務）。查詢結果只在系統結束時收起；
+ * 使用者自己掛斷時留著（stopClosesSearch）。之後才回來的通話卡不再打開（callSurfaces.end）。
+ */
+function endCallSurfaces(by: CallStopBy): void {
+  callSurfaces.end();
+  if (stopClosesSearch(by)) endSearchPanel();
   if (callSurfaceToClose(shell.surface, callSurfaceRequests)) dispatch({ type: "dismiss" });
   callSurfaceRequests.clear();
 }
@@ -827,6 +856,7 @@ function onLiveRevoked(message: string, rebuild: boolean, accepted: boolean): vo
   endRealtimeTicket();
   connectWatch.cancel();
   endSearchPanel();
+  callSurfaces.end();
   callSurfaceRequests.clear();
   if (shell.surface?.kind === "memory") dispatch({ type: "dismiss" });
   hideSubtitle();
@@ -869,8 +899,9 @@ function noteEndReason(sessionId: string, reason: PageEndReason): void {
 
 /**
  * reason：WK-02 喚醒開始的通話沒人出聲而自動結束（no_voice），或費用防護（hidden、os_lock、suspend），記入費用紀錄。
+ * by：誰結束的。system（預設）收起查詢結果；使用者自己掛斷走 hangUpRealtime()（by＝user），查詢結果留著。
  */
-function stopRealtime(reason?: PageEndReason): void {
+function stopRealtime(reason?: PageEndReason, by: CallStopBy = "system"): void {
   const hadCall = realtime.on || realtimeStarting;
   if (reason && realtimeTicket) noteEndReason(realtimeTicket.session_id, reason);
   stopWakeCall();
@@ -884,7 +915,12 @@ function stopRealtime(reason?: PageEndReason): void {
   realtimeStarting = false;
   realtime.stop();
   endRealtimeTicket();
-  if (hadCall) endCallSurfaces();
+  if (hadCall) endCallSurfaces(by);
+}
+
+/** 使用者自己掛斷（點按、選單、說「收起」、關語音模式、手掌）：通話卡收起，查詢結果留著（審查修正 3）。 */
+function hangUpRealtime(): void {
+  stopRealtime(undefined, "user");
 }
 
 function makeRealtimeSession(decision: SessionDecision, greeting: GreetingOnce | null, rebuild = false): RealtimeSession {
@@ -963,9 +999,11 @@ function createRealtimeSession(decision: SessionDecision, greeting: GreetingOnce
       render();
       return answer.sdp;
     });
+    const mic = wakeMicrophone();
     return new RealtimeVoice(realtimeCallbacks, {
       ...base,
-      ...wakeMicrophone(),
+      ...mic,
+      getMicrophone: micOutsideConnectTimeout(mic.getMicrophone ?? base.getMicrophone),
       playRemote: trackedPlayRemote,
       // F2／F10：連線中與問候送出前看本機麥克風音量（只比門檻，不保存聲音）。
       watchLevel: browserWatchLevel,
@@ -993,11 +1031,12 @@ function createRealtimeSession(decision: SessionDecision, greeting: GreetingOnce
     }, { idleMs: idleTimeoutsMs(undefined).realtime, greeting, rebuild, rebuildLine: t("好，已經更新了。"), ...earlySpeechOption() });
   }
   const base = browserRealtimeDeps(async (sdp) => (await api.realtimeCall(sdp, ticket)).sdp);
+  const mic = wakeMicrophone();
   return new LiveVoice(
     realtimeCallbacks,
     {
-      getMicrophone: base.getMicrophone,
-      ...wakeMicrophone(),
+      ...mic,
+      getMicrophone: micOutsideConnectTimeout(mic.getMicrophone ?? base.getMicrophone),
       createPeer: base.createPeer,
       playRemote: trackedPlayRemote,
       exchange: base.exchange,
@@ -1024,6 +1063,14 @@ function createRealtimeSession(decision: SessionDecision, greeting: GreetingOnce
     },
     { idleMs: idleTimeoutsMs(undefined).realtime, greeting, ...earlySpeechOption() },
   );
+}
+
+/**
+ * 等麥克風（第一次的權限提示可能等很久）不算進連線逾時（審查修正 5）：逾時訊息說的「連線」才是真的連線。
+ * 兩條路徑都經過這裡（喚醒租用的麥克風也一樣）。
+ */
+function micOutsideConnectTimeout(open: () => Promise<MediaStream>): () => Promise<MediaStream> {
+  return () => connectWatch.excluding(open);
 }
 
 /**
@@ -1537,7 +1584,7 @@ function closeConversation(): void {
   conversationEpoch++;
   session.dismiss();
   conversation.stop();
-  stopRealtime();
+  hangUpRealtime();
   voice.abort();
   hideSubtitle();
   dispatch({ type: "dismiss" });
@@ -1981,7 +2028,7 @@ const sense = new SenseController({
     // WK-01a：喚醒提示音播放中張掌＝取消這次喚醒（不觸發）。
     if (wake?.cancelEarcon()) return;
     // 即時語音還在連線（還沒打招呼）時舉手掌：直接結束這次語音，不再打招呼（ID-02 第 9 步）。
-    if (realtime.current === "connecting" || (realtime.current === "off" && realtimeStarting)) stopRealtime();
+    if (realtime.current === "connecting" || (realtime.current === "off" && realtimeStarting)) hangUpRealtime();
     // F7：回覆中或等工具結果（思考中）時舉手掌＝停止回覆：這一輪晚到的結果不再念出；背景任務照常、對話不結束。
     else if (realtime.current === "speaking" || realtime.current === "thinking") realtime.stopReply();
     else if (conversation.current === "speaking") conversation.interrupt();
@@ -1990,7 +2037,7 @@ const sense = new SenseController({
     // 人離開：待確認的外部動作不執行、收起畫面、結束即時語音（避免對空房間持續計費）。
     if (realtime.pendingApproval) realtime.resolveApproval(false, "dismissed");
     if (shell.surface) dispatch({ type: "dismiss" });
-    if (realtime.on || realtimeStarting) stopRealtime();
+    if (realtime.on || realtimeStarting) stopRealtime(undefined, "system");
     closePreview();
   },
   setScale: (scale) => {
@@ -2821,7 +2868,7 @@ function taskSummary(source: Iterable<Task> = tasks.values()): Record<string, un
 
 function disableVoiceMode(): void {
   if (realtime.on) {
-    stopRealtime();
+    hangUpRealtime();
     showSubtitle("即時語音已結束。");
     return;
   }
@@ -3776,6 +3823,8 @@ function syncMemories(): void {
     consent: !consentBox.hidden,
     composing: inputComposing,
     callActive: realtime.on || realtimeStarting || conversation.current !== "off" || voice.active || voice.capturing,
+    errorShown: !commandError.hidden,
+    terminal: idleInputTerminal,
   })) {
     dispatch({ type: "input.close" });
     return;
