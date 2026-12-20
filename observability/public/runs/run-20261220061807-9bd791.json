@@ -8,7 +8,7 @@
   "commit_sha": "",
   "status": "running",
   "started_at": "2026-12-20T06:18:07.295Z",
-  "updated_at": "2026-12-20T06:18:18.132Z",
+  "updated_at": "2026-12-20T07:04:10.734Z",
   "ended_at": null,
   "steps": [
     {
@@ -41,10 +41,10 @@
     {
       "id": "implement",
       "title": "implement",
-      "status": "running",
+      "status": "passed",
       "started_at": "2026-12-20T06:18:18.132Z",
-      "ended_at": null,
-      "note": "delegated",
+      "ended_at": "2026-12-20T07:04:10.734Z",
+      "note": "Delegated owner delivered commit 8c5223b",
       "evidence": []
     },
     {
@@ -110,6 +110,13 @@
       "step_id": "implement",
       "status": "running",
       "note": "delegated"
+    },
+    {
+      "at": "2026-12-20T07:04:10.734Z",
+      "type": "step_updated",
+      "step_id": "implement",
+      "status": "passed",
+      "note": "Delegated owner delivered commit 8c5223b"
     }
   ],
   "provenance": "Agent self-reported"
