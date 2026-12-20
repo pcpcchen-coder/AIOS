@@ -8,7 +8,7 @@
   "commit_sha": "",
   "status": "running",
   "started_at": "2026-12-20T06:18:07.295Z",
-  "updated_at": "2026-12-20T07:04:16.781Z",
+  "updated_at": "2026-12-20T07:04:19.765Z",
   "ended_at": null,
   "steps": [
     {
@@ -68,10 +68,10 @@
     {
       "id": "fix",
       "title": "fix",
-      "status": "pending",
-      "started_at": null,
+      "status": "running",
+      "started_at": "2026-12-20T07:04:19.764Z",
       "ended_at": null,
-      "note": "",
+      "note": "delegated",
       "evidence": []
     }
   ],
@@ -131,6 +131,13 @@
       "step_id": "review",
       "status": "passed",
       "note": "Independent review: 1 high (stale og:image across searches), 2 medium fixable (grid crop, MediaWiki 200 error), SSRF noted per home policy"
+    },
+    {
+      "at": "2026-12-20T07:04:19.765Z",
+      "type": "step_updated",
+      "step_id": "fix",
+      "status": "running",
+      "note": "delegated"
     }
   ],
   "provenance": "Agent self-reported"
