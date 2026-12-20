@@ -6,10 +6,10 @@
   "playbook": "bug-fix",
   "branch": "",
   "commit_sha": "",
-  "status": "running",
+  "status": "passed",
   "started_at": "2026-12-20T05:29:24.261Z",
-  "updated_at": "2026-12-20T06:16:13.968Z",
-  "ended_at": null,
+  "updated_at": "2026-12-20T06:16:16.882Z",
+  "ended_at": "2026-12-20T06:16:16.882Z",
   "steps": [
     {
       "id": "investigate",
@@ -118,6 +118,13 @@
       "step_id": "pr",
       "status": "passed",
       "note": "Review fixes e215c65 (3802 tests, verify-aios PASS) incl. George's 5-min result-card dismiss on Pi"
+    },
+    {
+      "at": "2026-12-20T06:16:16.882Z",
+      "type": "run_finished",
+      "step_id": null,
+      "status": "passed",
+      "note": ""
     }
   ],
   "provenance": "Agent self-reported"

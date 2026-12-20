@@ -1,17 +1,17 @@
 {
   "schema_version": 1,
   "repo": "pcpcchen-coder/AIOS",
-  "updated_at": "2026-12-20T06:16:14.858Z",
+  "updated_at": "2026-12-20T06:16:17.713Z",
   "runs": [
     {
       "repo": "pcpcchen-coder/AIOS",
       "run_id": "run-20261220052924-bc77ae",
       "title": "Pi 對話後回不到播放照片",
       "playbook": "bug-fix",
-      "status": "running",
-      "updated_at": "2026-12-20T06:16:13.968Z",
+      "status": "passed",
+      "updated_at": "2026-12-20T06:16:16.882Z",
       "started_at": "2026-12-20T05:29:24.261Z",
-      "ended_at": null,
+      "ended_at": "2026-12-20T06:16:16.882Z",
       "branch": "",
       "commit_sha": "",
       "passed_steps": 5,
