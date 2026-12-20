@@ -48,6 +48,8 @@ function setup(overrides: Partial<RealtimeDeps> = {}, home: HomeFixture = {}, op
   const assistant: string[] = [];
   const delegated: string[] = [];
   const closed: string[] = [];
+  /** 每次 onClosed 的 code（沒有 code 記 null）。 */
+  const closeCodes: (string | null)[] = [];
   const exchanged: string[] = [];
   const searched: string[] = [];
   const homeQueries: { target: string; metric: string | null }[] = [];
@@ -70,7 +72,10 @@ function setup(overrides: Partial<RealtimeDeps> = {}, home: HomeFixture = {}, op
         return { ok: true, title, status: "running" };
       },
       onGetTasks: async () => ({ ok: true, tasks: delegated.map((title) => ({ title, status: "running" })) }),
-      onClosed: (r) => closed.push(r),
+      onClosed: (r, code) => {
+        closed.push(r);
+        closeCodes.push(code ?? null);
+      },
       onWebSearch: async (query) => {
         searched.push(query);
         return { ok: true, answer: "新竹今天多雲，22 到 27 度（fixture）", sources: ["fixture 氣象站"] };
@@ -126,12 +131,52 @@ function setup(overrides: Partial<RealtimeDeps> = {}, home: HomeFixture = {}, op
     ch.emit({ type: "response.done", response: { status: "completed" } });
     ch.emit({ type: "output_audio_buffer.stopped" });
   }
-  return { voice, peer, ch, track, phases, user, assistant, delegated, closed, exchanged, searched, homeQueries, homeControls, homeConfirms, approvals, promptedAt, expiries, resolved, activity, sentTypes, userSays, modelSpeaks };
+  return { voice, peer, ch, track, phases, user, assistant, delegated, closed, closeCodes, exchanged, searched, homeQueries, homeControls, homeConfirms, approvals, promptedAt, expiries, resolved, activity, sentTypes, userSays, modelSpeaks };
 }
 
 afterEach(() => {
   vi.clearAllTimers();
   vi.useRealTimers();
+});
+
+describe("RealtimeVoice close codes (George 2026-12-20: Pi did not return to memories after a goodbye)", () => {
+  it("a goodbye after the farewell audio stops closes with code goodbye", async () => {
+    const t = setup();
+    await t.voice.start();
+    t.ch.emit({ type: "session.created" });
+    t.userSays("好，先這樣，再見");
+    t.ch.emit({ type: "response.created" });
+    t.ch.emit({ type: "output_audio_buffer.started" });
+    t.ch.emit({ type: "response.function_call_arguments.done", name: "end_conversation", call_id: "call_bye", arguments: "{}" });
+    t.ch.emit({ type: "response.done", response: { status: "completed" } });
+    t.ch.emit({ type: "output_audio_buffer.stopped" });
+    expect(t.voice.on).toBe(false);
+    expect(t.closed).toEqual(["對話已結束。"]);
+    expect(t.closeCodes).toEqual(["goodbye"]);
+  });
+
+  it("a goodbye with no farewell audio closes with code goodbye after the short wait", async () => {
+    const t = setup();
+    await t.voice.start();
+    t.ch.emit({ type: "session.created" });
+    t.userSays("再見");
+    t.ch.emit({ type: "response.created" });
+    t.ch.emit({ type: "response.function_call_arguments.done", name: "end_conversation", call_id: "call_bye", arguments: "{}" });
+    t.ch.emit({ type: "response.done", response: { status: "completed" } });
+    vi.advanceTimersByTime(1_600);
+    expect(t.voice.on).toBe(false);
+    expect(t.closeCodes).toEqual(["goodbye"]);
+  });
+
+  it("a real failure (peer connection failed) still closes without a code", async () => {
+    const t = setup();
+    await t.voice.start();
+    t.peer.connectionState = "failed";
+    (t.peer as unknown as { onconnectionstatechange: () => void }).onconnectionstatechange();
+    expect(t.voice.on).toBe(false);
+    expect(t.closed).toEqual(["即時語音連線中斷。"]);
+    expect(t.closeCodes).toEqual([null]);
+  });
 });
 
 describe("RealtimeVoice", () => {

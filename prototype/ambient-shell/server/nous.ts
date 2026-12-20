@@ -57,6 +57,7 @@ import { createTaskIpc } from "./task-ipc.ts";
 import { createIntegrations } from "./integrations/index.ts";
 import type { TasksResponse } from "../shared/protected-tasks.ts";
 import { TerminalPresence } from "./terminal-presence.ts";
+import { MemoriesHoldLog } from "./memories-hold-log.ts";
 import { isTerminalId, type TerminalStatus } from "../shared/terminal.ts";
 import { WeatherService, weatherNowView } from "./weather.ts";
 import { ClockSettingsStore } from "./clock-settings.ts";
@@ -564,9 +565,11 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
       notify();
     },
   });
+  const memoriesHoldLog = new MemoriesHoldLog(log);
   const server = createApp({
     cameraEnable: options.cameraEnable ?? "http",
     terminals,
+    memoriesHold: (terminal, report) => memoriesHoldLog.note(terminal, report),
     ...(duckBridge ? { voiceSessionObserver: (event) => duckBridge.observe(event) } : {}),
     // DUCK-2：鴨子當語音終端。喚醒權杖的核對與鴨子終端頁面回報的語音狀態（→ presence，有真的 speaking）。
     ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: () => duckWakeSilence().seconds, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => duckBridge.observe({ kind: "phase", sessionId, phase }), onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }) } } : {}),

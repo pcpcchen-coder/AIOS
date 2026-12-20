@@ -15,6 +15,13 @@ const EYE_H = 720;
 const FRAME_INTERVAL_MS = 80;
 /** 超過這麼久沒有新影像就回報降級。 */
 const STALE_MS = 1000;
+/**
+ * 影像有尺寸但畫面不再前進（video.currentTime 不變：USB 鏡頭拔掉或卡住時最後一格會一直留著）超過這麼久就回報降級。
+ * 比 STALE_MS 長：Pi 忙的時候解碼會慢一點，不要因為一兩格遲到就閃降級。
+ */
+export const FRAME_STALL_MS = 3000;
+/** 偵測（MediaPipe）連續丟出例外這麼多次就回報降級；成功一次就歸零。 */
+export const DETECT_FAILURE_LIMIT = 5;
 
 /** 由 `npm run vision:setup` 放到前端 public 目錄（不進 git）。 */
 export const VISION_ASSETS = {
@@ -62,6 +69,15 @@ export class SensePipeline {
   private framesDrawn = false;
   private lastTs = 0;
   private degraded = false;
+  /** 鏡頭軌道送出 ended（拔掉、被系統收回）：不會再有影像，維持降級到關掉重開。 */
+  private trackEnded = false;
+  /** 鏡頭軌道 mute（暫時沒有影像）；unmute 後畫面前進才恢復。 */
+  private trackMuted = false;
+  /** 上次看到的 video.currentTime 與它前進的時間。 */
+  private lastVideoTime = -1;
+  private lastProgressAt = 0;
+  /** 偵測連續丟出例外的次數。 */
+  private detectFailures = 0;
   private generation = 0;
   /** start／stop 依此判斷：重複呼叫不重複開鏡頭、不重複回報（syncCamera 在每次設定更新都會呼叫）。 */
   private phase: "off" | "starting" | "on" = "off";
@@ -73,7 +89,7 @@ export class SensePipeline {
     private readonly emit: Emit,
     private readonly options: { frameIntervalMs?: number } = {},
   ) {
-    this.processor = new SenseProcessor({ width_mm: settings.screen_width_mm, offset_mm: settings.screen_offset_mm });
+    this.processor = this.newProcessor();
     for (const c of [this.canvasL, this.canvasR]) {
       c.width = EYE_W;
       c.height = EYE_H;
@@ -102,6 +118,7 @@ export class SensePipeline {
         return;
       }
       this.stream = stream;
+      this.watchTracks(stream, generation);
       const video = document.createElement("video");
       video.muted = true;
       video.playsInline = true;
@@ -121,10 +138,12 @@ export class SensePipeline {
         return;
       }
       ({ poseL: this.poseL, poseR: this.poseR, gesture: this.gesture } = models);
-      this.processor = new SenseProcessor({ width_mm: this.settings.screen_width_mm, offset_mm: this.settings.screen_offset_mm });
-      if (this.facingYawRatio !== null) this.processor.facingYawRatio = this.facingYawRatio;
+      this.processor = this.newProcessor();
       this.timer = setInterval(() => this.tick(), this.frameIntervalMs);
       this.lastFrameAt = performance.now();
+      this.lastProgressAt = this.lastFrameAt;
+      this.lastVideoTime = -1;
+      this.detectFailures = 0;
       this.framesDrawn = false;
       this.phase = "on";
       this.emit({ type: "sensor", state: "ok", detail: "鏡頭運作中（影像只在本機處理）" });
@@ -166,6 +185,13 @@ export class SensePipeline {
     this.preview = targets;
   }
 
+  /** 新的 processor（追蹤器全部歸零），沿用面向寬鬆度的校正值。 */
+  private newProcessor(): SenseProcessor {
+    const processor = new SenseProcessor({ width_mm: this.settings.screen_width_mm, offset_mm: this.settings.screen_offset_mm });
+    if (this.facingYawRatio !== null) processor.facingYawRatio = this.facingYawRatio;
+    return processor;
+  }
+
   /** 釋放鏡頭、模型與預覽，不發事件。 */
   private release(): void {
     this.phase = "off";
@@ -182,7 +208,29 @@ export class SensePipeline {
     this.poseL = this.poseR = null;
     this.gesture = null;
     this.degraded = false;
+    this.trackEnded = false;
+    this.trackMuted = false;
+    this.detectFailures = 0;
     this.setPreview(null);
+  }
+
+  /** 鏡頭軌道的 ended／mute／unmute：只看事件與旗標，不讀影像。舊一輪的軌道事件不理。 */
+  private watchTracks(stream: MediaStream, generation: number): void {
+    for (const track of stream.getVideoTracks()) {
+      track.addEventListener?.("ended", () => {
+        if (generation !== this.generation) return;
+        this.trackEnded = true;
+        if (this.phase === "on") this.setDegraded(true, "鏡頭訊號中斷（可能被拔除）");
+      });
+      track.addEventListener?.("mute", () => {
+        if (generation !== this.generation) return;
+        this.trackMuted = true;
+        if (this.phase === "on") this.setDegraded(true, "鏡頭暫時沒有影像");
+      });
+      track.addEventListener?.("unmute", () => {
+        if (generation === this.generation) this.trackMuted = false;
+      });
+    }
   }
 
   private async loadModels(): Promise<Models> {
@@ -213,12 +261,39 @@ export class SensePipeline {
     const video = this.video;
     if (!video || !this.poseL || !this.poseR || !this.gesture) return;
     const now = performance.now();
+    if (this.trackEnded || this.trackMuted) {
+      this.setDegraded(true, this.trackEnded ? "鏡頭訊號中斷（可能被拔除）" : "鏡頭暫時沒有影像");
+      return;
+    }
     if (video.readyState < 2 || video.videoWidth < EYE_W * 2) {
       if (now - this.lastFrameAt > STALE_MS) this.setDegraded(true, "鏡頭沒有輸出 2560×720 併排影像");
       return;
     }
     this.lastFrameAt = now;
+    // 畫面有沒有前進：只看播放時間，不讀像素。凍住的最後一格不能一直被當成「有人看著」。
+    if (video.currentTime !== this.lastVideoTime) {
+      this.lastVideoTime = video.currentTime;
+      this.lastProgressAt = now;
+    } else if (now - this.lastProgressAt > FRAME_STALL_MS) {
+      this.setDegraded(true, "鏡頭畫面停住了");
+      return;
+    }
+    let events: SenseEvent[];
+    try {
+      events = this.detect(video, now);
+    } catch {
+      // MediaPipe（GPU）偶爾丟例外：連續 DETECT_FAILURE_LIMIT 次才算降級，不讓計時器每一格都把例外丟到外面。
+      if (++this.detectFailures >= DETECT_FAILURE_LIMIT) this.setDegraded(true, "鏡頭影像分析失敗");
+      return;
+    }
+    this.detectFailures = 0;
     this.setDegraded(false, "");
+    for (const event of events) this.emit(event);
+  }
+
+  /** 切左右眼、畫預覽、偵測並交給 processor，回傳要送出的事件。丟出的例外由 tick 計數。 */
+  private detect(video: HTMLVideoElement, now: number): SenseEvent[] {
+    if (!this.poseL || !this.poseR || !this.gesture) return [];
 
     // 切左右眼；左右順序依設定（ADR-0005 待驗證哪一半是左眼）。
     const [first, second] = this.settings.left_first ? [this.canvasL, this.canvasR] : [this.canvasR, this.canvasL];
@@ -239,7 +314,7 @@ export class SensePipeline {
       .filter((g) => g.categoryName === "Open_Palm")
       .reduce<number | null>((best, g) => (best === null || g.score > best ? g.score : best), null);
 
-    for (const event of this.processor.process({ t: now, left, right, openPalm: palm })) this.emit(event);
+    return this.processor.process({ t: now, left, right, openPalm: palm });
   }
 
   private setDegraded(value: boolean, detail: string): void {
@@ -247,6 +322,9 @@ export class SensePipeline {
     this.degraded = value;
     this.emit(value ? { type: "sensor", state: "degraded", detail } : { type: "sensor", state: "ok", detail: "鏡頭運作中（影像只在本機處理）" });
     if (value) {
+      // 降級時對外已清掉面向（控制器也清掉在場）；追蹤器必須一起歸零，否則恢復後人還看著時
+      // 追蹤器仍以為「已面向」，不會再發 facing:true，看著說話會一直失效直到轉開再轉回來。
+      this.processor = this.newProcessor();
       this.emit({ type: "attention", facing: false });
       this.emit({ type: "pointing", zone: null });
     }

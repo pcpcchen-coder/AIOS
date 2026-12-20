@@ -146,8 +146,8 @@
       "source": "docs/17_Wake_Word_and_Speaker_Recognition_Plan_2026-10.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/17_Wake_Word_and_Speaker_Recognition_Plan_2026-10.en.md",
-      "sourceSha256": "aa8f15797978308cfbc8e6d557bb28d754222bd8d297ddcb10c38d3e569507ab",
-      "translationSha256": "d96212fded2fdcc5d4f950d4b4e9dfa7ac37959a55688d927e2aa3d04bac7072"
+      "sourceSha256": "2b7888000137c31dd3c8be6d4fa96d2876fb09c476286120402ea2f6e82aeff4",
+      "translationSha256": "32bb53006aadd484c74954199e0c81d16b02892fc3ece06345fcc81408b16831"
     },
     {
       "source": "docs/18_App_Integration_Layer_and_Spotify_2026-11.md",
@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "416bea2a95903d121cf54d03b1a00d2b08cd392aec900e5e303d5969c43a7de0",
-      "translationSha256": "2063fd503c58aa020cdd32c7b74bd0c7987b3c20c7084e44c85d29ad11421034"
+      "sourceSha256": "51abe6ecdc3d93dad9c6ca3a5a4346160e9694f6d7c27a75d84aab79814dad59",
+      "translationSha256": "423d54dfb56d3080cc504163dd7b9ce3a6f3ffe57bbb5efebcac4ebd68d46aac"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -792,6 +792,13 @@
       "translationSha256": "8f011de5c8bfe1abd17e67f779f87d6ee536a08a91b1a57a240c9a5d11eaba6a"
     },
     {
+      "source": "docs/validation/memories-resume-after-call-2026-12-20.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/memories-resume-after-call-2026-12-20.en.md",
+      "sourceSha256": "5bba5b26bef802adfab2d6c5923367015558caa04b02c2736eb4739dc8271629",
+      "translationSha256": "9fff474914e6e2b42382ae0b71ab9f4734d91063c438478efa1e268c6ba3ce87"
+    },
+    {
       "source": "docs/validation/memory-mem0-2026-10-26.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/memory-mem0-2026-10-26.en.md",
@@ -1110,22 +1117,22 @@
       "source": "prototype/ambient-shell/INSTALL.md",
       "sourceLanguage": "zh-TW",
       "translation": "prototype/ambient-shell/INSTALL.en.md",
-      "sourceSha256": "af79ab6340b26614858a8ce4627fc8ed55f90a893a0188fb8fbc14b2f4044d7d",
-      "translationSha256": "ff20582f03b7abf42bf60b970efd69bb1b0d432fa6af0b75f886d13c2c7437b4"
+      "sourceSha256": "4f0450356c3dd28572f60fb3f16bb776d467a9e1ed9b5c6393e26d52072bfefa",
+      "translationSha256": "3268014f8180176305b3f29a50fbd19b521cda5f6b16d399436daa6f8c5cd856"
     },
     {
       "source": "prototype/ambient-shell/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "prototype/ambient-shell/README.en.md",
-      "sourceSha256": "135280fdce9bec1a8c6563023c801b02a7853a8ab183a2c715d1b1adeb238417",
-      "translationSha256": "54226f86eed24f134c0aff306a6723737e3ec929253c752a7d7630b51df87099"
+      "sourceSha256": "d97b9b8758ec8c64e88081ff89e9b01c64416540c00aecd101ed0a45515e6b68",
+      "translationSha256": "6eaa9ed9aa731e14483be6f09bfb81e4df2f6da221c2373c98f930ec24a2a130"
     },
     {
       "source": "prototype/ambient-shell/desktop/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "prototype/ambient-shell/desktop/README.en.md",
-      "sourceSha256": "3e74537fd2016c1a1fa1349936a14b65930a0d7df71d24a99b8b13db52b01c5d",
-      "translationSha256": "24d6e4c7bbaaa3459153d1fefa7d3c1c8e07a541f58f6ee447f53ccb6138feb2"
+      "sourceSha256": "3e4332ac7e79023fd8515c2436c0ea722dbd9c97a825e5e81c6e3441f9888bb2",
+      "translationSha256": "762a9153d7c9a51f92840f5ca98e905590700028179212b1421af60c09c13149"
     },
     {
       "source": "prototype/ambient-shell/skills/morning-briefing/SKILL.md",
@@ -1138,8 +1145,8 @@
       "source": "terminals/rpi4/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "terminals/rpi4/README.en.md",
-      "sourceSha256": "e803f0b091a0760298d81e2d666967cde1a92b7dcd41e9844f048dd5c7f16ad5",
-      "translationSha256": "6b1729eb179a29931ec410626318521a108901907fca7d368c192956b3238c37"
+      "sourceSha256": "4e8ba5a3774fb905218f33a745c28ed9a70fc06e367861d418c8a926fed2f998",
+      "translationSha256": "ef650036280cd04cea43d82dbbca2454f1ea3aeace2580de12be78682faee58c"
     }
   ]
 }

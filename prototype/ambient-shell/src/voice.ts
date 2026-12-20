@@ -196,7 +196,8 @@ export interface ConversationCallbacks {
   /** 每句真正開始播放時回報，用來驅動電子腦脈衝。 */
   onSentenceSpoken?(): void;
   /** 模式因錯誤或閒置而自行關閉時呼叫，reason 會顯示並念出。 */
-  onClosed(reason: string): void;
+  /** code：閒置自動關閉時為 idle（不是錯誤）；錯誤關閉沒有 code。 */
+  onClosed(reason: string, code?: "idle"): void;
 }
 
 export interface ConversationOptions {
@@ -440,9 +441,10 @@ export class VoiceConversation {
     }
   }
 
-  private close(reason: string): void {
+  private close(reason: string, code?: "idle"): void {
     this.stop();
-    this.callbacks.onClosed(reason);
+    if (code) this.callbacks.onClosed(reason, code);
+    else this.callbacks.onClosed(reason);
   }
 
   private resetIdle(): void {
@@ -452,7 +454,7 @@ export class VoiceConversation {
         this.resetIdle(); // 正在念時不算閒置
         return;
       }
-      this.close("一段時間沒有聽到指令，語音模式已關閉。");
+      this.close("一段時間沒有聽到指令，語音模式已關閉。", "idle");
     }, this.idleMs);
   }
 

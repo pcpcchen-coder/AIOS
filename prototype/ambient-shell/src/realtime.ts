@@ -78,12 +78,19 @@ export interface RealtimeCallbacks {
   /** 工具活動的短說明（例如「上網查詢：新竹天氣」），顯示在字幕。 */
   onToolActivity(text: string): void;
   /**
-   * 模式因錯誤、閒置或上限而關閉。code：費用防護自己結束時的原因（idle、max_duration），交給核心的費用紀錄；其他結束沒有。
+   * 模式因錯誤、閒置、上限或道別而關閉。code：費用防護自己結束時的原因（idle、max_duration，交給核心的費用紀錄），
+   * 或使用者道別後正常結束（goodbye，只在頁面用，不送核心）；真正的錯誤沒有 code。
    */
-  onClosed(reason: string, code?: PageEndReason): void;
+  onClosed(reason: string, code?: CallCloseCode): void;
   /** 費用防護：快到每通上限（剩下的毫秒數）；主程式顯示字幕並提示一聲。 */
   onCallWarning?(remainingMs: number): void;
 }
+
+/**
+ * 通話結束的代碼（頁面用）：費用防護的 PageEndReason，或 goodbye（使用者說再見、模型道別後正常結束）。
+ * goodbye 不是核心認得的 PageEndReason，不送進費用紀錄（核心照舊記自己的 ended）。
+ */
+export type CallCloseCode = PageEndReason | "goodbye";
 
 export type ApprovalOutcome = "said_approve" | "said_reject" | "timeout" | "dismissed" | "closed";
 
@@ -677,7 +684,7 @@ export class RealtimeVoice {
         // MEM-3：帶記憶的通話補報播放結束（核心只會把語音確認時窗往後延）。
         if (event.type === "output_audio_buffer.stopped" && this.deps.core?.coreTools().length) void this.deps.core.playback().catch(() => undefined);
         if (this.phase === "speaking") this.setPhase(this.responding ? "thinking" : "listening");
-        if (this.endRequested && !this.responding) this.close("對話已結束。");
+        if (this.endRequested && !this.responding) this.close("對話已結束。", "goodbye");
         break;
       case "response.output_audio_transcript.delta":
         // 原文交出：AssistantEcho 累積之後整段轉台灣繁體再比對（src/voice-command.ts）。
@@ -740,7 +747,7 @@ export class RealtimeVoice {
         if (this.endRequested) {
           // 道別的語音可能還在播放；播完（output_audio_buffer.stopped）就結束，沒有聲音時稍等後結束。
           if (this.endTimer) clearTimeout(this.endTimer);
-          this.endTimer = setTimeout(() => this.phase !== "speaking" && this.close("對話已結束。"), 1500);
+          this.endTimer = setTimeout(() => this.phase !== "speaking" && this.close("對話已結束。", "goodbye"), 1500);
           break;
         }
         this.continueAfterTools();
@@ -990,7 +997,7 @@ export class RealtimeVoice {
     stop?.();
   }
 
-  private close(reason: string, code?: PageEndReason): void {
+  private close(reason: string, code?: CallCloseCode): void {
     if (!this.on) return;
     this.generation++;
     this.teardown();

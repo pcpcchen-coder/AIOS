@@ -457,6 +457,8 @@ prototype/ambient-shell/
 │   ├── realtime-tools.ts   # 兩條路徑共用的工具執行器與確認卡佇列
 │   ├── realtime-session.ts # 頁面的接縫（RealtimeSession、openRealtime）
 │   ├── call-guard.ts / call-lifecycle.ts   # 即時語音費用防護（閒置、時限、頁面隱藏與鎖定）
+│   ├── call-end.ts         # 通話結束後的收尾：空白輸入列、通話開的畫面、連線逾時（回憶模式能恢復）
+│   ├── result-dismiss.ts   # Pi（終端機頁面）的任務成果卡、失敗卡 5 分鐘沒人操作就收起（只關畫面，任務照常）
 │   ├── early-speech.ts     # 連線中與問候前，本機判斷使用者是否已經開口
 │   ├── approval.ts         # 確認語句（規則在 shared/approval.ts）
 │   ├── voice.ts            # 按下說話與連續語音對話模式（Web Speech API + speechSynthesis，需同意）
@@ -535,6 +537,7 @@ prototype/ambient-shell/
 │   ├── proactive.ts / proactive-calendar.ts / weather.ts   # 主動提醒（PRO-1 天氣、PRO-2 行程）
 │   ├── memories.ts / memories-meta.ts / memories-google.ts  # 回憶模式（MEMO-1 本機資料夾與中繼資料、MEMO-2 Google 相簿 Picker）
 │   ├── terminal-routes.ts / terminal-presence.ts / terminal-display.ts   # 終端機（Pi）：認人、心跳、螢幕狀態
+│   ├── memories-hold-log.ts   # 終端機心跳帶來的回憶卡住診斷（只記固定名稱，原因改變時一行）
 │   ├── prefs-file.ts       # 設定檔共用：逐鍵驗證、讀不懂時 fail closed、原子寫入
 │   ├── prefs-store.ts      # 設定 store 共用基底：建立 PrefsFile、保存值疊預設值、寫檔後通知（11 個 store 繼承）
 │   ├── fs-atomic.ts        # 共用的「先寫暫存檔再 rename」（writeAtomic）；簡單的設定檔與紀錄檔用，不 fsync
@@ -559,7 +562,7 @@ prototype/ambient-shell/
 ├── wake-runtime/           # 喚醒引擎 KWS wasm 與模型（npm run wake:setup -- --product；不進 git、不進 dist）
 ├── shared/                 # 前後端共用型別與進度計算；prefs.ts、voice-prefs.ts（設定規格）、
 │                           # menu-prefs.ts（選單列鏡頭開關、秒數與倍率；原名 seconds-menu.ts）、voice-commands.ts（指令表唯一來源）、
-│                           # memory.ts（家庭記憶）、memories.ts（回憶模式）、integrations.ts、alarm.ts、wake.ts、day-night.ts 等；
+│                           # memory.ts（家庭記憶）、memories.ts（回憶模式）、memories-hold.ts（回憶卡住診斷的允許清單）、integrations.ts、alarm.ts、wake.ts、day-night.ts 等；
 │                           # realtime-route.ts 的 HOST_TOOL_NAMES 是即時語音頁面工具名單的唯一來源，home.ts 的 HOME_ARG_MAX 是家電參數長度上限
 └── tests/                  # vitest
 ```

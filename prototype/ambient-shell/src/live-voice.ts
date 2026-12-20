@@ -1,13 +1,13 @@
 import { parseFramelessEvent, type FramelessEvent } from "../shared/frameless.ts";
 import { RESULT_UNKNOWN_TEXT, type ApprovalReport, type FallbackOffer, type HostCall, type LiveCoreEvent, type LiveInputKind, type StopEvidence, type StopReplyTurn } from "../shared/realtime-route.ts";
-import type { ApprovalOutcome, ApprovalRequest, RealtimeCallbacks, RealtimeDeps, RealtimePhase } from "./realtime.ts";
+import type { ApprovalOutcome, ApprovalRequest, CallCloseCode, RealtimeCallbacks, RealtimeDeps, RealtimePhase } from "./realtime.ts";
 import { CONNECTING_SPEECH_HINT, EARLY_SPEECH_RMS, EarlySpeech, earlySpeechLogLine } from "./early-speech.ts";
 import type { GreetingOnce, RealtimeSession } from "./realtime-session.ts";
 import { FallbackOfferError, GREETING_SETTLE_MS } from "./realtime-session.ts";
 import { ApprovalQueue, executeRealtimeTool } from "./realtime-tools.ts";
 import { CALL_MAX_TEXT, CallGuard } from "./call-guard.ts";
 import { isPromptEcho } from "../shared/zh-tw.ts";
-import type { PageEndReason } from "../shared/voice-cost.ts";
+import { parsePageEndReason, type PageEndReason } from "../shared/voice-cost.ts";
 import { normalizeSpeech } from "./echo.ts";
 import { getLocale } from "./i18n.ts";
 import { taiwanText } from "./zh-tw.ts";
@@ -670,7 +670,7 @@ export class LiveVoice implements RealtimeSession {
         this.scheduleEnd(END_GRACE_MS);
         return;
       }
-      this.close("對話已結束。");
+      this.close("對話已結束。", true, "goodbye");
     }, ms);
   }
 
@@ -728,13 +728,14 @@ export class LiveVoice implements RealtimeSession {
     stop?.();
   }
 
-  /** ended：核心已經知道（closed 事件）時不用再叫 end。code：費用防護自己結束時的原因。 */
-  private close(reason: string, tellCore = true, code?: PageEndReason): void {
+  /** ended：核心已經知道（closed 事件）時不用再叫 end。code：費用防護自己結束時的原因，或道別（goodbye，不送核心）。 */
+  private close(reason: string, tellCore = true, code?: CallCloseCode): void {
     if (!this.on) return;
     this.generation++;
     this.teardown();
     this.setPhase("off");
-    if (tellCore) void (code ? this.deps.end(code) : this.deps.end()).catch(() => undefined);
+    const pageReason = parsePageEndReason(code);
+    if (tellCore) void (pageReason ? this.deps.end(pageReason) : this.deps.end()).catch(() => undefined);
     if (code) this.callbacks.onClosed(reason, code);
     else this.callbacks.onClosed(reason);
   }
