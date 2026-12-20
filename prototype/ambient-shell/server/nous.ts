@@ -33,6 +33,8 @@ import { VoiceCostLog } from "./voice-cost-log.ts";
 import { CALLER_LIMITS, LiveToolCaller } from "./live-tool-caller.ts";
 import { RealtimeSettingsStore } from "./realtime-settings.ts";
 import { WEB_SEARCH_TIMEOUT_MS, WebSearch } from "./web-search.ts";
+import { ImageProxy } from "./image-proxy.ts";
+import { PhotoSearch } from "./photo-search.ts";
 import { HomeBridge } from "./home-bridge.ts";
 import { TaskRunner } from "./runner.ts";
 import { memoryTaskViews, TaskStore, type PlaintextDropReason } from "./store.ts";
@@ -280,6 +282,9 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     timezone: config.searchTimezone,
     codex: codexSearch,
   });
+  // 找照片（George 2026-12-20）：Wikimedia Commons 不需要金鑰，兩條路徑都可用；圖片經同一個本機代理取回。
+  const images = new ImageProxy();
+  const photoSearch = new PhotoSearch({ images });
   // LGTV-1：lg_tv 有設定電視 IP 時，電視改由 app.tv.* 控制，中控的 home_control 不再控制電視（George 2026-11-07）。
   const home = new HomeBridge({ url: config.smarthomeUrl, token: config.smarthomeToken, tvHandledElsewhere: config.ail.services.includes("lg_tv") && !!config.ail.tv?.host });
   // AIL-1（docs/18）：NOUS_AIL=on 才有外部服務的 Adapter。ALARM-1 起整合層一定建立（內建的定時器 app.timer.*）；
@@ -581,6 +586,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     // 只限測試 build：頁面收不到記憶撤銷（只靠核心 hangup；docs/validation/memory-mem3-2026-10-30.md 第 12 步）。
     hideRevokeFromPage,
     webSearch,
+    photoSearch,
+    images,
     home,
     ...(ail ? { integrations: ail } : {}),
     alarms,

@@ -52,7 +52,12 @@ export interface RealtimeCallbacks {
   onDayNight?(request: DayNightToolRequest): Promise<Record<string, unknown>>;
   /** 模型要上網查詢；回傳答案與來源，交還給模型。 */
   onWebSearch(query: string): Promise<Record<string, unknown>>;
-  /** 使用者選了查詢結果的第幾則（1–3）：畫面換成那一則的重點；回傳重點，或這次通話還沒有查詢結果、沒有這一則。 */
+  /** 模型要找照片（Wikimedia Commons）；回傳張數與編號標題，交還給模型（模型看不到圖）。 */
+  onSearchPhotos?(query: string, queryEn: string | null): Promise<Record<string, unknown>>;
+  /**
+   * 使用者選了第幾則／第幾張（查詢候選 1–3，照片方格 1–6）：畫面換成那一則的重點或放大那一張照片；
+   * 回傳內容，或這次通話還沒有結果、沒有這一則。
+   */
   onShowSearchResult?(index: number): Record<string, unknown>;
   /** 模型要查家電狀態（唯讀）；回傳中控的真實讀值，交還給模型。 */
   onHomeStatus(target: string, metric: string | null): Promise<Record<string, unknown>>;

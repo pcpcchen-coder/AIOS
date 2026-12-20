@@ -29,6 +29,8 @@ import { VOICE_VOLUME_DEFAULT, VOICE_VOLUME_MAX, VOICE_VOLUME_MIN, type VoiceVol
 import { brightOptions, darkOptions, DEFAULT_LUMA_THRESHOLDS, NIGHT_VOLUME_DEFAULT, type LumaThresholds, type DayNightDecision, type DayNightMode, type DayNightOverride, type DayNightPatch, type DayNightPrefs, type LightLevel } from "../shared/day-night.ts";
 import { frameStatsText, PERFORMANCE_PROFILES, PERFORMANCE_TEXT, rendererText, type FrameStats, type PerformanceProfile, type RendererReadout } from "./performance.ts";
 import { SEARCH_ERROR_TEXT, SEARCH_TEXT, type SearchPanel } from "./search-panel.ts";
+import { imageSrc } from "./api.ts";
+import type { SearchCandidate } from "../shared/web-search.ts";
 import { STEP_ICON, TASK_STATUS_LABEL, formatClock, formatCount, formatDuration } from "./format.ts";
 
 export interface ViewActions {
@@ -1495,10 +1497,39 @@ export function renderSearch(panel: SearchPanel, actions: ViewActions): HTMLElem
         "li",
         { class: "search-candidate", "data-selectable": "", "data-label": c.title },
         badge,
+        sourceImage(c, "search-thumb"),
         h("div", { class: "search-candidate-text" }, h("p", { class: "search-title" }, raw(c.title)), h("p", { class: "search-host" }, raw(c.host), ...uncitedNote(c.cited))),
       ));
     }
     body = [h("p", { class: "eyebrow search-eyebrow" }, t(SEARCH_TEXT.candidatesEyebrow)), h("p", { class: "search-query" }, raw(panel.query)), list];
+  } else if (panel.mode === "photos") {
+    const grid = h("ol", { class: "search-photos" });
+    for (const p of panel.photos) {
+      const badge = h("span", { class: "search-badge search-photo-badge" }, String(p.n));
+      badge.setAttribute("aria-label", t(SEARCH_TEXT.photoBadge, p.n));
+      const tile = h("li", { class: "search-photo", "data-selectable": "", "data-label": p.title });
+      const frame = h("div", { class: "search-photo-frame" });
+      frame.append(photoImage(imageSrc(p.imageId), p.title, "search-photo-img", frame), badge, h("p", { class: "search-photo-error" }, t(SEARCH_TEXT.photoFailed)));
+      tile.append(frame);
+      tile.append(h("p", { class: "search-photo-author" }, raw(authorLine(p.author))));
+      grid.append(tile);
+    }
+    body = [
+      h("p", { class: "eyebrow search-eyebrow" }, t(SEARCH_TEXT.photosEyebrow)),
+      h("p", { class: "search-query" }, raw(panel.query), " · ", t(SEARCH_TEXT.photoCount, panel.photos.length)),
+      grid,
+    ];
+  } else if (panel.mode === "photo") {
+    const p = panel.photo;
+    const frame = h("div", { class: "search-photo-large" });
+    frame.append(photoImage(imageSrc(p.imageId), p.title, "search-photo-large-img", frame), h("p", { class: "search-photo-error" }, t(SEARCH_TEXT.photoFailed)));
+    body = [
+      h("p", { class: "eyebrow search-eyebrow" }, t(SEARCH_TEXT.photoEyebrow, p.n)),
+      frame,
+      h("h2", { class: "search-title search-photo-title" }, raw(p.title)),
+      // 作者與授權照 Commons 的 extmetadata，沒有就不寫；來源一律是 Wikimedia Commons。
+      h("p", { class: "search-host" }, raw([`${t(SEARCH_TEXT.photoAuthorPrefix)} ${authorLine(p.author)}`, p.license, p.source].filter(Boolean).join(" · "))),
+    ];
   } else if (panel.mode === "reading") {
     const c = panel.candidate;
     const points = c.summarized
@@ -1511,7 +1542,7 @@ export function renderSearch(panel: SearchPanel, actions: ViewActions): HTMLElem
     body = [
       h("p", { class: "eyebrow search-eyebrow" }, t(SEARCH_TEXT.readingEyebrow, c.n)),
       h("h2", { class: "search-title" }, raw(c.title)),
-      points,
+      h("div", { class: "search-reading-body" }, points, sourceImage(c, "search-reading-image")),
       h("p", { class: "search-host" }, h("span", { class: "search-source-label" }, t(SEARCH_TEXT.source)), " ", raw(c.host), ...uncitedNote(c.cited)),
     ];
   } else {
@@ -1522,6 +1553,40 @@ export function renderSearch(panel: SearchPanel, actions: ViewActions): HTMLElem
     ];
   }
   return h("section", { class: `surface surface--search surface--search-${panel.mode}`, role: "region", "aria-label": SEARCH_TEXT.region }, ...body, close);
+}
+
+/** 作者：Commons 沒有記作者時顯示依介面語言翻譯的「作者不明」（不猜、不留空）。 */
+function authorLine(author: string | null): string {
+  return author ?? t(SEARCH_TEXT.photoUnknownAuthor);
+}
+
+/**
+ * 真的抓回來的圖片（照片或來源頁代表圖）。載入失敗時 host 加上 is-failed：照片方格顯示「照片載入失敗」，
+ * 候選卡與重點旁的代表圖只是裝飾，CSS 直接藏起來。不替代、不產生任何圖。
+ */
+function photoImage(src: string, alt: string, className: string, host: HTMLElement): HTMLImageElement {
+  const img = h("img", { class: className, src, alt, loading: "lazy", decoding: "async" });
+  img.addEventListener("error", () => host.classList.add("is-failed"));
+  img.addEventListener("load", () => host.classList.remove("is-failed"));
+  return img;
+}
+
+/**
+ * 查詢結果來源頁的代表圖。核心的查詢結果沒有它，頁面顯示之後才去抓（applySearchImage 填 src），
+ * 所以這裡先放一個空的位子；沒有代表圖時這個位子一直是空的，CSS 不佔空間。
+ */
+function sourceImage(candidate: SearchCandidate, className: string): HTMLElement {
+  const slot = h("div", { class: `search-image-slot ${className}`, "data-search-image": String(candidate.n) });
+  if (candidate.image) slot.append(photoImage(imageSrc(candidate.image.id), candidate.title, "search-image", slot));
+  return slot;
+}
+
+/** 代表圖抓到了：填進已經在畫面上的那個位子，不重畫整張畫面（重畫會打斷跟讀）。 */
+export function applySearchImage(root: ParentNode, n: number, id: string, alt: string): void {
+  for (const slot of root.querySelectorAll<HTMLElement>(`.search-image-slot[data-search-image="${n}"]`)) {
+    if (slot.querySelector("img")) continue;
+    slot.append(photoImage(imageSrc(id), alt, "search-image", slot));
+  }
 }
 
 /** 這次查詢沒有回來源（citations），網址只是模型寫的：照樣顯示，但註明沒有核對。 */

@@ -1,3 +1,4 @@
+import { photoPickToolOutput, PHOTO_ERRORS, type SearchPhoto } from "../shared/photo-search.ts";
 import { locateSpokenPoint, pickToolOutput, SEARCH_ERRORS, type SearchCandidate } from "../shared/web-search.ts";
 import type { RealtimePhase } from "./realtime.ts";
 
@@ -6,12 +7,19 @@ import type { RealtimePhase } from "./realtime.ts";
 // 收起由呼叫端核對同一張畫面還開著才做。
 
 /** 查詢失敗的種類（畫面顯示翻譯過的固定句，不顯示核心回的中文原文）。 */
-export type SearchErrorKind = "timeout" | "unavailable" | "auth" | "network" | "generic";
+export type SearchErrorKind = "timeout" | "unavailable" | "auth" | "network" | "generic" | "no_photos" | "photo_source";
 
 export type SearchPanel =
   | { mode: "candidates"; query: string; candidates: SearchCandidate[] }
   | { mode: "reading"; query: string; candidate: SearchCandidate; active: number | null }
+  | { mode: "photos"; query: string; photos: SearchPhoto[] }
+  | { mode: "photo"; query: string; photo: SearchPhoto }
   | { mode: "failed"; query: string; error: SearchErrorKind };
+
+/** 這通通話目前可以選的結果：編號候選或照片方格（show_search_result 的 index 指哪一種由它決定）。 */
+type Results =
+  | { kind: "candidates"; list: SearchCandidate[] }
+  | { kind: "photos"; list: SearchPhoto[] };
 
 /** 畫面文字（經 t() 翻譯；src/messages.en.json 有英文）。 */
 export const SEARCH_TEXT = {
@@ -20,6 +28,13 @@ export const SEARCH_TEXT = {
   readingEyebrow: "查詢結果 · 第 {0} 則",
   failedEyebrow: "查詢失敗",
   badge: "第 {0} 則",
+  photosEyebrow: "照片 · 說「第三張」放大一張",
+  photoEyebrow: "照片 · 第 {0} 張",
+  photoBadge: "第 {0} 張",
+  photoCount: "找到 {0} 張照片",
+  photoUnknownAuthor: "作者不明",
+  photoAuthorPrefix: "作者",
+  photoFailed: "照片載入失敗",
   source: "來源",
   uncited: "網址沒有經來源核對",
   unsummarized: "這則沒有摘要，只有來源",
@@ -33,6 +48,8 @@ export const SEARCH_ERROR_TEXT: Record<SearchErrorKind, string> = {
   auth: "上網查詢的帳號或金鑰沒有授權",
   network: "連不上查詢服務",
   generic: "上網查詢失敗",
+  no_photos: "沒有找到照片",
+  photo_source: "照片來源暫時無法使用",
 };
 
 /** 依 HTTP 狀態與核心的錯誤訊息分類（訊息是核心的固定句，見 server/web-search.ts、server/app.ts、src/api.ts）。 */
@@ -41,6 +58,18 @@ export function classifySearchError(status: number | null, message: string): Sea
   if (status === 401 || status === 403 || /401|未授權|無效|unauthori[sz]ed/i.test(message)) return "auth";
   if (status === 409 || /未啟用|尚未登入|尚未設定|not enabled|unavailable/i.test(message)) return "unavailable";
   if (status === 0 || /無法連線|無法連到|網路|network|fetch/i.test(message)) return "network";
+  return "generic";
+}
+
+/**
+ * 找照片的錯誤分類。Commons 的 429（Wikimedia 速率限制）與 5xx 由核心轉成 503：照實說「照片來源暫時無法使用」，
+ * 不改用其他圖片來源，也不顯示任何替代圖。
+ */
+export function classifyPhotoError(status: number | null, message: string): SearchErrorKind {
+  if (status === 504 || /逾時|timed? ?out/i.test(message)) return "timeout";
+  if (status === 503 || status === 429 || /照片來源/.test(message)) return "photo_source";
+  if (status === 0) return "network";
+  if (status === 409) return "unavailable";
   return "generic";
 }
 
@@ -73,7 +102,7 @@ export interface SearchPanelDeps {
 
 export class SearchPanelController {
   private current: SearchPanel | null = null;
-  private candidates: SearchCandidate[] = [];
+  private results_: Results | null = null;
   private phase: RealtimePhase = "off";
   private visible = false;
   /** 每次換內容（enter）加一；畫面的重畫 key 帶著它，同一則重選也會重畫。 */
@@ -113,7 +142,7 @@ export class SearchPanelController {
 
   /** 查詢結果回來：兩則以上列出候選；只有一則直接念重點；沒有任何候選時不顯示（回 null，呼叫端收起舊的查詢畫面）。 */
   results(query: string, candidates: SearchCandidate[]): SearchPanel | null {
-    this.candidates = candidates;
+    this.results_ = { kind: "candidates", list: candidates };
     if (candidates.length === 0) {
       this.enter(null);
     } else if (candidates.length === 1) {
@@ -124,24 +153,51 @@ export class SearchPanelController {
     return this.current;
   }
 
+  /** 找照片的結果：照片方格（和候選列表一樣留著不自動收起）。沒有照片時由呼叫端用 failed("no_photos") 顯示。 */
+  photos(query: string, photos: SearchPhoto[]): SearchPanel | null {
+    this.results_ = { kind: "photos", list: photos };
+    this.enter(photos.length ? { mode: "photos", query, photos } : null);
+    return this.current;
+  }
+
   failed(query: string, error: SearchErrorKind): SearchPanel {
-    this.candidates = [];
+    this.results_ = null;
     const panel: SearchPanel = { mode: "failed", query, error };
     this.enter(panel);
     return panel;
   }
 
   /**
-   * show_search_result：成功時畫面換成那一則的重點，再由 show() 真的顯示；回傳交給模型的內容
-   * （show() 回 false 時告訴模型畫面沒有顯示）。
+   * show_search_result：依目前的結果是查詢候選還是照片方格，換成那一則的重點或放大那一張照片，
+   * 再由 show() 真的顯示；回傳交給模型的內容（show() 回 false 時告訴模型畫面沒有顯示）。
    */
   pick(index: number, show: () => boolean): Record<string, unknown> {
-    if (!this.candidates.length) return { ok: false, error: SEARCH_ERRORS.none };
-    const candidate = this.candidates.find((c) => c.n === index);
-    if (!candidate) return { ok: false, error: SEARCH_ERRORS.outOfRange };
+    const results = this.results_;
+    if (!results?.list.length) return { ok: false, error: SEARCH_ERRORS.none };
     const query = this.current && this.current.mode !== "failed" ? this.current.query : "";
+    if (results.kind === "photos") {
+      const photo = results.list.find((p) => p.n === index);
+      if (!photo) return { ok: false, error: PHOTO_ERRORS.outOfRange };
+      this.enter({ mode: "photo", query, photo });
+      return photoPickToolOutput(photo, show());
+    }
+    const candidate = results.list.find((c) => c.n === index);
+    if (!candidate) return { ok: false, error: SEARCH_ERRORS.outOfRange };
     this.enter({ mode: "reading", query, candidate, active: null });
     return pickToolOutput(candidate, show());
+  }
+
+  /**
+   * 來源頁的代表圖抓到了（頁面顯示候選之後才向核心要）：記在結果裡，之後重畫（例如選了某一則）仍帶著。
+   * 畫面上的那張圖由呼叫端直接填進去，不重畫整張畫面（重畫會打斷跟讀）。
+   */
+  noteCandidateImage(n: number, id: string): void {
+    const results = this.results_;
+    if (results?.kind !== "candidates") return;
+    results.list = results.list.map((c) => (c.n === n ? { ...c, image: { id } } : c));
+    const panel = this.current;
+    if (panel?.mode === "candidates") this.current = { ...panel, candidates: results.list };
+    else if (panel?.mode === "reading" && panel.candidate.n === n) this.current = { ...panel, candidate: { ...panel.candidate, image: { id } } };
   }
 
   setPhase(phase: RealtimePhase): void {
@@ -189,7 +245,7 @@ export class SearchPanelController {
   /** 通話結束：全部清掉（之後的 show_search_result 回「還沒有查詢結果」）。 */
   clear(): void {
     this.current = null;
-    this.candidates = [];
+    this.results_ = null;
     this.phase = "off";
     this.speakingSince = null;
     this.hidden();
@@ -241,7 +297,8 @@ export class SearchPanelController {
     if (reading && this.speakingSince !== null) {
       if (!this.tickTimer) this.scheduleTick();
     } else this.clearTick();
-    const armed = this.visible && !!panel && panel.mode !== "candidates";
+    // 候選列表與照片方格等使用者挑，不自動收起；放大的照片用和念重點一樣的收起規則（只是沒有跟讀亮起）。
+    const armed = this.visible && !!panel && panel.mode !== "candidates" && panel.mode !== "photos";
     // 只有待命（listening）才倒數：播放中、使用者開口、處理中（ChatGPT 方案路徑交辦中）都不算念完。
     if (!armed || this.phase !== "listening") {
       this.clearClose();

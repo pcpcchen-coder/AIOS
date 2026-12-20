@@ -2443,10 +2443,183 @@ body.alarm-ringing .alarm-countdown {
 .surface--search .search-uncited {
   color: var(--amber);
 }
+/* 照片（George 2026-12-20）：3 欄 × 2 列、4:3 的方格，編號圓標疊在左上角，作者在方格下面。 */
+.search-photos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(10px, 1.6vw, 28px);
+  margin: clamp(10px, 2vh, 28px) 0 0;
+  padding: 0;
+  list-style: none;
+}
+/* 兩列都要在 1080p 的安全區內看得到：方格分攤畫面剩下的高度，不靠捲動。 */
+.surface.surface--search-photos {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.surface--search-photos .search-photos {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  min-height: 0;
+}
+.search-photo {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+}
+/* 標題列小一點，高度留給照片（兩列都要看得到）。 */
+.surface--search-photos .search-eyebrow,
+.surface--search-photos .search-query {
+  font-size: clamp(14px, min(2.2vw, 3.2vh), 40px);
+}
+.surface--search-photos .search-photos {
+  margin-top: clamp(6px, 1.2vh, 18px);
+}
+.search-photo-frame {
+  position: relative;
+  width: 100%;
+  /* 有高度時是 4:3；放不下兩列時由列高決定（照片以 cover 裁切，不變形）。 */
+  max-height: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 18px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--panel-border);
+}
+.search-photo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.search-photo-badge {
+  position: absolute;
+  top: clamp(6px, 0.8vh, 14px);
+  left: clamp(6px, 0.6vw, 14px);
+}
+/* 載入失敗時照實說，不換成其他圖。 */
+.search-photo-error {
+  display: none;
+  margin: 0;
+  position: absolute;
+  inset: 0;
+  place-content: center;
+  text-align: center;
+  padding: 0 0.6em;
+  font-size: clamp(14px, min(2.2vw, 3.4vh), var(--fs-meta));
+  color: var(--amber);
+}
+.search-photo-frame.is-failed .search-photo-img,
+.search-photo-large.is-failed .search-photo-large-img {
+  display: none;
+}
+.search-photo-frame.is-failed .search-photo-error,
+.search-photo-large.is-failed .search-photo-error {
+  display: grid;
+}
+.search-photo-author {
+  margin: 0.3em 0 0;
+  font-size: clamp(12px, min(1.8vw, 2.6vh), 34px);
+  line-height: 1.25;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 放大的照片：標題與作者一定要和照片一起在畫面上，所以照片只拿走畫面剩下的高度。 */
+.surface.surface--search-photo {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.search-photo-large {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  margin: clamp(8px, 1.6vh, 24px) 0 0;
+}
+.search-photo-large-img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(68vh, 100%);
+  object-fit: contain;
+}
+/* 照片以外的每一行都不能被壓扁（標題、作者與收起列要完整看得到）。 */
+.surface--search-photo > *:not(.search-photo-large),
+.surface--search-photos > *:not(.search-photos) {
+  flex: none;
+}
+.surface--search .search-photo-title {
+  margin-top: 0.3em;
+  font-size: clamp(20px, min(3.6vw, 5vh), 72px);
+  -webkit-line-clamp: 1;
+}
+.surface--search-photo .search-host {
+  font-size: clamp(14px, min(2.4vw, 3.4vh), 44px);
+}
+/* 來源頁的代表圖（og:image）：抓到才佔空間，沒有就是空的位子。 */
+.search-image-slot:empty {
+  display: none;
+}
+.search-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 12px;
+}
+.search-image-slot.is-failed {
+  display: none;
+}
+.search-thumb {
+  flex: none;
+  width: clamp(72px, 8.4vw, 160px);
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 12px;
+}
+.search-reading-body {
+  display: flex;
+  align-items: flex-start;
+  gap: clamp(12px, 1.8vw, 32px);
+}
+.search-reading-body .search-points {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.search-reading-image {
+  flex: 0 1 40%;
+  max-width: 40%;
+  /* 代表圖不能把來源那一行擠出畫面。 */
+  max-height: clamp(90px, 26vh, 320px);
+  aspect-ratio: 4 / 3;
+  margin-top: clamp(8px, 1.6vh, 28px);
+  overflow: hidden;
+  border-radius: 14px;
+}
 /* 窄視窗（Mac 小視窗）：192 px 安全區會把內容擠成一條，改留 16 px 邊。 */
 @media (max-width: 800px) {
   .surface-root:has(> .surface--search) {
     width: calc(100vw - 32px);
+  }
+  /* 窄視窗放不下 3 欄：改成 2 欄（還是最多 6 張，往下排）。 */
+  .search-photos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .search-reading-body {
+    flex-direction: column;
+  }
+  .search-reading-image {
+    max-width: 100%;
+    flex-basis: auto;
+    align-self: stretch;
   }
 }
 @media (prefers-reduced-motion: reduce) {

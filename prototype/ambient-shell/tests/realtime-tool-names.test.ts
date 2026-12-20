@@ -30,11 +30,14 @@ import { TaskStore } from "../server/store.ts";
 // 第二部分（檔尾「單一來源」）是重構後加的：每份名單都要和 shared/realtime-route.ts 的 HOST_TOOL_NAMES 一致，
 // 只在一個地方加工具會在這裡（或編譯期）失敗。
 
-/** 重構前六份名單各自的順序（2026-11-10 從 main 1b61d08 抄下）。 */
-const CANONICAL = ["web_search", "show_search_result", "delegate_task", "get_tasks", "end_conversation", "home_status", "home_control", "set_voice_volume", "set_day_night"];
-const TIMEOUT_KEY_ORDER = ["home_control", "home_status", "web_search", "show_search_result", "delegate_task", "get_tasks", "end_conversation", "set_voice_volume", "set_day_night"];
-const ASK_ORDER = ["end_conversation", "set_voice_volume", "set_day_night", "get_tasks", "web_search", "show_search_result", "delegate_task", "home_status", "home_control"];
-const MODEL_ORDER = ["web_search", "show_search_result", "delegate_task", "get_tasks", "set_voice_volume", "set_day_night", "end_conversation", "home_status", "home_control"];
+/**
+ * 重構前六份名單各自的順序（2026-11-10 從 main 1b61d08 抄下）；照片批次（George 2026-12-20）在 web_search 之後
+ * 加了 search_photos，所以六份名單各加一個名稱，snapshot 也一起重錄。其他名稱的相對順序沒有變。
+ */
+const CANONICAL = ["web_search", "search_photos", "show_search_result", "delegate_task", "get_tasks", "end_conversation", "home_status", "home_control", "set_voice_volume", "set_day_night"];
+const TIMEOUT_KEY_ORDER = ["home_control", "home_status", "web_search", "search_photos", "show_search_result", "delegate_task", "get_tasks", "end_conversation", "set_voice_volume", "set_day_night"];
+const ASK_ORDER = ["end_conversation", "set_voice_volume", "set_day_night", "get_tasks", "web_search", "search_photos", "show_search_result", "delegate_task", "home_status", "home_control"];
+const MODEL_ORDER = ["web_search", "search_photos", "show_search_result", "delegate_task", "get_tasks", "set_voice_volume", "set_day_night", "end_conversation", "home_status", "home_control"];
 
 const MCP: RealtimeCapabilities["mcp"] = [{ server_label: "notes", server_url: "https://mcp.example.com/sse", server_description: "筆記（fixture）", require_approval: "always" }];
 const INTEGRATIONS = (): readonly IntegrationFunctionSpec[] => [
@@ -55,10 +58,10 @@ const NOW = new Date("2026-11-10T04:00:00Z");
 
 describe("特徵：模型看到的工具表與規則文字（重構前後逐位元組相同）", () => {
   it("工具的名稱與順序", () => {
-    expect(REALTIME_TOOLS.map((t) => t.name)).toEqual(MODEL_ORDER.slice(0, 7));
+    expect(REALTIME_TOOLS.map((t) => t.name)).toEqual(MODEL_ORDER.slice(0, 8));
     expect(buildRealtimeTools({ webSearch: true, home: true, mcp: [] }).map((t) => t.name)).toEqual(MODEL_ORDER);
     expect(buildRealtimeTools(CONFIGS.everything!).map((t) => t.name ?? t.server_label)).toEqual([...MODEL_ORDER, "recall_memory", "app__mock__echo", "notes"]);
-    expect(buildRealtimeTools(CONFIGS.minimal!).map((t) => t.name)).toEqual(["delegate_task", "get_tasks", "set_voice_volume", "set_day_night", "end_conversation"]);
+    expect(buildRealtimeTools(CONFIGS.minimal!).map((t) => t.name)).toEqual(["search_photos", "show_search_result", "delegate_task", "get_tasks", "set_voice_volume", "set_day_night", "end_conversation"]);
     expect(RECALL_MEMORY_TOOL.name).toBe("recall_memory");
   });
 
@@ -86,7 +89,7 @@ describe("特徵：模型看到的工具表與規則文字（重構前後逐位�
 describe("特徵：核心的名單（順序看得到的地方）", () => {
   it("HOST_TIMEOUT_MS 的鍵、順序與數值", () => {
     expect(Object.keys(HOST_TIMEOUT_MS)).toEqual(TIMEOUT_KEY_ORDER);
-    expect(HOST_TIMEOUT_MS).toEqual({ home_control: 62_000, home_status: 20_000, web_search: 32_000, show_search_result: 7_000, delegate_task: 10_000, get_tasks: 5_000, end_conversation: 5_000, set_voice_volume: 5_000, set_day_night: 10_000 });
+    expect(HOST_TIMEOUT_MS).toEqual({ home_control: 62_000, home_status: 20_000, web_search: 32_000, search_photos: 17_000, show_search_result: 7_000, delegate_task: 10_000, get_tasks: 5_000, end_conversation: 5_000, set_voice_volume: 5_000, set_day_night: 10_000 });
     expect([...SIDE_EFFECT_TOOLS]).toEqual(["home_control", "delegate_task"]);
   });
 

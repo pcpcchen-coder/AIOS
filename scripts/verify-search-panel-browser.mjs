@@ -59,7 +59,57 @@ const SIMULATED = {
   ],
 };
 
-const report = { fixture: 'SIMULATED search response (page.route) and directly invoked realtime callbacks in the real built page; isolated mock core; no microphone, voice model or web search', shots: [], errors: [] };
+/** SIMULATED photo results (George 2026-12-20). The images are generated in this script, not real photos. */
+const SIMULATED_PHOTOS = {
+  ok: true,
+  query: 'SIMULATED 黃金獵犬',
+  photos: [1, 2, 3, 4, 5, 6].map(n => ({
+    n,
+    title: `SIMULATED 黃金獵犬照片 ${n}`,
+    author: n === 4 ? null : `SIMULATED 攝影者 ${n}`,
+    license: 'CC BY-SA 4.0',
+    source: 'Wikimedia Commons',
+    pageUrl: `https://commons.wikimedia.org/wiki/File:Simulated${n}.jpg`,
+    imageId: `sim-${n}`,
+    width: 1280,
+    height: 960,
+  })),
+};
+
+const SIMULATED_PHOTOS_EN = {
+  ...SIMULATED_PHOTOS,
+  query: 'SIMULATED golden retriever',
+  photos: SIMULATED_PHOTOS.photos.map(p => ({ ...p, title: `SIMULATED golden retriever ${p.n}`, author: p.n === 4 ? null : `SIMULATED photographer ${p.n}` })),
+};
+
+/** Flat-colour PNGs with large "SIMULATED n" text, drawn on a canvas in a throwaway page. Not photographs. */
+async function simulatedPngs(browser) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const encoded = await page.evaluate(() => {
+    const colours = ['#1f6feb', '#b36b00', '#0f7b6c', '#8250df', '#9e2b25', '#0b4f79', '#394150'];
+    return colours.map((colour, i) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 800;
+      canvas.height = 600;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = colour;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 86px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('SIMULATED', canvas.width / 2, canvas.height / 2 - 60);
+      ctx.font = '700 150px sans-serif';
+      ctx.fillText(i === colours.length - 1 ? 'SRC' : String(i + 1), canvas.width / 2, canvas.height / 2 + 80);
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+  });
+  await context.close();
+  return encoded.map(base64 => Buffer.from(base64, 'base64'));
+}
+
+const report = { fixture: 'SIMULATED search response (page.route) and directly invoked realtime callbacks in the real built page; isolated mock core; no microphone, voice model, web search, Wikimedia Commons call or real photo', shots: [], errors: [] };
 let browser;
 try {
   const moduleName = process.env.PLAYWRIGHT_MODULE || 'playwright';
@@ -168,6 +218,87 @@ try {
     await shot('search-reading-point2.en.png');
     await context.close();
   }
+  // 照片（George 2026-12-20）：方格、放大、載入失敗的方格、沒有照片，以及候選卡與重點旁的來源代表圖。
+  {
+    const pngs = await simulatedPngs(browser);
+    const photoOutput = resolve(root, 'docs/screenshots/web-search-photos');
+    await mkdir(photoOutput, { recursive: true });
+
+    /** 每個語言的一組路由；failImage 指定哪一個代號要回 404（示範載入失敗）。 */
+    async function routePhotos(page, { photos, failImage = null }) {
+      let current = photos;
+      await page.route('**/api/realtime/search-photos', route => route.fulfill({ json: current }));
+      await page.route('**/api/realtime/page-image', route => route.fulfill({ json: { id: 'sim-src' } }));
+      await page.route('**/api/realtime/image*', route => {
+        const id = new URL(route.request().url()).searchParams.get('id');
+        if (id === failImage) return route.fulfill({ status: 404, body: 'SIMULATED missing image' });
+        const index = id === 'sim-src' ? pngs.length - 1 : Number(id?.replace('sim-', '')) - 1;
+        const body = pngs[index];
+        return body ? route.fulfill({ status: 200, contentType: 'image/png', body }) : route.fulfill({ status: 404, body: 'no such fixture' });
+      });
+      return { use: next => { current = next; } };
+    }
+
+    for (const locale of ['zh-TW', 'en']) {
+      const { context, page, call, shot } = await open(locale);
+      const photos = locale === 'en' ? SIMULATED_PHOTOS_EN : SIMULATED_PHOTOS;
+      const routes = await routePhotos(page, { photos, failImage: 'sim-2' });
+      const name = (base) => join(photoOutput, `${base}.${locale}.png`);
+      const capture = async (base) => {
+        await page.screenshot({ path: name(base), animations: 'disabled' });
+        report.shots.push(`web-search-photos/${base}.${locale}.png`);
+      };
+
+      if (locale === 'zh-TW') {
+        await page.route('**/api/realtime/web-search', route => route.fulfill({ json: SIMULATED }));
+        await call('cb.onUserTranscript("SIMULATED 幫我查今天台股"); return cb.onWebSearch(arg)', 'SIMULATED · 今日台股');
+        await page.locator('.surface--search-candidates').waitFor({ state: 'visible' });
+        // 代表圖是畫面顯示之後才抓的（POST page-image）：等它真的填進第一張卡。
+        await page.locator('.search-thumb img').first().waitFor({ state: 'visible', timeout: 10_000 });
+        await capture('search-candidates-thumbnails');
+
+        await call('cb.onUserTranscript("SIMULATED 第一個"); const out = cb.onShowSearchResult(1); if (!out.ok) throw new Error(JSON.stringify(out));');
+        await page.locator('.search-reading-image img').waitFor({ state: 'visible', timeout: 10_000 });
+        await capture('search-reading-image');
+      }
+
+      await call('cb.onUserTranscript("SIMULATED photos"); return cb.onSearchPhotos(arg, "golden retriever")', photos.query);
+      await page.locator('.surface--search-photos').waitFor({ state: 'visible' });
+      await page.locator('.search-photo-img').nth(5).waitFor({ state: 'visible', timeout: 10_000 });
+      // 第 2 張的代號回 404：那一格照實說「照片載入失敗」，其他五格照常。
+      await page.locator('.search-photo-frame.is-failed').first().waitFor({ timeout: 10_000 });
+      assert.equal(await page.locator('.search-photo-frame.is-failed').count(), 1);
+      assert.equal(await page.locator('.search-photo[data-selectable]').count(), 6);
+      await capture('photos-grid-one-failed-tile');
+
+      await call('cb.onUserTranscript("SIMULATED the third one"); const out = cb.onShowSearchResult(3); if (!out.ok) throw new Error(JSON.stringify(out));');
+      await page.locator('.search-photo-large-img').waitFor({ state: 'visible', timeout: 10_000 });
+      await capture('photo-enlarged');
+
+      if (locale === 'zh-TW') {
+        // 全部載入成功的方格（沒有 404 的代號）。
+        await page.unroute('**/api/realtime/image*');
+        await page.route('**/api/realtime/image*', route => {
+          const id = new URL(route.request().url()).searchParams.get('id');
+          const index = id === 'sim-src' ? pngs.length - 1 : Number(id?.replace('sim-', '')) - 1;
+          return route.fulfill({ status: 200, contentType: 'image/png', body: pngs[index] ?? pngs[0] });
+        });
+        await call('cb.onUserTranscript("SIMULATED 再找一次照片"); return cb.onSearchPhotos(arg, "golden retriever")', photos.query);
+        await page.locator('.search-photo-img').nth(5).waitFor({ state: 'visible', timeout: 10_000 });
+        assert.equal(await page.locator('.search-photo-frame.is-failed').count(), 0);
+        await capture('photos-grid');
+
+        routes.use({ ok: true, query: 'SIMULATED 沒有這種照片', photos: [] });
+        await call('cb.onUserTranscript("SIMULATED 找不存在的照片"); return cb.onSearchPhotos(arg, null).then((out) => { if (out.ok !== false) throw new Error(JSON.stringify(out)); })', 'SIMULATED 沒有這種照片');
+        await page.locator('.surface--search-failed').waitFor({ state: 'visible' });
+        assert.ok((await page.locator('.search-error').textContent()).includes('沒有找到照片'));
+        await capture('photos-none');
+      }
+      await context.close();
+    }
+    report.photos = 'photo tiles and source images are flat-colour PNGs drawn by this script (SIMULATED 1..6 / SRC); no Wikimedia Commons request and no real photograph';
+  }
+
   report.passed = report.errors.length === 0;
 } finally {
   await browser?.close();

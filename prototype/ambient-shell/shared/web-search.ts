@@ -24,6 +24,11 @@ export interface SearchCandidate {
    * 「這次查詢完全沒有回來源」時才會是 false：照樣顯示，但畫面註明網址沒有經來源核對。
    */
   cited: boolean;
+  /**
+   * 來源頁的代表圖（og:image）經本機影像代理的代號。核心的解析不會填它：頁面顯示候選之後才向核心要
+   * （POST /api/realtime/page-image），沒有代表圖時一直是 undefined，畫面就不放圖。
+   */
+  image?: { id: string };
 }
 
 export interface WebSearchResult {

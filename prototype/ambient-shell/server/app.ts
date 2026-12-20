@@ -15,6 +15,8 @@ import { buildChatSystem, DelegationFilter, validateMessages, type ChatCapable }
 import { ExecutionError } from "./runner.ts";
 import { RealtimeError, type RealtimeBridge } from "./realtime.ts";
 import { WebSearchError, type WebSearch } from "./web-search.ts";
+import { PhotoSearchError, type PhotoSearch } from "./photo-search.ts";
+import { IMAGE_CACHE_CONTROL, ImageProxyError, type ImageProxy } from "./image-proxy.ts";
 import { HomeBridgeError, type ControlRequest, type HomeBridge } from "./home-bridge.ts";
 import type { FaceTuning, FaceTuningView } from "../shared/face-tuning.ts";
 import type { CameraPrefsPatch, CameraSettings } from "../shared/sense.ts";
@@ -152,6 +154,10 @@ export interface AppOptions {
   hideRevokeFromPage?: boolean;
   /** 即時語音的上網查詢；未提供時不可用。 */
   webSearch?: WebSearch;
+  /** 找照片（Wikimedia Commons，不需要金鑰）；未提供時不可用。 */
+  photoSearch?: PhotoSearch;
+  /** 外部圖片的本機代理（照片與來源頁代表圖）；未提供時沒有圖片路由。 */
+  images?: ImageProxy;
   /** 武陵居中控的查詢與控制（docs/12 H0、H1）；未提供時不可用。 */
   home?: HomeBridge;
   /**
@@ -295,7 +301,7 @@ export interface VoiceSettingsSource {
 }
 
 export function createApp(options: AppOptions): Server & { notifySettings(): void; notifyMemoryPresence(): void; connectedSources(): Set<string>; requestVoice(source: string, duckWake: string): number; realtimeSessions: RealtimeSessions | null } {
-  const { store, runner, auth, chat, realtime, webSearch, home, codexAuth } = options;
+  const { store, runner, auth, chat, realtime, webSearch, photoSearch, images, home, codexAuth } = options;
   /** SSE 串流：client_id → 回應。工具呼叫只送到擁有工作階段的那一條。 */
   const clients = new Map<string, { response: ServerResponse; source: string }>();
   let sequence = 0;
@@ -774,9 +780,55 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
         throw new HttpError(409, via === "codex" ? "上網查詢未啟用（ChatGPT 方案路徑尚未登入）" : "上網查詢未啟用（需要 OPENAI_API_KEY）");
       }
       try {
-        return sendJson(res, 200, via === "codex" ? await webSearch.searchVia(query, "codex") : await webSearch.search(query));
+        const result = via === "codex" ? await webSearch.searchVia(query, "codex") : await webSearch.search(query);
+        // 候選的來源頁網址先登記起來：頁面顯示結果之後才來要代表圖，核心只接受自己發出去的那些網址。
+        for (const candidate of result.candidates) images?.registerPage(candidate.url);
+        return sendJson(res, 200, result);
       } catch (err) {
         if (err instanceof WebSearchError) throw new HttpError(err.status, err.message);
+        throw err;
+      }
+    }
+    if (method === "POST" && path === "/api/realtime/search-photos") {
+      const body = await readJson(req);
+      const query = typeof body.query === "string" ? body.query.trim() : "";
+      const queryEn = typeof body.query_en === "string" ? body.query_en.trim() : "";
+      if (!query) throw new HttpError(400, "query is required");
+      if (query.length > 200 || queryEn.length > 200) throw new HttpError(400, "query is too long");
+      if (!photoSearch) throw new HttpError(409, "找照片未啟用");
+      try {
+        return sendJson(res, 200, await photoSearch.search(query, queryEn || null));
+      } catch (err) {
+        if (err instanceof PhotoSearchError) throw new HttpError(err.status, err.message);
+        throw err;
+      }
+    }
+    if (images && method === "POST" && path === "/api/realtime/page-image") {
+      // 來源頁的代表圖：只有核心自己從查詢結果登記過的網址才抓（其他一律 404），失敗時回 {id:null}（代表圖只是裝飾）。
+      const body = await readJson(req);
+      const url = typeof body.url === "string" ? body.url.trim() : "";
+      if (!url) throw new HttpError(400, "url is required");
+      try {
+        return sendJson(res, 200, { id: await images.pageImage(url) });
+      } catch (err) {
+        if (err instanceof ImageProxyError) throw new HttpError(err.status, err.message);
+        throw err;
+      }
+    }
+    if (images && method === "GET" && path === "/api/realtime/image") {
+      const id = params.get("id") ?? "";
+      try {
+        const image = await images.image(id);
+        res.writeHead(200, {
+          "Content-Type": image.contentType,
+          "Content-Length": String(image.body.byteLength),
+          "Cache-Control": IMAGE_CACHE_CONTROL,
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end(image.body);
+        return;
+      } catch (err) {
+        if (err instanceof ImageProxyError) throw new HttpError(err.status, err.message);
         throw err;
       }
     }

@@ -42,17 +42,18 @@ afterEach(() => {
 });
 
 describe("show_search_result is registered the same way on both routes", () => {
-  it("API key tools and live caller tools both offer it right after web_search, only when web search is available", () => {
+  it("API key tools and live caller tools both offer it right after search_photos; it stays available without web search (2026-12-20: it also picks photos)", () => {
     for (const locale of ["zh-TW", "en"] as const) {
       const apiKey = buildRealtimeTools({ webSearch: true, mcp: [] }, locale).map((t) => t.name);
       const live = liveCallerTools({ webSearch: true, mcp: [] }, locale).map((t) => ("name" in t ? t.name : t.type));
-      expect(apiKey.slice(0, 2)).toEqual(["web_search", "show_search_result"]);
-      expect(live.slice(0, 2)).toEqual(["web_search", "show_search_result"]);
-      expect(buildRealtimeTools({ webSearch: false, mcp: [] }, locale).map((t) => t.name)).not.toContain("show_search_result");
-      expect(liveCallerTools({ webSearch: false, mcp: [] }, locale).map((t) => ("name" in t ? t.name : t.type))).not.toContain("show_search_result");
+      expect(apiKey.slice(0, 3)).toEqual(["web_search", "search_photos", "show_search_result"]);
+      expect(live.slice(0, 3)).toEqual(["web_search", "search_photos", "show_search_result"]);
+      expect(buildRealtimeTools({ webSearch: false, mcp: [] }, locale).map((t) => t.name)).toContain("show_search_result");
+      expect(liveCallerTools({ webSearch: false, mcp: [] }, locale).map((t) => ("name" in t ? t.name : t.type))).toContain("show_search_result");
+      expect(buildRealtimeTools({ webSearch: false, mcp: [] }, locale).map((t) => t.name)).not.toContain("web_search");
     }
     const spec = buildRealtimeTools({ webSearch: true, mcp: [] }).find((t) => t.name === "show_search_result") as { parameters: { properties: { index: object }; required: string[] } };
-    expect(spec.parameters.properties.index).toMatchObject({ type: "integer", minimum: 1, maximum: 3 });
+    expect(spec.parameters.properties.index).toMatchObject({ type: "integer", minimum: 1, maximum: 6 });
     expect(spec.parameters.required).toEqual(["index"]);
   });
 
