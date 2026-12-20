@@ -1,8 +1,23 @@
 {
   "schema_version": 1,
   "repo": "pcpcchen-coder/AIOS",
-  "updated_at": "2026-12-20T06:16:17.713Z",
+  "updated_at": "2026-12-20T06:18:08.199Z",
   "runs": [
+    {
+      "repo": "pcpcchen-coder/AIOS",
+      "run_id": "run-20261220061807-9bd791",
+      "title": "Web search results: show photos",
+      "playbook": "feature",
+      "status": "running",
+      "updated_at": "2026-12-20T06:18:07.295Z",
+      "started_at": "2026-12-20T06:18:07.295Z",
+      "ended_at": null,
+      "branch": "claude/web-search-photos",
+      "commit_sha": "",
+      "passed_steps": 0,
+      "total_steps": 7,
+      "provenance": "Agent self-reported"
+    },
     {
       "repo": "pcpcchen-coder/AIOS",
       "run_id": "run-20261220052924-bc77ae",
