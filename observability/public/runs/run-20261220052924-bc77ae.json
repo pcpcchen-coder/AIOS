@@ -8,7 +8,7 @@
   "commit_sha": "",
   "status": "running",
   "started_at": "2026-12-20T05:29:24.261Z",
-  "updated_at": "2026-12-20T05:52:29.889Z",
+  "updated_at": "2026-12-20T05:58:06.904Z",
   "ended_at": null,
   "steps": [
     {
@@ -41,10 +41,10 @@
     {
       "id": "review",
       "title": "review",
-      "status": "running",
+      "status": "passed",
       "started_at": "2026-12-20T05:52:29.889Z",
-      "ended_at": null,
-      "note": "",
+      "ended_at": "2026-12-20T05:58:06.903Z",
+      "note": "Review of 18b162f: 7 findings (tracker reset after camera recovery, late call card after end, search closed on user hang-up, guard hides Mac error, connect timeout counts mic prompt, heartbeat 400 on bad diag, doc counts); fix round delegated",
       "evidence": []
     },
     {
@@ -99,6 +99,13 @@
       "step_id": "review",
       "status": "running",
       "note": ""
+    },
+    {
+      "at": "2026-12-20T05:58:06.904Z",
+      "type": "step_updated",
+      "step_id": "review",
+      "status": "passed",
+      "note": "Review of 18b162f: 7 findings (tracker reset after camera recovery, late call card after end, search closed on user hang-up, guard hides Mac error, connect timeout counts mic prompt, heartbeat 400 on bad diag, doc counts); fix round delegated"
     }
   ],
   "provenance": "Agent self-reported"
