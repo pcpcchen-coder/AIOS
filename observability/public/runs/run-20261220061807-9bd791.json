@@ -6,10 +6,10 @@
   "playbook": "feature",
   "branch": "claude/web-search-photos",
   "commit_sha": "",
-  "status": "running",
+  "status": "passed",
   "started_at": "2026-12-20T06:18:07.295Z",
-  "updated_at": "2026-12-20T07:34:01.798Z",
-  "ended_at": null,
+  "updated_at": "2026-12-20T07:34:04.641Z",
+  "ended_at": "2026-12-20T07:34:04.641Z",
   "steps": [
     {
       "id": "how",
@@ -150,6 +150,13 @@
       "step_id": "fix",
       "status": "passed",
       "note": "Review fixes + photo layout height; all checks green"
+    },
+    {
+      "at": "2026-12-20T07:34:04.641Z",
+      "type": "run_finished",
+      "step_id": null,
+      "status": "passed",
+      "note": ""
     }
   ],
   "provenance": "Agent self-reported"
