@@ -8,7 +8,7 @@
   "commit_sha": "",
   "status": "running",
   "started_at": "2026-12-20T06:18:07.295Z",
-  "updated_at": "2026-12-20T06:18:10.203Z",
+  "updated_at": "2026-12-20T06:18:12.772Z",
   "ended_at": null,
   "steps": [
     {
@@ -23,10 +23,10 @@
     {
       "id": "architect",
       "title": "architect",
-      "status": "pending",
-      "started_at": null,
-      "ended_at": null,
-      "note": "",
+      "status": "passed",
+      "started_at": "2026-12-20T06:18:12.772Z",
+      "ended_at": "2026-12-20T06:18:12.772Z",
+      "note": "Owner OK 2026-12-20; arena skipped: single owner",
       "evidence": []
     },
     {
@@ -89,6 +89,13 @@
       "step_id": "how",
       "status": "passed",
       "note": "Re-run after container reset; checked search panel, CSP, open PRs 155/167"
+    },
+    {
+      "at": "2026-12-20T06:18:12.772Z",
+      "type": "step_updated",
+      "step_id": "architect",
+      "status": "passed",
+      "note": "Owner OK 2026-12-20; arena skipped: single owner"
     }
   ],
   "provenance": "Agent self-reported"
