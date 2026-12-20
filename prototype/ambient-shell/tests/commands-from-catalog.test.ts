@@ -26,16 +26,26 @@ function withoutCatalogSections(text: string): string {
     .replace(/#### Timers and alarms[\s\S]*?(?=#### )/, "");
 }
 
+/**
+ * 照片批次（George 2026-12-20）新增 search_photos，也改寫了 show_search_result 的那一列（它現在也挑照片）。
+ * 這兩列的內容本來就變了，所以兩邊都拿掉再比對；其餘的「可以問 AI」各列仍逐字和 CAP-2 之前相同。
+ */
+function withoutPhotoRows(text: string): string {
+  return text
+    .replace(/^.*data-row="ai-(?:search_photos|show_search_result)".*\n/gm, "")
+    .replace(/^\| 「(?:幫我找黃金獵犬的照片|第二個)」.*\n/gm, "");
+}
+
 const rowsOf = (catalog: readonly CatalogEntry[], ctx: CommandContext | null = READY) => commandSections(ctx, catalog).flatMap((s) => s.rows);
 const row = (catalog: readonly CatalogEntry[], id: string, ctx?: CommandContext | null) => rowsOf(catalog, ctx).find((r) => r.id === `cap-${id}`);
 
 describe("gate: everything outside the two catalog sections is byte-for-byte the pre-CAP-2 output", () => {
-  it("page (zh-TW, en) and README: local phrases, the 9 page tools (ASK_THE_AI) and the controls are unchanged", () => {
+  it("page (zh-TW, en) and README: local phrases, the page tools (ASK_THE_AI) other than the two photo rows, and the controls are unchanged", () => {
     const now = commandsPageOutputs();
     expect(Object.keys(now)).toEqual(Object.keys(PRE));
     for (const key of Object.keys(PRE)) {
       expect(withoutCatalogSections(PRE[key]!), key).not.toBe(PRE[key]);
-      expect(withoutCatalogSections(now[key]!), key).toBe(withoutCatalogSections(PRE[key]!));
+      expect(withoutPhotoRows(withoutCatalogSections(now[key]!)), key).toBe(withoutPhotoRows(withoutCatalogSections(PRE[key]!)));
     }
   });
 

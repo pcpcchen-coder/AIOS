@@ -1,5 +1,6 @@
 import type { DuckReportPhase } from "../shared/duck-terminal.ts";
 import type { DuckSpeechEmotion } from "../shared/duck-speech-emotion.ts";
+import type { PhotoSearchResult } from "../shared/photo-search.ts";
 import type { WebSearchResult } from "../shared/web-search.ts";
 import type { FaceTuning } from "../shared/face-tuning.ts";
 import { AUDIO_WRITE_PATH, type AudioPrefsPatch } from "../shared/audio-devices.ts";
@@ -87,6 +88,9 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown, loc
   if (!res.ok) throw new ApiError(res.status, data.error ?? `HTTP ${res.status}`, data as Record<string, unknown>);
   return data as T;
 }
+
+/** 照片與來源頁代表圖的 <img src>：頁面的 CSP 只允許 'self'，所以外部圖片都走本機核心的代理。 */
+export const imageSrc = (id: string): string => `/api/realtime/image?id=${encodeURIComponent(id)}`;
 
 export const api = {
   getSettings: (locale?: Locale) => call<SettingsView>("GET", "/api/settings", undefined, locale),
@@ -221,6 +225,11 @@ export const api = {
   /** 即時語音的上網查詢：API key 路徑用 OPENAI_API_KEY；ChatGPT 方案路徑的工作階段（帶 ticket）用 Codex 額度。 */
   webSearch: (query: string, ticket?: RealtimeTicket) =>
     call<WebSearchResult>("POST", "/api/realtime/web-search", ticket ? { query, ...ticket } : { query }),
+  /** 找照片（Wikimedia Commons，不需要金鑰）：圖片本身經 imageSrc 的代理路徑載入。 */
+  searchPhotos: (query: string, queryEn: string | null) =>
+    call<PhotoSearchResult>("POST", "/api/realtime/search-photos", queryEn ? { query, query_en: queryEn } : { query }),
+  /** 查詢結果來源頁的代表圖（og:image）；沒有代表圖時 id 是 null。 */
+  pageImage: (url: string) => call<{ id: string | null }>("POST", "/api/realtime/page-image", { url }),
   /** 武陵居家電狀態（唯讀）：由本機核心帶權杖查中控，權杖不進瀏覽器。 */
   homeStatus: (target: string, metric: string | null) =>
     call<HomeStatusResult>("POST", "/api/home/status", metric ? { target, metric } : { target }),

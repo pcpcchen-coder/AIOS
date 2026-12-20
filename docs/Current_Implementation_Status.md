@@ -6,6 +6,8 @@
 
 2026-11-05 補記：本頁 Raspberry Pi 一列已按本晚部署與實機紀錄更新，其他列的歷史證據範圍不變。
 
+2026-12-20 補記（語音查詢的照片）：「瀏覽器語音、WebRTC 雙路徑」的即時語音查詢加上照片（分支 `claude/web-search-photos`）：新工具 `search_photos` 讓核心查 Wikimedia Commons（免費、不需要金鑰，兩條路徑都有），畫面排出最多 6 張真實照片的編號方格，說「第三張」由既有的 `show_search_result` 放大；一般查詢的候選卡與重點畫面也會顯示來源頁的代表圖（`og:image`）。外部圖片一律經新的本機影像代理（`GET /api/realtime/image?id=…`，只認核心自己發出去的代號），模型看不到圖、規則要求它只說標題與作者。只有單元測試、FIXTURE 與 SIMULATED 無頭 Chromium 截圖；**真實 Commons 結果、真實網站的 `og:image` 覆蓋率與兩條路徑上模型的實際說法都未驗證**（這個雲端容器被 Wikimedia 以 429 擋下），見[驗證](validation/web-search-photos-2026-12-20.md)。
+
 2026-11-26 補記（鴨子）：新增「鴨子（Nous Duck，DUCK-1）」一列（分支 `claude/duck-link`，基於 main `c853078`）：`/duck-link` 端點、`duck` adapter 與由工作階段事件驅動的互動狀態，旗標 `NOUS_DUCK` 預設關閉。只有 fixture 測試與對鴨子端模擬身體的本機檢查，沒有實機、沒有真實語音，見[驗證](validation/duck-link-2026-11-26.md)。
 
 2026-11-26 補記（鴨子當語音終端）：「鴨子（Nous Duck，DUCK-1）」一列加上 DUCK-2（分支 `claude/duck-voice-terminal`，基於 main `265cbee`）：鴨子本機的喚醒經 duck-link 讓鴨子終端的頁面（`?terminal=duck`）開始一通 `wake_word` 對話、頁面把聽／想／說回報給核心再給鴨子。伺服器端是 fixture 測試；**頁面端沒有在瀏覽器裡跑過**，沒有實機、沒有真實語音，見[驗證](validation/duck-voice-terminal-2026-11-26.md)。

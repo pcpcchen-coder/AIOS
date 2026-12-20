@@ -42,13 +42,14 @@ export const HOST_GROUP = { id: "host", label: "即時語音內建" } as const;
 const WEB_SEARCH_NEEDS = "上網查詢（ChatGPT 方案路徑用 Codex 額度；API key 路徑需要 OPENAI_API_KEY）";
 
 /**
- * George 決定 6：9 個頁面工具（shared/realtime-route.ts 的 HOST_TOOL_NAMES）也列在總表上。目前只有資料：
+ * George 決定 6：頁面工具（shared/realtime-route.ts 的 HOST_TOOL_NAMES）也列在總表上。目前只有資料：
  * /help/commands 的「可以問 AI」仍由 shared/voice-commands.ts 的 ASK_THE_AI 產生（改由總表產生是 CAP-4）；
  * CAP-2 起整合工具（定時器、鬧鐘與其他 Adapter）的列由總表產生。例句取自 ASK_THE_AI（測試比對）。
  */
 export const HOST_TOOL_CATALOG: { readonly [T in HostToolName]: ToolCatalogInfo } = {
   web_search: { summary: "上網查詢後回答，字幕顯示來源。", examples: ["新竹今天會下雨嗎"], needs: WEB_SEARCH_NEEDS, domain: "language" },
-  show_search_result: { summary: "查詢有兩則以上的結果時，選一則在畫面顯示重點並依序念。", examples: ["第二個", "看第一則"], needs: WEB_SEARCH_NEEDS, domain: "visual" },
+  search_photos: { summary: "在 Wikimedia Commons 找真實照片，畫面排出最多 6 張編號方格。", examples: ["幫我找黃金獵犬的照片"], domain: "visual" },
+  show_search_result: { summary: "查詢有兩則以上的結果時，選一則在畫面顯示重點並依序念；照片方格則放大選定的那一張。", examples: ["第二個", "看第一則", "第三張"], needs: WEB_SEARCH_NEEDS, domain: "visual" },
   delegate_task: { summary: "把較長的工作交辦成背景任務，進度顯示在電子腦下方。", examples: ["幫我寫一份下週出差規劃"], domain: "planning" },
   get_tasks: { summary: "查交辦任務的真實狀態後用說的回答。", examples: ["任務做好了沒", "報告寫到哪了"], domain: "planning" },
   end_conversation: { summary: "道別並結束即時語音（由模型判斷，不保證每次都結束）。", examples: ["再見", "先這樣"], domain: "language" },

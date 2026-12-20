@@ -178,7 +178,7 @@ export interface FallbackOffer {
  * 這個陣列的順序沒有對外行為（只用在 includes）；模型看到的工具順序在 server/realtime.ts，指令表的列順序在 ASK_THE_AI。
  * 不含核心自己執行的 recall_memory、整合層的 app__ 工具與 MCP。
  */
-export const HOST_TOOL_NAMES = ["web_search", "show_search_result", "delegate_task", "get_tasks", "end_conversation", "home_status", "home_control", "set_voice_volume", "set_day_night"] as const;
+export const HOST_TOOL_NAMES = ["web_search", "search_photos", "show_search_result", "delegate_task", "get_tasks", "end_conversation", "home_status", "home_control", "set_voice_volume", "set_day_night"] as const;
 
 /** 工具名稱；tests/voice-commands.test.ts 在編譯期比對 server/realtime.ts 的 REALTIME_TOOLS。 */
 export type HostToolName = (typeof HOST_TOOL_NAMES)[number];

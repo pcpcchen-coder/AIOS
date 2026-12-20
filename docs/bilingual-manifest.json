@@ -97,8 +97,8 @@
       "source": "docs/10_Distance_UI_18inch_2026-10.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/10_Distance_UI_18inch_2026-10.en.md",
-      "sourceSha256": "d1883914473e50d85e8e6846765f4e2211489a474526e9e09d9c703ca929d2ab",
-      "translationSha256": "12022a1d77aa45cf73b42bea9f9d69090d53a109feedbf0ef8ebcee71b4424f2"
+      "sourceSha256": "ea049c89cbdc00322c4483838bc6d47495564bf9b323991435b13ae202a7b483",
+      "translationSha256": "645d17bdff2558f7175b8211627e9e1763dff4ccce53ac59a9b4b084a46916c9"
     },
     {
       "source": "docs/11_Stereo_Camera_Interaction_2026-10.md",
@@ -200,8 +200,8 @@
       "source": "docs/Current_Implementation_Status.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/Current_Implementation_Status.en.md",
-      "sourceSha256": "668d0a4fae2d28c7f46bb07fc4b920c4e9aee071a4bbb82b1a51d0541b68d8fc",
-      "translationSha256": "e4458e52c3d43bb9fd130d007e54f75d2d4b6e8d40d9c2e82bed8b59a19a1edf"
+      "sourceSha256": "11604014e68903a903912063eeee9a2c98961b26dadc5274bce25a384e9dff7c",
+      "translationSha256": "9a4c75568dafc3e2e127fcd7610babf900a513be1e126ed3c2971d2e86cdaa79"
     },
     {
       "source": "docs/README.md",
@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "7993bb008c42c1a189cecedac9783e391dfc8deaec0035b83bfe91e8dd7018bf",
-      "translationSha256": "9ab2be5f637f67130c261edb90c17ce6ced6b277e0694b273e0ea9fbde14072b"
+      "sourceSha256": "51abe6ecdc3d93dad9c6ca3a5a4346160e9694f6d7c27a75d84aab79814dad59",
+      "translationSha256": "423d54dfb56d3080cc504163dd7b9ce3a6f3ffe57bbb5efebcac4ebd68d46aac"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -1065,6 +1065,13 @@
       "translationSha256": "b506e58428b3a67637a47fa2fcd6be8d136f88bd06b903efc10bb9c4aa4d15a0"
     },
     {
+      "source": "docs/validation/web-search-photos-2026-12-20.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/web-search-photos-2026-12-20.en.md",
+      "sourceSha256": "84944486a45c64c0b896552d202e7ac6fddf605f747192682e95272c91711066",
+      "translationSha256": "f78c095bca08a326bcadc0f01cfed6b045e194353a673d1be1ba7254ea2c81f2"
+    },
+    {
       "source": "docs/validation/web-search-picker-2026-11-09.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/web-search-picker-2026-11-09.en.md",
@@ -1117,8 +1124,8 @@
       "source": "prototype/ambient-shell/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "prototype/ambient-shell/README.en.md",
-      "sourceSha256": "65cbc809d038e25352324223a5c9f8d74f5e8f210e1321e9682f51647856bc3a",
-      "translationSha256": "0b30a3a90ea96efafad3a83e92618f69fa20e30c518ca3b644f2ffd30549b971"
+      "sourceSha256": "d97b9b8758ec8c64e88081ff89e9b01c64416540c00aecd101ed0a45515e6b68",
+      "translationSha256": "6eaa9ed9aa731e14483be6f09bfb81e4df2f6da221c2373c98f930ec24a2a130"
     },
     {
       "source": "prototype/ambient-shell/desktop/README.md",

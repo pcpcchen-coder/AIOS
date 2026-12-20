@@ -1,16 +1,310 @@
 {
-  "fixture": "SIMULATED search response (page.route) and directly invoked realtime callbacks in the real built page; isolated mock core; no microphone, voice model or web search",
+  "fixture": "SIMULATED search response (page.route) and directly invoked realtime callbacks in the real built page; isolated mock core; no microphone, voice model, web search, Wikimedia Commons call or real photo",
   "shots": [
     "search-candidates.zh-TW.png",
     "search-reading-point2.zh-TW.png",
     "search-reading-unsummarized.zh-TW.png",
     "search-failed.zh-TW.png",
     "settings-search-close.zh-TW.png",
-    "search-reading-point2.en.png"
+    "search-reading-point2.en.png",
+    "web-search-photos/search-candidates-thumbnails.zh-TW.png",
+    "web-search-photos/search-reading-image.zh-TW.png",
+    "web-search-photos/photos-grid-one-failed-tile.zh-TW.png",
+    "web-search-photos/photo-enlarged.zh-TW.png",
+    "web-search-photos/photos-grid.zh-TW.png",
+    "web-search-photos/photos-none.zh-TW.png",
+    "web-search-photos/photos-grid-one-failed-tile.en.png",
+    "web-search-photos/photo-enlarged.en.png"
+  ],
+  "photoFit": [
+    {
+      "shot": "photos-grid-one-failed-tile.zh-TW.png",
+      "locale": "zh-TW",
+      "objectFit": "contain",
+      "tiles": [
+        {
+          "natural": [
+            800,
+            600
+          ],
+          "tile": [
+            516,
+            200
+          ],
+          "visible": [
+            264,
+            198
+          ]
+        },
+        {
+          "natural": [
+            600,
+            900
+          ],
+          "tile": [
+            516,
+            200
+          ],
+          "visible": [
+            132,
+            198
+          ]
+        },
+        {
+          "natural": [
+            800,
+            600
+          ],
+          "tile": [
+            516,
+            200
+          ],
+          "visible": [
+            264,
+            198
+          ]
+        },
+        {
+          "natural": [
+            1000,
+            1000
+          ],
+          "tile": [
+            516,
+            200
+          ],
+          "visible": [
+            198,
+            198
+          ]
+        },
+        {
+          "natural": [
+            1600,
+            900
+          ],
+          "tile": [
+            516,
+            200
+          ],
+          "visible": [
+            353,
+            198
+          ]
+        }
+      ]
+    },
+    {
+      "shot": "photo-enlarged.zh-TW.png",
+      "enlarged": {
+        "fit": "contain",
+        "natural": [
+          600,
+          900
+        ],
+        "frame": [
+          1604,
+          400
+        ],
+        "visible": [
+          266,
+          400
+        ],
+        "inside": true
+      }
+    },
+    {
+      "shot": "photos-grid.zh-TW.png",
+      "locale": "zh-TW",
+      "objectFit": "contain",
+      "tiles": [
+        {
+          "natural": [
+            800,
+            600
+          ],
+          "tile": [
+            516,
+            200
+          ],
+          "visible": [
+            264,
+            198
+          ]
+        },
+        {
+          "natural": [
+            1280,
+            540
+          ],
+          "tile": [
+            516,
+            200
+          ],
+          "visible": [
+            470,
+            198
+          ]
+        },
+        {
+          "natural": [
+            600,
+            900
+          ],
+          "tile": [
+            516,
+            200
+          ],
+          "visible": [
+            132,
+            198
+          ]
+        },
+        {
+          "natural": [
+            800,
+            600
+          ],
+          "tile": [
+            516,
+            200
+          ],
+          "visible": [
+            264,
+            198
+          ]
+        },
+        {
+          "natural": [
+            1000,
+            1000
+          ],
+          "tile": [
+            516,
+            200
+          ],
+          "visible": [
+            198,
+            198
+          ]
+        },
+        {
+          "natural": [
+            1600,
+            900
+          ],
+          "tile": [
+            516,
+            200
+          ],
+          "visible": [
+            353,
+            198
+          ]
+        }
+      ]
+    },
+    {
+      "shot": "photos-grid-one-failed-tile.en.png",
+      "locale": "en",
+      "objectFit": "contain",
+      "tiles": [
+        {
+          "natural": [
+            800,
+            600
+          ],
+          "tile": [
+            516,
+            205
+          ],
+          "visible": [
+            270,
+            203
+          ]
+        },
+        {
+          "natural": [
+            600,
+            900
+          ],
+          "tile": [
+            516,
+            205
+          ],
+          "visible": [
+            135,
+            203
+          ]
+        },
+        {
+          "natural": [
+            800,
+            600
+          ],
+          "tile": [
+            516,
+            205
+          ],
+          "visible": [
+            270,
+            203
+          ]
+        },
+        {
+          "natural": [
+            1000,
+            1000
+          ],
+          "tile": [
+            516,
+            205
+          ],
+          "visible": [
+            203,
+            203
+          ]
+        },
+        {
+          "natural": [
+            1600,
+            900
+          ],
+          "tile": [
+            516,
+            205
+          ],
+          "visible": [
+            361,
+            203
+          ]
+        }
+      ]
+    },
+    {
+      "shot": "photo-enlarged.en.png",
+      "enlarged": {
+        "fit": "contain",
+        "natural": [
+          600,
+          900
+        ],
+        "frame": [
+          1604,
+          411
+        ],
+        "visible": [
+          274,
+          411
+        ],
+        "inside": true
+      }
+    }
   ],
   "errors": [],
   "noUtterance": "web_search results without a preceding user transcript: no panel, the model is told the screen is not showing them",
   "pacing": "whole transcript delivered at playback start: point 1 lit, then point 2 after more speaking time (estimated pacing)",
   "autoClose": "failed panel closed 8 s after speaking → listening (real timer, default search_close_s)",
+  "photos": "photo tiles and source images are flat-colour PNGs drawn by this script (SIMULATED 1..6 / SRC); no Wikimedia Commons request and no real photograph",
   "passed": true
 }

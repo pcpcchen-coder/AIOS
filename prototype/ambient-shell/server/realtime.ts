@@ -94,22 +94,39 @@ const WEB_SEARCH_TOOL = {
   },
 } as const;
 
-/** 使用者從 web_search 列出的編號結果選一則（「第二個」）：畫面換成那一則的重點，回傳重點給模型依序念。 */
+/** 使用者明確要照片時找真實照片（George 2026-12-20）：Wikimedia Commons，不需要金鑰，兩條路徑都有。 */
+const SEARCH_PHOTOS_TOOL = {
+  type: "function",
+  name: "search_photos",
+  description:
+    "使用者明確要看照片或圖片時呼叫（「幫我找黃金獵犬的照片」「狗長什麼樣子」「show me pictures of…」）：在 Wikimedia Commons 找最多 6 張真實照片，畫面排出編號方格。你看不到圖片內容，只會拿到標題與作者。要文字資訊（天氣、新聞、數字）時用 web_search，不要用這個。",
+  parameters: {
+    type: "object",
+    properties: {
+      query: { type: "string", description: "要找的東西，照使用者的說法寫（例如「黃金獵犬」）" },
+      query_en: { type: "string", description: "同一個東西的英文說法（例如 golden retriever）；Wikimedia Commons 的搜尋以英文最準，盡量填" },
+    },
+    required: ["query"],
+    additionalProperties: false,
+  },
+} as const;
+
+/** 使用者從 web_search 列出的編號結果選一則（「第二個」）或從 search_photos 的方格選一張（「第三張」）。 */
 const SHOW_SEARCH_RESULT_TOOL = {
   type: "function",
   name: "show_search_result",
   description:
-    "使用者從剛才 web_search 列出的編號結果選了一則（例如「第二個」「看第一則」）時呼叫：畫面顯示那一則的重點，並回傳重點讓你依序念。只用在這次對話剛查過的結果。",
+    "使用者從剛才 web_search 列出的編號結果選了一則（例如「第二個」「看第一則」），或從 search_photos 排出的照片選了一張（例如「第三張」）時呼叫：畫面顯示那一則的重點或放大那一張照片，並回傳內容讓你照說。只用在這次對話剛查過的結果。",
   parameters: {
     type: "object",
-    properties: { index: { type: "integer", minimum: 1, maximum: 3, description: "使用者選的編號（1 到 3）" } },
+    properties: { index: { type: "integer", minimum: 1, maximum: 6, description: "使用者選的編號（查詢結果 1 到 3；照片 1 到 6）" } },
     required: ["index"],
     additionalProperties: false,
   },
 } as const;
 
-/** 只有能上網查詢時才提供的工具。 */
-const WEB_SEARCH_TOOL_NAMES: readonly string[] = [WEB_SEARCH_TOOL.name, SHOW_SEARCH_RESULT_TOOL.name];
+/** 只有能上網查詢時才提供的工具。show_search_result 也服務照片方格（不需要金鑰），所以不在這裡。 */
+const WEB_SEARCH_TOOL_NAMES: readonly string[] = [WEB_SEARCH_TOOL.name];
 
 export const HOME_STATUS_TOOL = {
   type: "function",
@@ -164,6 +181,7 @@ export const HOME_CONTROL_TOOL = {
  */
 export const REALTIME_TOOLS = [
   WEB_SEARCH_TOOL,
+  SEARCH_PHOTOS_TOOL,
   SHOW_SEARCH_RESULT_TOOL,
   {
     type: "function",
@@ -280,6 +298,12 @@ export function voiceVolumeRule(home: boolean, tv = false): string {
 export const SEARCH_PICK_RULE =
   "web_search 回傳兩則以上的 candidates 時，畫面已列出編號結果：可以先用一句話講結論，再簡短說出各則的編號和標題（第一則…第二則…第三則…），問使用者要看哪一則；這時先不要念內容。使用者選了（「第二個」「看第一則」）就呼叫 show_search_result，index 填那個編號；然後依序念回傳的 points，每點一句，用那一點開頭的字開始，數字照念、不要改寫。只有一則時 web_search 已直接回傳 points，照同樣方式念。show_search_result 回傳錯誤（沒有這一則、還沒有查詢結果）時照實說。";
 
+/**
+ * 照片（George 2026-12-20）：兩條路徑共用，不需要金鑰所以一律加。模型看不到圖，規則裡明說只能講標題與作者。
+ */
+export const PHOTO_SEARCH_RULE =
+  "使用者明確要看照片或圖片時（「幫我找黃金獵犬的照片」「貓咪的圖片」「長什麼樣子」「show me pictures of…」）呼叫 search_photos，不要用 web_search；query 照使用者的說法填，query_en 填同一個東西的英文說法。結果回來後說「找到 N 張」並問要放大第幾張，先不要描述照片內容——你看不到圖，只拿得到標題與作者。使用者選了（「第三張」）就呼叫 show_search_result，index 填那個編號，然後用一句話說那一張的標題與作者（author 是 null 時說作者不明），不要念授權或網址，也不要描述畫面。ok 是 false 時照 error 說（例如沒有找到照片、照片來源暫時無法使用），不要改用其他工具補圖。";
+
 export const DAY_NIGHT_RULE =
   "使用者要切換日間或夜間模式時呼叫 set_day_night（不是調音量，也不是開關燈）。結果回來後說現在是日間還是夜間；有 until 時說會維持到幾點、之後自動恢復；ok 是 false 時照 error 說沒有切換。";
 
@@ -318,6 +342,7 @@ export function realtimeToolRules(caps: RealtimeCapabilities): string[] {
       SEARCH_PICK_RULE,
     );
   }
+  abilities.push(PHOTO_SEARCH_RULE);
   if (caps.home) {
     abilities.push(
       "你可以查武陵居家裡的狀態：使用者問室內溫度、濕度、空氣品質或設備在不在線時呼叫 home_status，不要用猜的。回答講房間、數字和單位；readings 的 value 是 null 就說「沒有讀值」，不要說 0；data 是「快照」或「過期資料」時，依 time 與 minutes_ago 說是什麼時候、多久前的資料，不要說成現在的值。status 是 ambiguous 時問使用者是哪一個，使用者選了之後 target 照候選名稱一字不差填（包括「（AIFA）」「（紅外線遙控）」）；not_found 就說家裡找不到這個名字；no_such_reading 就說那裡沒有能量這項的設備。",
@@ -421,7 +446,7 @@ export function buildLiveInstructions(
     ...voicePersonaRules(locale),
     "使用者隨時會插話；被打斷後以使用者的新內容為準，不要重複剛才的話。",
     ...(caps.night ? [NIGHT_TONE_RULE] : []),
-    "需要做事時（上網查詢、選查詢結果的第幾則、查家裡狀態、控制家電、調整你說話的音量、切換日夜間模式、交辦背景工作、查任務進度、結束對話），一律交辦（delegate），每個請求只交辦一次，等結果回來。",
+    "需要做事時（上網查詢、找照片、選查詢結果或照片的第幾則、查家裡狀態、控制家電、調整你說話的音量、切換日夜間模式、交辦背景工作、查任務進度、結束對話），一律交辦（delegate），每個請求只交辦一次，等結果回來。",
     ...(integrations.some(({ name }) => name === "app__timer__start") ? [
       "「計時一分鐘」「倒數一分鐘」「一分鐘後提醒我」等定時器請求一律交辦，連同時間和名稱交給核心。查詢、暫停、繼續、延長、取消定時器或停止響鈴也要交辦。不要在對話裡自己計時、數秒或承諾提醒。等核心回報成功才說已設定。",
     ] : []),
@@ -435,6 +460,7 @@ export function buildLiveInstructions(
     "只轉述交辦結果；結果回來之前不能說已經做好、查到或開了（例如不能說「燈開了」）。結果說失敗或不確定時照實說。",
     "交辦結果在 speakable 頻道時，用自己的話自然說出；commentary 頻道是安靜的背景，不要念出來。不要提到交辦、頻道或系統。",
     "交辦結果是查詢結果的編號標題或某一則的重點時，照順序念，每點一句、用那一點開頭的字開始，數字照念、不要改寫或省略。",
+    "交辦結果是照片時，只說找到幾張並問要放大第幾張，選定後只說那一張的標題與作者；你看不到圖片內容，不要描述照片裡有什麼。",
     "使用者說「確認執行」或「取消」時也照樣交辦；你不能替使用者確認任何事。",
     "收到以「（系統通知）」開頭的內容時，用一句話轉告使用者，不要逐字念。",
     "收到以「（開場）」開頭的內容時，只說其中「」裡的那一句招呼（核心從固定清單挑的，例如「嗨，George」「早安」；一字不改，不加字、不提問、不猜名字），不要念出或轉述這段內容的其他部分。",

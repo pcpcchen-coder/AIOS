@@ -75,6 +75,7 @@ import {
   renderError,
   renderNotice,
   renderSearch,
+  applySearchImage,
   applySearchHighlight,
   renderProgress,
   renderSettings,
@@ -106,8 +107,9 @@ import { activeOverride, currentLight, dayNightToolOutput, decideDayNight, INITI
 import { LightMeter, type LightWorkerLike } from "./light-meter.ts";
 import type { TerminalWindowPanelState, VoiceVolumePanelState } from "./views.ts";
 import { WINDOW_NO_RESPONSE_MS, windowModeFromSearch } from "../shared/terminal-window.ts";
-import { classifySearchError, dismissEmptySearch, planSearchSurface, READ_ALONG_CHARS_PER_S, SEARCH_ERROR_TEXT, SearchPanelController, shouldAutoClose, UtteranceRequests } from "./search-panel.ts";
-import { searchToolOutput } from "../shared/web-search.ts";
+import { classifyPhotoError, classifySearchError, dismissEmptySearch, planSearchSurface, READ_ALONG_CHARS_PER_S, SEARCH_ERROR_TEXT, SearchPanelController, shouldAutoClose, UtteranceRequests } from "./search-panel.ts";
+import { photoSearchToolOutput } from "../shared/photo-search.ts";
+import { searchToolOutput, type SearchCandidate } from "../shared/web-search.ts";
 import { AUDIO_TEXT, inputStatus, labelBackfill, outputStatus, type AudioMenuReport, type AudioPrefsPatch } from "../shared/audio-devices.ts";
 import {
   PushToTalk,
@@ -566,6 +568,7 @@ const realtimeCallbacks: RealtimeCallbacks = {
   // MEM-4a：App 裡由核心依這條路徑的記憶同意給真實標題或外殼（George 2026-10-30）；瀏覽器版照舊。
   onGetTasks: async () => ({ ok: true, tasks: protectedTasks.available ? taskSummary(await protectedTasks.voiceTasks(realtimeTicket?.route === "live" ? "live" : "api_key")) : taskSummary() }),
   onWebSearch: webSearchFromRealtime,
+  onSearchPhotos: searchPhotosFromRealtime,
   onShowSearchResult: (index) => {
     return searchPanel.pick(index, showSearchSurface);
   },
@@ -2755,10 +2758,13 @@ async function webSearchFromRealtime(query: string): Promise<Record<string, unkn
     const candidates = result.candidates ?? [];
     const current = epoch === searchEpoch;
     const panel = current ? searchPanel.results(query, candidates) : null;
+    const token = searchPanel.resultsToken;
     // 有答案但沒有任何候選：收起上一次的查詢畫面（不留空白卡），由模型用說的回答。
     if (current && dismissEmptySearch(panel, shell.surface)) dispatch({ type: "dismiss" });
     const shown = !!panel && showSearchSurface();
     if (!shown && result.sources.length) showSubtitle(`來源：${result.sources.map((s) => s.title).slice(0, 3).join("、")}`);
+    // 代表圖在畫面顯示之後才抓（語音回答不等它）；沒有代表圖或抓不到就不放圖。
+    if (shown) void fillSourceImages(candidates, token);
     return searchToolOutput({ answer: result.answer, candidates }, shown);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -2769,6 +2775,58 @@ async function webSearchFromRealtime(query: string): Promise<Record<string, unkn
   } finally {
     releaseSearch();
   }
+}
+
+/**
+ * 模型要找照片（George 2026-12-20）：本機核心查 Wikimedia Commons，畫面排出編號方格；模型看不到圖，
+ * 交回的內容只有張數、標題與作者。沒有照片、來源暫時不可用或逾時都照實顯示並交還給模型。
+ */
+async function searchPhotosFromRealtime(query: string, queryEn: string | null): Promise<Record<string, unknown>> {
+  brain.pulse("step", "visual");
+  const searchId = nextRealtimeSearch++;
+  const epoch = searchEpoch;
+  const releaseSearch = () => {
+    clearTimeout(searchTimer);
+    if (realtimeSearches.delete(searchId)) render();
+  };
+  const searchTimer = setTimeout(releaseSearch, CUE_TIMING.searchTimeoutMs);
+  realtimeSearches.add(searchId);
+  render();
+  try {
+    const result = await api.searchPhotos(query, queryEn);
+    const current = epoch === searchEpoch;
+    if (!result.photos.length) {
+      const shownFailure = current && (searchPanel.failed(query, "no_photos"), showSearchSurface());
+      if (!shownFailure) showSubtitle(SEARCH_ERROR_TEXT.no_photos);
+      return photoSearchToolOutput(result, false);
+    }
+    const panel = current ? searchPanel.photos(query, result.photos) : null;
+    const shown = !!panel && showSearchSurface();
+    return photoSearchToolOutput(result, shown);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const kind = classifyPhotoError(err instanceof ApiError ? err.status : null, message);
+    const shown = epoch === searchEpoch && (searchPanel.failed(query, kind), showSearchSurface());
+    if (!shown) showSubtitle(SEARCH_ERROR_TEXT[kind]);
+    return { ok: false, error: message };
+  } finally {
+    releaseSearch();
+  }
+}
+
+/**
+ * 查詢結果來源頁的代表圖（og:image）：核心只抓它自己從這次查詢登記過的網址。失敗、沒有代表圖或畫面已經換掉時
+ * 就不放圖（這只是裝飾，不顯示錯誤）。
+ * 每則平行抓（最多 3 則）：晚到的圖由 token 擋在自己那一批之外，不必靠一則一則等來維持順序。
+ */
+async function fillSourceImages(candidates: readonly SearchCandidate[], token: number): Promise<void> {
+  const epoch = searchEpoch;
+  await Promise.all(candidates.map(async (candidate) => {
+    const id = await api.pageImage(candidate.url).then((r) => r.id, () => null);
+    if (!id || epoch !== searchEpoch) return;
+    if (!searchPanel.noteCandidateImage(token, candidate.n, candidate.url, id)) return;
+    if (shell.surface?.kind === "search") applySearchImage(surfaceRoot, token, candidate.n, id, candidate.title);
+  }));
 }
 
 /** 通話結束：晚到的查詢結果不再顯示，結果與還沒用的使用者那一句話清掉，查詢畫面收起。 */

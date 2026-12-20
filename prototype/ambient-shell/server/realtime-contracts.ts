@@ -12,6 +12,7 @@ import type {
   StopReplyTurn,
   UnavailableReason,
 } from "../shared/realtime-route.ts";
+import { PHOTO_SEARCH_TIMEOUT_MS } from "../shared/photo-search.ts";
 import { WEB_SEARCH_TIMEOUT_MS } from "../shared/web-search.ts";
 
 // 即時語音的契約（docs/23 §3 的 S7，2026-11-10 從 server/realtime-routes.ts 原樣搬出）：
@@ -147,13 +148,15 @@ export const HOST_REPLY_MARGIN_MS = 2_000;
 
 /**
  * 每個工具等頁面回覆的時限。home_control＝home-bridge UTTERANCE_MS（60 秒）＋2 秒；
- * web_search＝WEB_SEARCH_TIMEOUT_MS（30 秒；Codex 那一輪的時限也是它，含第一次查模型清單）＋2 秒。
+ * web_search＝WEB_SEARCH_TIMEOUT_MS（30 秒；Codex 那一輪的時限也是它，含第一次查模型清單）＋2 秒；
+ * search_photos＝PHOTO_SEARCH_TIMEOUT_MS（15 秒，含英文查詢詞沒有結果時的第二次查詢）＋2 秒（最慢的工具仍是 home_control）。
  * 鍵由 HostToolName（shared/realtime-route.ts HOST_TOOL_NAMES）在編譯期檢查：少一個或多一個都編譯不過。
  */
 export const HOST_TIMEOUT_MS: Record<HostToolName, number> = {
   home_control: 62_000,
   home_status: 20_000,
   web_search: WEB_SEARCH_TIMEOUT_MS + HOST_REPLY_MARGIN_MS,
+  search_photos: PHOTO_SEARCH_TIMEOUT_MS + HOST_REPLY_MARGIN_MS,
   show_search_result: 5_000 + HOST_REPLY_MARGIN_MS,
   delegate_task: 10_000,
   get_tasks: 5_000,
