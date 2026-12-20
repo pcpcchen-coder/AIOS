@@ -8,7 +8,7 @@
   "commit_sha": "",
   "status": "running",
   "started_at": "2026-12-20T06:18:07.295Z",
-  "updated_at": "2026-12-20T07:04:14.095Z",
+  "updated_at": "2026-12-20T07:04:16.781Z",
   "ended_at": null,
   "steps": [
     {
@@ -59,10 +59,10 @@
     {
       "id": "review",
       "title": "review",
-      "status": "pending",
-      "started_at": null,
-      "ended_at": null,
-      "note": "",
+      "status": "passed",
+      "started_at": "2026-12-20T07:04:16.781Z",
+      "ended_at": "2026-12-20T07:04:16.781Z",
+      "note": "Independent review: 1 high (stale og:image across searches), 2 medium fixable (grid crop, MediaWiki 200 error), SSRF noted per home policy",
       "evidence": []
     },
     {
@@ -124,6 +124,13 @@
       "step_id": "verify",
       "status": "passed",
       "note": "tsc, vitest 3811/5 skip, build, node --check, verify-aios PASS, bilingual, diff --check, screenshots reviewed"
+    },
+    {
+      "at": "2026-12-20T07:04:16.781Z",
+      "type": "step_updated",
+      "step_id": "review",
+      "status": "passed",
+      "note": "Independent review: 1 high (stale og:image across searches), 2 medium fixable (grid crop, MediaWiki 200 error), SSRF noted per home policy"
     }
   ],
   "provenance": "Agent self-reported"
