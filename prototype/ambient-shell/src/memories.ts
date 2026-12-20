@@ -22,6 +22,42 @@ export const MEMORIES_TIMING = {
 
 export const MEMORIES_VISIBILITY_REASON = "memories_idle";
 
+/** 讀照片清單的時限：卡住的請求（SSH 通道斷了一半）不能讓清單永遠「讀取中」。 */
+export const MEMORIES_FETCH_TIMEOUT_MS = 20_000;
+
+export interface MemoriesFetchTimers {
+  set(run: () => void, ms: number): unknown;
+  clear(id: unknown): void;
+}
+
+/**
+ * 讀一次照片清單：成功時回新清單（真的是空的也照實回空）；失敗或超過 timeoutMs 時保留之前的清單並標記 failed，
+ * 一次讀取失敗不會把好好的清單換成空的（換成空的回憶就停住，直到下一次讀取成功）。逾時會中止請求。
+ */
+export async function refreshMemoriesItems(
+  fetchItems: (signal: AbortSignal) => Promise<{ items: MemoriesItem[] }>,
+  previous: MemoriesItem[],
+  timeoutMs = MEMORIES_FETCH_TIMEOUT_MS,
+  timers: MemoriesFetchTimers = { set: (run, ms) => setTimeout(run, ms), clear: (id) => clearTimeout(id as Timer) },
+): Promise<{ items: MemoriesItem[]; failed: boolean }> {
+  const abort = new AbortController();
+  let timer: unknown = null;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = timers.set(() => {
+      abort.abort();
+      reject(new Error("timeout"));
+    }, timeoutMs);
+  });
+  try {
+    const { items } = await Promise.race([fetchItems(abort.signal), timeout]);
+    return { items, failed: false };
+  } catch {
+    return { items: previous, failed: true };
+  } finally {
+    timers.clear(timer);
+  }
+}
+
 type Timer = ReturnType<typeof setTimeout>;
 
 export interface MemoriesPresenterOptions {

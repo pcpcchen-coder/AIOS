@@ -73,6 +73,7 @@ import { ALARM_WRITE_PATH, AlarmPatchError, STOP_SOURCES, type StopSource } from
 import type { AlarmCenter } from "./alarms.ts";
 import { repeatDays } from "../shared/alarm-schedule.ts";
 import { HttpError } from "./http-error.ts";
+import { parseMemoriesHold, type MemoriesHoldReport } from "../shared/memories-hold.ts";
 import { findSettingsWrite } from "./routes/settings.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -208,6 +209,11 @@ export interface AppOptions {
    * 服務模式：終端機（Pi kiosk）頁面的心跳（server/terminal-presence.ts）。未提供時 POST /api/terminal/heartbeat 落到 404。
    */
   terminals?: { heartbeat(id: string): void };
+  /**
+   * 回憶模式卡住的診斷（shared/memories-hold.ts）：心跳帶了合法的 memories_hold 時交給它記 log；沒有卡住時以 undefined 呼叫。
+   * 未提供時照舊驗證欄位，但不記。
+   */
+  memoriesHold?: (terminal: string, report: MemoriesHoldReport | undefined) => void;
   /** DUCK-1：即時語音工作階段的觀察者（鴨子的 presence）。未提供時 RealtimeSessions 不通知任何人。 */
   voiceSessionObserver?: (event: SessionLifecycleEvent) => void;
   /**
@@ -676,7 +682,11 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
       // 只有識別碼；不記 IP、不寫檔、不逐次記 log（連線與斷線的轉換由 TerminalPresence 的呼叫端記）。
       const body = await readJson(req);
       if (!isTerminalId(body.terminal)) throw new HttpError(400, "terminal must be a lowercase id (a-z, 0-9, -; up to 32 characters)");
+      // 可選的回憶模式診斷：只收允許清單內的固定名稱與秒數（不收文字、標題、檔名或影像）。
+      const hold = parseMemoriesHold(body);
+      if (hold === null) throw new HttpError(400, "memories_hold must be allow-listed names with integer memories_hold_s");
       options.terminals.heartbeat(body.terminal);
+      options.memoriesHold?.(body.terminal, hold);
       return sendJson(res, 200, { ok: true });
     }
     if (options.terminalDisplay && path === TERMINAL_DISPLAY_PATH && (method === "POST" || method === "GET")) {

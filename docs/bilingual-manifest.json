@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "f0cbf46788cea4a28aa2247ef96acda431b5abe638392b24df5a35a3c5407bce",
-      "translationSha256": "83a0f27f94730255c69ef02ebd428b1ddb1da338aae5a26a8131f04eed9f3243"
+      "sourceSha256": "7993bb008c42c1a189cecedac9783e391dfc8deaec0035b83bfe91e8dd7018bf",
+      "translationSha256": "9ab2be5f637f67130c261edb90c17ce6ced6b277e0694b273e0ea9fbde14072b"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -792,6 +792,13 @@
       "translationSha256": "8f011de5c8bfe1abd17e67f779f87d6ee536a08a91b1a57a240c9a5d11eaba6a"
     },
     {
+      "source": "docs/validation/memories-resume-after-call-2026-12-20.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/memories-resume-after-call-2026-12-20.en.md",
+      "sourceSha256": "0dbc769fdad64458a0aaee1b588709f907eaf4ab7b1c7bfc8668cca4191f756c",
+      "translationSha256": "e4cee340dd04bc7247575116ca449899da9230e5531576cf886e118172582992"
+    },
+    {
       "source": "docs/validation/memory-mem0-2026-10-26.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/memory-mem0-2026-10-26.en.md",
@@ -1110,8 +1117,8 @@
       "source": "prototype/ambient-shell/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "prototype/ambient-shell/README.en.md",
-      "sourceSha256": "f94e144eea4bd388b3b4ef68dce34465571a6015f093f499b5ed3911b0f08a9b",
-      "translationSha256": "43e75b93ca4aecc534bc59f22fefb3dece6bf51b84962331cf9ec20964688a07"
+      "sourceSha256": "2c8dc5dc65bede18b54ec0a01fe59c66189d9dfb81c55937f9226f7e88964386",
+      "translationSha256": "da071424b7b584ce2da4aa1f1d0717c5e31f5c3da2e27dca6adf99fc9cb68a7b"
     },
     {
       "source": "prototype/ambient-shell/desktop/README.md",
@@ -1131,8 +1138,8 @@
       "source": "terminals/rpi4/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "terminals/rpi4/README.en.md",
-      "sourceSha256": "e803f0b091a0760298d81e2d666967cde1a92b7dcd41e9844f048dd5c7f16ad5",
-      "translationSha256": "6b1729eb179a29931ec410626318521a108901907fca7d368c192956b3238c37"
+      "sourceSha256": "41313fe07230416673e8db8b6ac8f9fb823af49336557e89f18a455766bdfd57",
+      "translationSha256": "a4be586f2382d32f483a70ddc5ff6e035dbaba4fece678b2997896ebf2793541"
     }
   ]
 }

@@ -5,12 +5,17 @@ import type { SenseEvent } from "../shared/sense.ts";
 
 const closed: string[] = [];
 let gateOn = false;
+/** 設成 true 時 detectForVideo 丟例外（MediaPipe／GPU 失敗的 fixture）。 */
+let detectThrows = false;
 let releaseModels: (() => void) | null = null;
 
 vi.mock("@mediapipe/tasks-vision", () => {
   const model = (name: string) => ({
     close: () => closed.push(name),
-    detectForVideo: () => ({ landmarks: [] }),
+    detectForVideo: () => {
+      if (detectThrows) throw new Error("detect failed (fixture)");
+      return { landmarks: [] };
+    },
     recognizeForVideo: () => ({ gestures: [] }),
   });
   const gate = () => (gateOn ? new Promise<void>((r) => (releaseModels = r)) : Promise.resolve());
@@ -27,7 +32,13 @@ interface FakeVideo {
   srcObject: unknown;
   readyState: number;
   videoWidth: number;
+  currentTime: number;
 }
+/** 假的鏡頭軌道：記下 ended／mute／unmute 的監聽，測試用 fire() 送事件。 */
+interface FakeTrack {
+  fire(type: string): void;
+}
+const tracks: FakeTrack[] = [];
 const videos: FakeVideo[] = [];
 /** 設成 true 時，下一個 video.play() 會等到 releasePlay() 才完成。 */
 let playGateOn = false;
@@ -37,6 +48,8 @@ beforeEach(() => {
   closed.length = 0;
   stopped.length = 0;
   videos.length = 0;
+  tracks.length = 0;
+  detectThrows = false;
   gateOn = false;
   releaseModels = null;
   playGateOn = false;
@@ -44,12 +57,19 @@ beforeEach(() => {
   let opened = 0;
   const openStream = () => {
     const name = `track${++opened}`;
-    const track = { stop: () => stopped.push(name), getSettings: () => ({ deviceId: "ccb" }) };
+    const listeners = new Map<string, (() => void)[]>();
+    const track = {
+      stop: () => stopped.push(name),
+      getSettings: () => ({ deviceId: "ccb" }),
+      addEventListener: (type: string, fn: () => void) => void listeners.set(type, [...(listeners.get(type) ?? []), fn]),
+      fire: (type: string) => { for (const fn of listeners.get(type) ?? []) fn(); },
+    };
+    tracks.push(track);
     return { getTracks: () => [track], getVideoTracks: () => [track] };
   };
   vi.stubGlobal("document", {
     createElement: (tag: string) => {
-      if (tag !== "video") return { getContext: () => null };
+      if (tag !== "video") return { getContext: () => ({ drawImage() {} }) };
       const gated = playGateOn;
       playGateOn = false;
       const video: FakeVideo = {
@@ -57,6 +77,7 @@ beforeEach(() => {
         srcObject: null,
         readyState: 0,
         videoWidth: 0,
+        currentTime: 0,
       };
       videos.push(video);
       return video;
@@ -160,5 +181,115 @@ describe("SensePipeline start/stop (fixture camera)", () => {
     const { pipeline, events } = await make();
     pipeline.stop();
     expect(events).toEqual([]);
+  });
+});
+
+describe("SensePipeline stale camera (George 2026-12-20: frozen camera kept data-facing=yes)", () => {
+  /** 開好鏡頭、讓影像正常一格，回傳控制時間與執行一格的函式（直接呼叫 tick，不等真的計時器）。 */
+  async function running() {
+    const made = await make();
+    await made.pipeline.start();
+    const { FRAME_STALL_MS, DETECT_FAILURE_LIMIT } = await import("../src/sense/pipeline.ts");
+    const video = videos.at(-1)!;
+    video.readyState = 4;
+    video.videoWidth = 2560;
+    let now = 10_000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const tick = (advanceMs: number, frame: boolean) => {
+      now += advanceMs;
+      if (frame) video.currentTime += advanceMs / 1000;
+      (made.pipeline as unknown as { tick(): void }).tick();
+    };
+    tick(100, true);
+    return { ...made, video, tick, clock, FRAME_STALL_MS, DETECT_FAILURE_LIMIT };
+  }
+  const attention = (events: SenseEvent[]) => events.filter((e) => e.type === "attention").map((e) => (e as { facing: boolean }).facing);
+
+  it("a frame that stops advancing for FRAME_STALL_MS reports degraded and clears facing; frames resuming recover", async () => {
+    const t = await running();
+    try {
+      expect(t.states()).toEqual(["starting", "ok"]);
+      // 畫面停住（currentTime 不變），readyState 與尺寸照舊：舊版只看這兩個，永遠不會降級。
+      for (let ms = 0; ms <= t.FRAME_STALL_MS; ms += 160) t.tick(160, false);
+      expect(t.states()).toEqual(["starting", "ok", "degraded"]);
+      expect(attention(t.events)).toEqual([false]);
+      expect(await t.pipeline.sampleFrame()).toBeNull();
+      t.tick(160, true);
+      expect(t.states()).toEqual(["starting", "ok", "degraded", "ok"]);
+    } finally {
+      t.clock.mockRestore();
+      t.pipeline.stop();
+    }
+  });
+
+  it("a short hiccup below FRAME_STALL_MS does not flap", async () => {
+    const t = await running();
+    try {
+      for (let ms = 0; ms < t.FRAME_STALL_MS - 500; ms += 160) t.tick(160, false);
+      t.tick(160, true);
+      expect(t.states()).toEqual(["starting", "ok"]);
+    } finally {
+      t.clock.mockRestore();
+      t.pipeline.stop();
+    }
+  });
+
+  it("track ended (camera unplugged) reports degraded at once and stays degraded", async () => {
+    const t = await running();
+    try {
+      tracks.at(-1)!.fire("ended");
+      expect(t.states()).toEqual(["starting", "ok", "degraded"]);
+      expect(attention(t.events)).toEqual([false]);
+      t.tick(160, true);
+      expect(t.states()).toEqual(["starting", "ok", "degraded"]);
+    } finally {
+      t.clock.mockRestore();
+      t.pipeline.stop();
+    }
+  });
+
+  it("track mute degrades; unmute plus new frames recover", async () => {
+    const t = await running();
+    try {
+      tracks.at(-1)!.fire("mute");
+      expect(t.states()).toEqual(["starting", "ok", "degraded"]);
+      t.tick(160, true);
+      expect(t.states()).toEqual(["starting", "ok", "degraded"]);
+      tracks.at(-1)!.fire("unmute");
+      t.tick(160, true);
+      expect(t.states()).toEqual(["starting", "ok", "degraded", "ok"]);
+    } finally {
+      t.clock.mockRestore();
+      t.pipeline.stop();
+    }
+  });
+
+  it("DETECT_FAILURE_LIMIT consecutive detection throws degrade without throwing out of the loop; a success recovers", async () => {
+    const t = await running();
+    try {
+      detectThrows = true;
+      for (let i = 1; i < t.DETECT_FAILURE_LIMIT; i++) expect(() => t.tick(160, true)).not.toThrow();
+      expect(t.states()).toEqual(["starting", "ok"]);
+      t.tick(160, true);
+      expect(t.states()).toEqual(["starting", "ok", "degraded"]);
+      expect(attention(t.events)).toEqual([false]);
+      detectThrows = false;
+      t.tick(160, true);
+      expect(t.states()).toEqual(["starting", "ok", "degraded", "ok"]);
+    } finally {
+      t.clock.mockRestore();
+      t.pipeline.stop();
+    }
+  });
+
+  it("a track event from an earlier (stopped) camera is ignored", async () => {
+    const t = await running();
+    const old = tracks.at(-1)!;
+    t.clock.mockRestore();
+    t.pipeline.stop();
+    await t.pipeline.start();
+    old.fire("ended");
+    expect(t.states()).toEqual(["starting", "ok", "off", "starting", "ok"]);
+    t.pipeline.stop();
   });
 });

@@ -18,6 +18,7 @@ import { pageTerminal, TERMINAL_HEADER, type TerminalPageReport } from "../share
 import type { VoicePrefsPatch } from "../shared/voice-prefs.ts";
 import type { WakePrefsPatch } from "../shared/wake.ts";
 import type { PageEndReason, VoiceStartSource, VoiceUsage } from "../shared/voice-cost.ts";
+import type { MemoriesHoldReport } from "../shared/memories-hold.ts";
 import type { Artifact, ExecutorMode, ServerEvent, SettingsView, Task } from "../shared/types.ts";
 import type { IntegrationStatusView, ToolResult } from "../shared/integrations.ts";
 import type { IntentId, MusicService, RelayRefusal, RelayTrial, VoiceRelayPart, VoiceRelayPreview, VoiceRelayView } from "../shared/voice-relay.ts";
@@ -101,7 +102,8 @@ export const api = {
     call<{ ok: true; task_id: string; artifact_id: string | null }>("POST", `/api/history/${encodeURIComponent(taskId)}/delete`, { request_id, confirm: true }),
   redoTask: (taskId: string, request_id: string) => call<Task>("POST", `/api/tasks/${encodeURIComponent(taskId)}/retry`, { request_id, redo: true }),
   /** 服務模式：終端機（Pi kiosk）頁面的心跳；只有識別碼。 */
-  terminalHeartbeat: (terminal: string) => call<{ ok: true }>("POST", "/api/terminal/heartbeat", { terminal }),
+  /** hold：回憶模式卡住滿 5 分鐘時的診斷（只有固定名稱與秒數）；沒有時不帶。 */
+  terminalHeartbeat: (terminal: string, hold?: MemoriesHoldReport | null) => call<{ ok: true }>("POST", "/api/terminal/heartbeat", { terminal, ...(hold ?? {}) }),
   /** RPI-ID：終端機頁面的認人（只有特徵向量與和 IPC 相同的欄位）與「正在用 X 的記憶」；核心只放行列出的操作。 */
   terminalIdentity: (terminal: string, request: IdentityRequest, page?: TerminalPageReport) => call<IdentityResponse>("POST", "/api/terminal/identity", page ? { terminal, request, page } : { terminal, request }),
   terminalMemory: (terminal: string, request: MemoryRequest) => call<MemoryPresenceResponse>("POST", "/api/terminal/memory", { terminal, request }),
@@ -130,7 +132,7 @@ export const api = {
   homeOverview: (signal?: AbortSignal) => call<HomeOverviewView>("GET", HOME_OVERVIEW_PATH, undefined, getLocale(), false, signal),
   /** MEMO-1「回憶模式」。 */
   updateMemories: (patch: MemoriesPrefsPatch) => call<SettingsView>("POST", MEMORIES_WRITE_PATH, patch),
-  memoriesItems: () => call<{ items: MemoriesItem[] }>("GET", MEMORIES_ITEMS_PATH),
+  memoriesItems: (signal?: AbortSignal) => call<{ items: MemoriesItem[] }>("GET", MEMORIES_ITEMS_PATH, undefined, getLocale(), false, signal),
   /** MEMO-2：Google 相簿。pick 等到挑選連結建立好才回應（設定裡有 picker_uri）。 */
   googlePick: () => call<SettingsView>("POST", MEMORIES_GOOGLE_PATHS.pick, {}),
   googleCancel: () => call<SettingsView>("POST", MEMORIES_GOOGLE_PATHS.cancel, {}),
