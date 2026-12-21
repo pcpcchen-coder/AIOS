@@ -35,7 +35,7 @@
 |---|---|
 | `tests/duck-voice-go-to.test.ts`（新）：工具表依頁面、`withPage`、Dispatcher 擋非鴨子終端、終端 ID 換掉時跟著換、`announcing` 才 confirmed、讀不到 `announcing` 是 unconfirmed、地點對照的格式檢查與熱重讀、說明帶叫法並標成使用者資料、`data.place_name` | 10 passed |
 | `tests/integration-duck.test.ts`：go_to 讀回 `announcing`／`departing`、晚到的 ack、9 個新原因的說法與 `duck_reason` | 通過 |
-| 全套（`TZ=UTC npx vitest run`） | 3924 passed，5 skipped |
+| 全套（`TZ=UTC npx vitest run`） | 3925 passed，4 skipped |
 
 驗證層級：單元與整合測試，對面是標示 mock 的 TypeScript 假鴨子。**沒有對實機鴨子跑、沒有真的語音模型、頁面沒有在瀏覽器裡跑過**。
 

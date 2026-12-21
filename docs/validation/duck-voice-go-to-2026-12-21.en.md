@@ -35,7 +35,7 @@ Next to the duck, the user says the duck's wake word and tells it "go to the liv
 |---|---|
 | `tests/duck-voice-go-to.test.ts` (new): tool list by page, `withPage`, Dispatcher blocks non-duck-terminal calls, a changed terminal ID follows through, confirmed only from `announcing`, no `announcing` gives unconfirmed, place-file validation and hot reload, description with names marked as user data, `data.place_name` | 10 passed |
 | `tests/integration-duck.test.ts`: go_to reads back `announcing` / `departing`, a late ack, the wording and `duck_reason` of the 9 new reasons | Passed |
-| Full suite (`TZ=UTC npx vitest run`) | 3924 passed, 5 skipped |
+| Full suite (`TZ=UTC npx vitest run`) | 3925 passed, 4 skipped |
 
 Verification level: unit and integration tests against a TypeScript fake duck marked mock. **Not run against the real duck, no real voice model, and the page has not been run in a browser**.
 
