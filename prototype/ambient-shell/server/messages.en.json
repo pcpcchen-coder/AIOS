@@ -905,6 +905,7 @@
   "充電座還沒設定好，我還不能自己回去充電。": "The dock isn't set up yet, so I can't go back and charge by myself.",
   "鴨子的地圖上沒有充電座的位置。": "There is no dock on the duck's map.",
   "鴨子已經在那裡了。": "The duck is already there.",
+  "鴨子已受理，讀回時複誦那段已經過去、馬上要出發（還沒動）。不要再說「我要去…」；到了或失敗要用 app.duck.mission_status 查。": "The duck accepted; by the time it was read back the announcement part was over and it is about to set off (not moving yet). Do not say \"I'm going to…\" again; check arrival or failure with app.duck.mission_status.",
   "剛剛叫停了，這次不出發。": "You just said stop, so it won't set off this time.",
   "鴨子已受理，而且讀回時已經出發了（複誦那段已經過去）。不要再說「我要去…」，照實說已經在路上；到了或失敗要用 app.duck.mission_status 查。": "The duck accepted and had already set off by the time it was read back (the announcement part is over). Do not say \"I'm going to…\"; say truthfully that it is on its way, and check arrival or failure with app.duck.mission_status.",
   "鴨子已受理，讀回時任務已經結束了。用 app.duck.mission_status 查結果再照實說，不要說「我要去…」。": "The duck accepted, and the mission had already ended by the time it was read back. Check the result with app.duck.mission_status and say it truthfully; do not say \"I'm going to…\".",

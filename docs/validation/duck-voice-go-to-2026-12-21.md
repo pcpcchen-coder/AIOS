@@ -28,7 +28,8 @@
 - **拒絕原因**：duck-link 的 `ack.reason` 新增 10 個值（`not_present`、`voice_not_listening`、`no_path`、`forbidden`、`too_far_distance`、`too_far_uncertain`、`dock_not_installed`、`no_dock`、`already_there`、`cancelled`），各有中英固定句，也補進 `server/messages.en.json`。`shared/duck-link.v0.schema.json` 與 `tests/fixtures/duck-link/*.jsonl` 同步正本。
 - **充電座**：回充功能還沒開（設定頁 `dock_installed` 關著）時鴨子直接拒絕 `return_home`（`dock_not_installed`，使用者 2026-12-21 決定），Nous 說「充電座還沒設定好，我還不能自己回去充電」，不說已在充電。回充沒接上是 `mission_failed` 的 `dock_failed`，照實說「我沒有接上充電座」，不說到了座前。
 - **給人看的指令表**：這四個工具先不列（catalog `hidden`），因為只有鴨子終端能用；模型工具基準檔與指令頁基準檔不變。
-- **旗標**：都在 `NOUS_DUCK` 後面（關閉時沒有鴨子 Adapter）。
+- **旗標**：鴨子的工具都在 `NOUS_DUCK` 後面（關閉時沒有鴨子 Adapter）。**但 `pages` 機制改的是共用路徑**（`realtime.ts`、`apikey-call.ts`、`live-tool-caller.ts`、registry、dispatcher 的函式簽名），不在旗標後面；沒有設 `pages` 的工具行為不變：模型看到的工具 JSON 與說明逐位元組比對的既有測試（`tests/capability-catalog.test.ts` 的 gate、`tests/realtime-tool-names.test.ts` 的快照、`tests/skills.test.ts`）照樣通過，基準檔沒有重新產生。
+- **讀回是 `preparing`**（導航心跳：`tapgo run` 開了、還沒動）：`departed: false`，訊息是「複誦已經過去、馬上要出發」。
 
 ## 測試
 
@@ -36,7 +37,7 @@
 |---|---|
 | `tests/duck-voice-go-to.test.ts`（新）：工具表依頁面、`withPage`、Dispatcher 擋非鴨子終端、終端 ID 換掉時跟著換、`announcing` 才 confirmed、讀不到 `announcing` 是 unconfirmed、地點對照的格式檢查與熱重讀、說明帶叫法並標成使用者資料、`data.place_name` | 10 passed |
 | `tests/integration-duck.test.ts`：go_to 讀回 `announcing`／`departing`、讀回時已出發的訊息、晚到的 ack、10 個新原因的說法與 `duck_reason` | 通過 |
-| 全套（`TZ=UTC npx vitest run`） | 3927 passed，4 skipped |
+| 全套（`TZ=UTC npx vitest run`） | 3928 passed，4 skipped |
 
 驗證層級：單元與整合測試，對面是標示 mock 的 TypeScript 假鴨子。**沒有對實機鴨子跑、沒有真的語音模型、頁面沒有在瀏覽器裡跑過**。
 

@@ -28,7 +28,8 @@ Next to the duck, the user says the duck's wake word and tells it "go to the liv
 - **Rejection reasons**: duck-link `ack.reason` gains 10 values (`not_present`, `voice_not_listening`, `no_path`, `forbidden`, `too_far_distance`, `too_far_uncertain`, `dock_not_installed`, `no_dock`, `already_there`, `cancelled`), each with a fixed Chinese and English sentence, also added to `server/messages.en.json`. `shared/duck-link.v0.schema.json` and `tests/fixtures/duck-link/*.jsonl` are synced from the source.
 - **Dock**: while docking is not switched on (`dock_installed` off on the settings page) the duck rejects `return_home` outright (`dock_not_installed`, the user's decision on 2026-12-21); Nous says "The dock isn't set up yet, so I can't go back and charge by myself" and never says it is charging. A failed docking is `mission_failed` with `dock_failed`: say truthfully "I didn't manage to connect to the dock", not that it reached the spot in front of the dock.
 - **Command table for people**: these four tools are not listed for now (catalog `hidden`), because only the duck terminal can use them; the model-tool and command-page baselines are unchanged.
-- **Flag**: all behind `NOUS_DUCK` (no duck adapter when it is off).
+- **Flag**: the duck tools are all behind `NOUS_DUCK` (no duck adapter when it is off). **But the `pages` mechanism changes shared paths** (`realtime.ts`, `apikey-call.ts`, `live-tool-caller.ts`, and the registry and dispatcher signatures), which are not behind the flag; tools without `pages` behave as before: the existing byte-for-byte tests of the tool JSON and instructions the model sees (the gate in `tests/capability-catalog.test.ts`, the snapshots in `tests/realtime-tool-names.test.ts`, `tests/skills.test.ts`) still pass, and the baselines were not regenerated.
+- **Read-back of `preparing`** (navigation heartbeat: `tapgo run` started, not moving yet): `departed: false`, and the message is "the announcement is over, about to set off".
 
 ## Tests
 
@@ -36,7 +37,7 @@ Next to the duck, the user says the duck's wake word and tells it "go to the liv
 |---|---|
 | `tests/duck-voice-go-to.test.ts` (new): tool list by page, `withPage`, Dispatcher blocks non-duck-terminal calls, a changed terminal ID follows through, confirmed only from `announcing`, no `announcing` gives unconfirmed, place-file validation and hot reload, description with names marked as user data, `data.place_name` | 10 passed |
 | `tests/integration-duck.test.ts`: go_to reads back `announcing` / `departing`, the message when it has already set off, a late ack, the wording and `duck_reason` of the 10 new reasons | Passed |
-| Full suite (`TZ=UTC npx vitest run`) | 3927 passed, 4 skipped |
+| Full suite (`TZ=UTC npx vitest run`) | 3928 passed, 4 skipped |
 
 Verification level: unit and integration tests against a TypeScript fake duck marked mock. **Not run against the real duck, no real voice model, and the page has not been run in a browser**.
 
