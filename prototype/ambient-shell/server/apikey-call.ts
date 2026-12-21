@@ -640,19 +640,19 @@ export interface ConnectApiKeyOptions {
 export async function connectApiKey(bridge: ApiKeyBridge, offerSdp: string, ctx: SessionContext, memory: LiveMemoryPort | null, options: ConnectApiKeyOptions = {}): Promise<RouteCall> {
   const log = options.log;
   if (!memory) {
-    const answer = await bridge.connect(offerSdp, ctx.tasks(), ctx.locale);
+    const answer = await bridge.connect(offerSdp, ctx.tasks(), ctx.locale, undefined, ctx.page);
     return plainApiKeyCall(answer, null, (id) => bridge.hangup(id));
   }
   try {
     return await memory.connect(async (block, signal, active) => {
       if (!active) {
-        const answer = await bridge.connect(offerSdp, ctx.tasks(), ctx.locale);
+        const answer = await bridge.connect(offerSdp, ctx.tasks(), ctx.locale, undefined, ctx.page);
         memory.close();
         return { ...plainApiKeyCall(answer, { used: 0, reason: memory.reason }, (id) => bridge.hangup(id)), closed: Promise.resolve() };
       }
       let answer: Awaited<ReturnType<ApiKeyBridge["connect"]>>;
       try {
-        answer = await bridge.connect(offerSdp, ctx.tasks(), ctx.locale, signal ?? undefined);
+        answer = await bridge.connect(offerSdp, ctx.tasks(), ctx.locale, signal ?? undefined, ctx.page);
       } catch (err) {
         if (signal?.aborted) throw revokedError();
         throw err;
@@ -680,7 +680,7 @@ export async function connectApiKey(bridge: ApiKeyBridge, offerSdp: string, ctx:
       }
       const call = new ApiKeyCall(answer.sdp, answer.model, answer.callId, socket, ctx, memory, { hangup: (id) => bridge.hangup(id), log, ...(options.followUp ? { followUp: options.followUp } : {}) });
       memory.bind(call);
-      call.sendSessionUpdate(bridge.memorySessionUpdate(ctx.tasks(), ctx.locale ?? "zh-TW", block));
+      call.sendSessionUpdate(bridge.memorySessionUpdate(ctx.tasks(), ctx.locale ?? "zh-TW", block, ctx.page));
       const outcome = await call.waitUpdated(options.updateAckMs ?? APIKEY_TIMEOUTS_MS.updateAck, signal);
       if (outcome !== "ok" || signal?.aborted) {
         void bridge.hangup(answer.callId);

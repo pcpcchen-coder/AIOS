@@ -35,8 +35,8 @@ export interface RealtimeOptions {
   taskWebSearch?: boolean;
   /** 是否提供 home_status 與 home_control 工具（已設定武陵居中控時為 true）。 */
   home?: boolean;
-  /** AIL-1：整合層在 api_key 路徑上可用的函式工具（NOUS_AIL 關閉時不提供，工具表與之前相同）。 */
-  integrations?: (locale: Locale) => readonly IntegrationFunctionSpec[];
+  /** AIL-1：整合層在 api_key 路徑上可用的函式工具（NOUS_AIL 關閉時不提供，工具表與之前相同）。DUCK-8：page＝開始這通的頁面。 */
+  integrations?: (locale: Locale, page?: string) => readonly IntegrationFunctionSpec[];
   /**
    * PRO-2：主動提醒可能在開場問「要不要我念今天的行程？」（核心接上 CAL-1 時）。只有核心旁路（caps.memory）的通話會問，
    * 所以 API key 路徑只在那時加規則；沒有時說明和之前一個位元組都不差。
@@ -75,8 +75,9 @@ export interface RealtimeCapabilities {
   /**
    * AIL-1（docs/18）：整合層提供、這條路徑現在可用的函式工具（app__<service>__<action>，由核心的 Registry 依設定產生）。
    * 沒有提供或是空清單時，工具表與說明和加入整合層之前一個位元組都不差。
+   * DUCK-8：page＝開始這通的頁面（限定頁面的工具只在相符時列出）；呼叫端用 withPage 先綁好。
    */
-  integrations?: (locale: Locale) => readonly IntegrationFunctionSpec[];
+  integrations?: (locale: Locale, page?: string) => readonly IntegrationFunctionSpec[];
   /** DN-2：核心判斷現在是夜間模式（時段或手動切換）時 true，說明裡多一句輕聲語氣。沒有時和之前一樣。 */
   night?: boolean;
 }
@@ -254,6 +255,15 @@ export const RECALL_MEMORY_TOOL = {
     additionalProperties: false,
   },
 } as const;
+
+/**
+ * DUCK-8：把開始這通的頁面綁進 caps.integrations，之後的說明與工具表都只看到這個頁面能用的整合工具
+ * （例如鴨子的 go_to 只在鴨子終端開始的通話出現）。沒有整合層時原樣回傳。
+ */
+export function withPage<T extends { integrations?: RealtimeCapabilities["integrations"] }>(caps: T, page: string | undefined): T {
+  const integrations = caps.integrations;
+  return integrations ? { ...caps, integrations: (locale: Locale) => integrations(locale, page) } : caps;
+}
 
 /** 依實際可用的能力組出工作階段的工具清單：函式工具＋遠端 MCP 伺服器。 */
 export function buildRealtimeTools(caps: RealtimeCapabilities, locale: Locale = "zh-TW"): Record<string, unknown>[] {
@@ -548,11 +558,12 @@ export class RealtimeBridge {
    * MEM-3：另外回傳 /realtime/calls 回應 Location 裡的 call ID（沒有時 null）；signal 只在帶記憶的握手時傳（撤銷時中止請求）。
    * 請求內容（網址、標頭、內容）不因記憶改變：記憶只經旁路的 session.update 進入通話。
    */
-  async connect(offerSdp: string, tasks: Iterable<Task>, locale: Locale = "zh-TW", signal?: AbortSignal): Promise<{ sdp: string; model: string; callId: string | null }> {
+  async connect(offerSdp: string, tasks: Iterable<Task>, locale: Locale = "zh-TW", signal?: AbortSignal, page?: string): Promise<{ sdp: string; model: string; callId: string | null }> {
     const { apiKey, model, voice } = this.options;
     if (!apiKey) throw new RealtimeError("尚未設定 OPENAI_API_KEY，無法使用即時語音。", 409);
-    const instructions = buildRealtimeInstructions(tasks, new Date(), this.caps, locale);
-    const tools = buildRealtimeTools(this.caps, locale);
+    const caps = withPage(this.caps, page);
+    const instructions = buildRealtimeInstructions(tasks, new Date(), caps, locale);
+    const tools = buildRealtimeTools(caps, locale);
     const mint = (withPrompt: boolean) => {
       const session = {
         type: "realtime",
@@ -603,8 +614,8 @@ export class RealtimeBridge {
    * MEM-3：帶記憶時旁路送出的 session.update：記憶規則、recall_memory 與記憶區塊（block 為 null 時只有規則與工具）。
    * MCP 一律拿掉（George 第 8 節第 4 項的預設）：記憶可能進入通話時，遠端 MCP 伺服器不在工具清單上。
    */
-  memorySessionUpdate(tasks: Iterable<Task>, locale: Locale, block: string | null): Record<string, unknown> {
-    const caps: RealtimeCapabilities = { ...this.caps, mcp: [], memory: true };
+  memorySessionUpdate(tasks: Iterable<Task>, locale: Locale, block: string | null, page?: string): Record<string, unknown> {
+    const caps: RealtimeCapabilities = withPage({ ...this.caps, mcp: [], memory: true }, page);
     const base = buildRealtimeInstructions(tasks, new Date(), caps, locale);
     return {
       type: "session.update",

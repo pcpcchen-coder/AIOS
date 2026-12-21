@@ -8,6 +8,8 @@ import { parseEnv } from "node:util";
 import { createApp } from "./app.ts";
 import { sendDuckPresence, sendDuckSpeechEmotion } from "./duck/exec.ts";
 import { DuckLinkHub } from "./duck/link.ts";
+import { DuckPlacesFile } from "./duck/places.ts";
+import { isMoveText } from "./integrations/adapters/duck.ts";
 import { PresenceDriver } from "./duck/presence.ts";
 import { createPresenceBridge } from "./duck/session-bridge.ts";
 import { DuckWakeGate } from "./duck/wake-gate.ts";
@@ -22,7 +24,7 @@ import { loadConfig } from "./config.ts";
 import { writeAtomic } from "./fs-atomic.ts";
 import { MockExecutor } from "./mock-executor.ts";
 import { ProviderManager } from "./providers.ts";
-import { buildLiveInstructions, RealtimeBridge } from "./realtime.ts";
+import { buildLiveInstructions, RealtimeBridge, withPage } from "./realtime.ts";
 import { ApiKeyRoute, type RealtimeSessions, type SessionContext } from "./realtime-routes.ts";
 import type { RouteId } from "../shared/realtime-route.ts";
 import { CodexAuth } from "./codex-auth.ts";
@@ -367,7 +369,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     }
     if (duckLink.nousHello()?.wake_silence_s !== seconds) duckLink.resendHello();
   });
-  const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
+  const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, duckPlaces: new DuckPlacesFile(config.configDir, isMoveText, (line) => log(line)) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
   // PRO-2：CAL-1 有註冊時，認出行程擁有者（George）才說今天的行程（核心自己讀，不經模型）。
   const calendarReader = calendarReaderFrom(ail?.registry);
   const proactive = new ProactiveBriefing({ settings: proactiveSettings, log: new ProactiveDailyLog({ dir: config.configDir, log }), weather, calendar: calendarReader, logLine: log });
@@ -379,11 +381,11 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     mcp: config.realtimeMcp,
     taskWebSearch: config.taskWebSearch,
     home: home.available,
-    ...(ail ? { integrations: (locale: Locale) => ail.registry.functionSpecs("api_key", locale) } : {}),
+    ...(ail ? { integrations: (locale: Locale, page?: string) => ail.registry.functionSpecs("api_key", locale, page) } : {}),
     ...(calendarReader ? { calendarBriefing: true } : {}),
     night: () => dayNight.coreMode() === "night",
   });
-  const liveCaps = () => ({ webSearch: true, mcp: [], taskWebSearch: config.taskWebSearch, home: home.available, ...(ail ? { integrations: (locale: Locale) => ail.registry.functionSpecs("live", locale) } : {}) });
+  const liveCaps = () => ({ webSearch: true, mcp: [], taskWebSearch: config.taskWebSearch, home: home.available, ...(ail ? { integrations: (locale: Locale, page?: string) => ail.registry.functionSpecs("live", locale, page) } : {}) });
   // MEM-2：ChatGPT 方案即時語音的記憶同意鍵（provider codex，獨立於 chatgpt）；沒有 Codex 登入時為 null。
   const liveTarget = () => codexTarget(codexAuth.accountSubject());
   // 開場句挑選（固定清單、依本機時段、避開上一次）：家人辨識的決策與 live 保底共用一個。
@@ -396,7 +398,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     capabilities: () => ({ webSearch: true, home: home.available }),
     // memoryOn：這通記憶開著而且有 codex 同意（LiveMemoryBinding.memoryActive）才加記憶規則；否則和 MEM-2 之前一樣。
     instructions: (ctx, memoryOn) => buildLiveInstructions(ctx.tasks(), new Date(), {
-      integrations: liveCaps().integrations,
+      integrations: withPage(liveCaps(), ctx.page).integrations,
       mcp: config.realtimeMcp,
       memory: !!memoryOn,
       calendarBriefing: !!calendarReader,

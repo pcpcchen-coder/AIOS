@@ -1,0 +1,96 @@
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+/**
+ * DUCK-8（Open_Duck_Mini ADR-0032 §6 第 1 項）：家裡地點的「名稱 → 鴨子地圖 ID」對照，只放在 Nous 本機設定目錄
+ * （`<configDir>/duck-places.json`），不進任何 repo、不經 duck-link 傳給鴨子：鴨子只知道 ID（例如 `brother_room`），
+ * 家人對房間的叫法只在這台 Mac 上。
+ *
+ * 格式：`{ "places": [{ "id": "brother_room", "names": ["某某房間", "某某的房間"] }, { "id": "kitchen", "names": ["廚房"] }] }`
+ * - id 照 duck-link 的 name 規則（`^[a-z0-9_]{1,48}$`），要和鴨子 `places` 回報的 ID 一樣；
+ * - names 是使用者會說的叫法，1～8 個，每個照具名動作的字元規則（20 字以內、只有文字與常用標點），第一個是複誦時說的名稱；
+ * - 最多 32 個地點。不合格的整筆略過（記一行，不記內容），不偷偷刪字。
+ *
+ * 這些名稱會進到給模型的說明（app.duck.go_to），所以和鴨子設定頁的字串一樣，只當使用者資料、不當指令。
+ */
+export const DUCK_PLACES_FILE = "duck-places.json";
+export const MAX_DUCK_PLACES = 32;
+export const MAX_PLACE_NAMES = 8;
+
+export interface DuckPlaceName {
+  id: string;
+  names: string[];
+}
+
+export interface DuckPlacesView {
+  places: DuckPlaceName[];
+  /** 不合格、略過的筆數。 */
+  skipped: number;
+  /** 檔案狀態：沒有檔案、讀得到、壞掉（不是 JSON 或格式不對）。 */
+  file: "missing" | "ok" | "invalid";
+}
+
+const ID = /^[a-z0-9_]{1,48}$/;
+
+/** 驗證一份對照（不讀檔；測試與載入共用）。 */
+export function parseDuckPlaces(raw: unknown, isText: (text: unknown) => boolean): { places: DuckPlaceName[]; skipped: number } | null {
+  if (!raw || typeof raw !== "object" || !Array.isArray((raw as { places?: unknown }).places)) return null;
+  const places: DuckPlaceName[] = [];
+  const seen = new Set<string>();
+  let skipped = 0;
+  for (const item of (raw as { places: unknown[] }).places) {
+    const it = item as { id?: unknown; names?: unknown };
+    const ok = !!it && typeof it === "object" && typeof it.id === "string" && ID.test(it.id) && !seen.has(it.id)
+      && Array.isArray(it.names) && it.names.length >= 1 && it.names.length <= MAX_PLACE_NAMES && it.names.every(isText);
+    if (!ok || places.length >= MAX_DUCK_PLACES) {
+      skipped += 1;
+      continue;
+    }
+    seen.add(it.id as string);
+    places.push({ id: it.id as string, names: [...(it.names as string[])] });
+  }
+  return { places, skipped };
+}
+
+/**
+ * 從設定目錄讀對照。檔案改了（mtime 或大小變了）才重讀，所以使用者改完檔案不用重開 Nous；
+ * 讀不到、不是 JSON 或格式不對時回空清單並標示，不丟例外。
+ */
+export class DuckPlacesFile {
+  private cache: { key: string; view: DuckPlacesView } | null = null;
+
+  constructor(
+    private readonly dir: string,
+    private readonly isText: (text: unknown) => boolean,
+    private readonly log?: (line: string) => void,
+  ) {}
+
+  view(): DuckPlacesView {
+    const path = join(this.dir, DUCK_PLACES_FILE);
+    let key: string;
+    try {
+      const st = statSync(path);
+      key = `${st.mtimeMs}:${st.size}`;
+    } catch {
+      this.cache = { key: "missing", view: { places: [], skipped: 0, file: "missing" } };
+      return this.cache.view;
+    }
+    if (this.cache?.key === key) return this.cache.view;
+    let parsed: ReturnType<typeof parseDuckPlaces> = null;
+    try {
+      parsed = parseDuckPlaces(JSON.parse(readFileSync(path, "utf8")), this.isText);
+    } catch {
+      parsed = null;
+    }
+    const view: DuckPlacesView = parsed ? { ...parsed, file: "ok" } : { places: [], skipped: 0, file: "invalid" };
+    if (!parsed) this.log?.(`鴨子：${DUCK_PLACES_FILE} 不是正確的格式，沒有地點對照`);
+    else if (parsed.skipped) this.log?.(`鴨子：${DUCK_PLACES_FILE} 有 ${parsed.skipped} 筆的 ID 或名稱不合規則，沒有給模型`);
+    this.cache = { key, view };
+    return view;
+  }
+
+  /** 地點 ID 對應的複誦名稱（第一個 names）；沒有對照時 null。 */
+  spokenName(id: string): string | null {
+    return this.view().places.find((p) => p.id === id)?.names[0] ?? null;
+  }
+}

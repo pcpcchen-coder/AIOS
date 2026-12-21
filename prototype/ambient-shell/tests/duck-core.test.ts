@@ -92,14 +92,14 @@ describe("NOUS_DUCK on", () => {
     expect(await upgradeStatus(url, { Host: `127.0.0.1:${handle.port + 1}` })).toBe(403);
 
     const statusOf = async () => ((await (await fetch(`${handle.url}/api/integrations/status`)).json()) as IntegrationStatusView).services.find((s) => s.service === "duck");
-    expect(await statusOf()).toMatchObject({ mock: false, model_tools: 8 });
+    expect(await statusOf()).toMatchObject({ mock: false, model_tools: 13 });
 
     duck = new MockDuck({ url, stateIntervalMs: 50 });
     await duck.connect();
     await until(() => logs.some((l) => l.includes("鴨子已連線")));
     // 健康狀態有 5 秒快取；等它反映「已連線、對面是模擬」。
     await until(async () => (await statusOf())?.health === "available", 8_000);
-    expect(await statusOf()).toMatchObject({ mock: true, health: "available", reason: "ok", model_tools: 8 });
+    expect(await statusOf()).toMatchObject({ mock: true, health: "available", reason: "ok", model_tools: 13 });
     // 既有的 HTTP 路由不受影響。
     expect((await fetch(`${handle.url}/api/settings`)).status).toBe(200);
   }, 15_000);

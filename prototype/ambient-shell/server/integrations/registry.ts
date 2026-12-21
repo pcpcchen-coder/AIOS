@@ -95,10 +95,18 @@ export class IntegrationRegistry {
     return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 
-  /** 這條路徑的函式工具規格（給 buildRealtimeTools）。同一個工具在 api_key 與 live 上產生同一份 schema。 */
-  functionSpecs(route: IntegrationRoute, locale: Locale = "zh-TW"): IntegrationFunctionSpec[] {
+  /** DUCK-8：工具有限定頁面（ToolDefinition.pages）時，這個頁面能不能用；不知道頁面＝不能。 */
+  static pageAllowed(def: Pick<ToolDefinition, "pages">, page: string | undefined): boolean {
+    return !def.pages || (page !== undefined && def.pages.includes(page));
+  }
+
+  /**
+   * 這條路徑的函式工具規格（給 buildRealtimeTools）。同一個工具在 api_key 與 live 上產生同一份 schema。
+   * DUCK-8：page 是開始這通的頁面；限定頁面的工具只在頁面相符時列出。
+   */
+  functionSpecs(route: IntegrationRoute, locale: Locale = "zh-TW", page?: string): IntegrationFunctionSpec[] {
     // AIL-2：legacy Facade 工具不給模型（模型看到的是原本的工具定義）。
-    return this.listTools(route).filter((def) => !def.legacyName).map((def) => ({
+    return this.listTools(route).filter((def) => !def.legacyName && IntegrationRegistry.pageAllowed(def, page)).map((def) => ({
       type: "function",
       name: toWireName(def.id),
       description: this.entries.get(this.toolOwner.get(def.id)!)!.adapter.describeTool?.(def.id, locale) ?? (locale === "en" && def.descriptionEn ? def.descriptionEn : def.description),

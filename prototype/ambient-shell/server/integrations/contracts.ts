@@ -46,6 +46,11 @@ export interface ToolDefinition {
    * 由原本的模組自己控管），可以用 scalar 參數，時限可到 90 秒。
    */
   legacyName?: string;
+  /**
+   * DUCK-8（Open_Duck_Mini ADR-0032）：只在這些頁面開始的通話提供（例如鴨子終端 "duck"）。沒有＝每個頁面都可以。
+   * 有設定時，不知道頁面的呼叫一律當成不符：工具表不列出（functionSpecs），Dispatcher 也拒絕（page_not_supported）。
+   */
+  pages?: readonly string[];
   /** CAP-1：給人看的總表資料（不給模型）。 */
   catalog: ToolCatalogInfo;
 }

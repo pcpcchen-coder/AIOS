@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { fromWireName, isIntegrationToolId, isToolResult, toolResult, type IntegrationRoute, type IntegrationToolId, type ToolResult } from "../../shared/integrations.ts";
 import { decide, MAX_LEGACY_DATA_BYTES, MAX_RESULT_DATA_BYTES, RateLimiter } from "./policy.ts";
-import type { IntegrationRegistry } from "./registry.ts";
+import { IntegrationRegistry } from "./registry.ts";
 import { validateArgs } from "./schema.ts";
 
 // AIL-1（docs/18 §4 執行流程 2–5）：Dispatcher。所有整合工具都在核心執行，頁面只傳請求與顯示結果。
@@ -90,6 +90,7 @@ export class IntegrationDispatcher {
     const status = this.registry.status(id, request.route);
     if (status === "disabled") return finish(toolResult("refused", "這個整合功能沒有啟用，沒有執行。", { reason: "disabled" }));
     if (status !== "available") return finish(toolResult("refused", "這條路徑不能用這個整合功能，沒有執行。", { reason: "route_not_supported" }));
+    if (!IntegrationRegistry.pageAllowed(found.def, request.page)) return finish(toolResult("refused", "這個功能只在特定的終端開始的對話裡能用，沒有執行。", { reason: "page_not_supported" }));
 
     let raw = request.args;
     if (typeof raw === "string") {
