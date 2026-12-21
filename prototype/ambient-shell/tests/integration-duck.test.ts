@@ -3,7 +3,7 @@ import { DUCK_CATALOG, DUCK_STAGE1_TOOLS, DUCK_TERMINAL_TOOLS, DUCK_TOOL, DUCK_T
 import { DUCK_REJECT_TEXT, DUCK_REJECT_TEXT_EN, DUCK_TEXT, DUCK_TEXT_EN } from "../server/duck/text.ts";
 import { INTEGRATION_TOOL_ID, isToolResult, toWireName, WIRE_NAME_MAX } from "../shared/integrations.ts";
 import { ACK_REASONS } from "../shared/duck-link.ts";
-import { ctx, rig, sleep, until, type Rig } from "./fixtures/duck-rig.ts";
+import { ctx, FAST, rig, sleep, until, type Rig } from "./fixtures/duck-rig.ts";
 
 // DuckAdapter 對「標示 mock 的 TypeScript 鴨子」的完整流程（驗證層級：單元／整合測試；不是實機）。
 
@@ -38,12 +38,12 @@ describe("工具定義符合 AIOS 契約", () => {
     expect(DUCK_CATALOG).toMatchObject({ id: "duck", service: "duck", mock: "config" });
   });
 
-  it("第一階段啟用八個工具（DUCK-6 加了讀設定與改設定）；DUCK-8 另外五個只給鴨子終端；開發用選項才全開", async () => {
+  it("第一階段啟用八個工具（DUCK-6 加了讀設定與改設定）；DUCK-8 另外四個只給鴨子終端；開發用選項才全開", async () => {
     expect(DUCK_TOOLS.filter((t) => t.enabled && !t.pages).map((t) => t.id).sort()).toEqual(["app.duck.express", "app.duck.gesture", "app.duck.look", "app.duck.settings_change", "app.duck.settings_get", "app.duck.status", "app.duck.stop", "app.duck.track"]);
     expect(DUCK_TOOLS.filter((t) => t.enabled && t.pages).map((t) => [t.id, t.pages])).toEqual([...DUCK_TERMINAL_TOOLS].map((id) => [id, ["duck"]]).sort((a, b) => DUCK_TOOLS.findIndex((t) => t.id === a[0]) - DUCK_TOOLS.findIndex((t) => t.id === b[0])));
     expect([...DUCK_STAGE1_TOOLS, ...DUCK_TERMINAL_TOOLS].every((id) => DUCK_TOOLS.some((t) => t.id === id))).toBe(true);
     r = await rig({ connect: false });
-    expect(new DuckAdapter(r.hub).tools().filter((t) => t.enabled)).toHaveLength(13);
+    expect(new DuckAdapter(r.hub).tools().filter((t) => t.enabled)).toHaveLength(12);
     expect(new DuckAdapter(r.hub, { terminal: "duck2" }).tools().filter((t) => t.pages).every((t) => t.pages!.join() === "duck2")).toBe(true);
     expect(new DuckAdapter(r.hub, { enableAllTools: true }).tools().every((t) => t.enabled)).toBe(true);
   });
@@ -414,6 +414,27 @@ describe("任務（非同步）", () => {
     const result = await r.adapter.execute(DUCK_TOOL.goTo, { place: "brother_room" }, ctx());
     expect(result.status).toBe("unconfirmed");
     expect(result.message).toContain("announcing");
+  });
+
+  it("go_to 的 ack 晚到（duckd 要跑完 tapgo check）：比一般指令的 ack 時限久也照樣等到", async () => {
+    r = await rig({ duck: { missionOutcome: "hold", ackDelayMs: (c) => (c.action === "go_to" ? FAST.ackTimeoutMs + 300 : 0) } });
+    const result = await r.adapter.execute(DUCK_TOOL.goTo, { place: "brother_room" }, ctx());
+    expect(result.status).toBe("confirmed");
+  });
+
+  it("ADR-0032 的拒絕原因都有中英說法，refused 時帶 duck_reason", async () => {
+    for (const reason of ["not_present", "voice_not_listening", "no_path", "forbidden", "too_far_distance", "too_far_uncertain", "dock_not_installed", "no_dock", "already_there"] as const) {
+      expect(DUCK_REJECT_TEXT[reason], reason).toBeTruthy();
+      expect(DUCK_REJECT_TEXT_EN[reason], reason).toBeTruthy();
+    }
+    r = await rig({ duck: { reject: (c) => (c.action === "go_to" ? "not_present" : c.action === "return_home" ? "dock_not_installed" : null) } });
+    const go = await r.adapter.execute(DUCK_TOOL.goTo, { place: "brother_room" }, ctx());
+    expect(go.status).toBe("refused");
+    expect(data(go).duck_reason).toBe("not_present");
+    expect(go.message).toContain("喚醒詞");
+    const home = await r.adapter.execute(DUCK_TOOL.returnHome, {}, ctx());
+    expect(data(home).duck_reason).toBe("dock_not_installed");
+    expect(home.message).toContain("充電座還沒裝好");
   });
 
   it("find_person／follow_me 不受 ADR-0032 影響：照舊看任何任務讀回", async () => {

@@ -43,7 +43,7 @@ async function core(options: { places?: DuckPlacesFile } = {}) {
   return { registry, dispatcher: new IntegrationDispatcher(registry), adapter };
 }
 
-const TERMINAL_ONLY = [DUCK_TOOL.places, DUCK_TOOL.missionStatus, DUCK_TOOL.goTo, DUCK_TOOL.returnHome, DUCK_TOOL.cancelMission].map(toWireName);
+const TERMINAL_ONLY = [DUCK_TOOL.missionStatus, DUCK_TOOL.goTo, DUCK_TOOL.returnHome, DUCK_TOOL.cancelMission].map(toWireName);
 
 describe("只給鴨子終端（ToolDefinition.pages）", () => {
   it("工具表：鴨子終端開始的通話才有 go_to 等五個工具；Mac 主視窗、別的終端、不知道頁面時都沒有", async () => {

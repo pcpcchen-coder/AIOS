@@ -1,0 +1,58 @@
+<!-- bilingual: source=zh-TW -->
+
+> [繁體中文](duck-voice-go-to-2026-12-21.md) | [English](duck-voice-go-to-2026-12-21.en.md)
+
+# DUCK-8 validation: sending the duck somewhere at home by voice (attended version, Nous side)
+
+Date: 2026-12-21, Asia/Taipei. Branch: `claude/duck-voice-go-to` (based on main `9c854c5`). The duck-side design is ADR-0032 in the Nous Duck repo (pcpcchen-coder/Open_Duck_Mini); the protocol change is PR #317 there and the Nous-side reference implementation is PR #319.
+
+## Why
+
+Next to the duck, the user says the duck's wake word and tells it "go to the living room" or "go home". The duck runs its presence and route checks locally; once it accepts, Nous first speaks one announcement ("I'm going to the living room"), and the duck sets off about 3 seconds after that. The user can say "stop" at any time. This is the Nous / AIOS half.
+
+## What was done
+
+- **Tools only for the duck terminal** (a general mechanism): `ToolDefinition.pages` limits a tool to calls started from certain pages. When it is set:
+  - the tool list leaves it out (`IntegrationRegistry.functionSpecs(route, locale, page)`); both voice paths bind the page that started the call into the instructions and the tool list with `withPage`;
+  - the Dispatcher blocks it again at execution time with `refused` / `page_not_supported` (a new reason code), and the command never reaches the duck;
+  - a call whose page is unknown never matches.
+- **Four duck tools only for the duck terminal** (`NOUS_DUCK_TERMINAL`, default `duck`): `app.duck.go_to`, `app.duck.return_home`, `app.duck.mission_status`, `app.duck.cancel_mission`. The Mac main window and other terminals neither see nor can call them. `places` and `where` stay closed: this duckd version answers `unsupported` (planned).
+- **What `confirmed` means** (ADR-0032 option b): for `go_to` / `return_home`, `confirmed` = the duck accepted and is waiting for Nous to speak the announcement; it has **not set off yet**. It needs a read-back of `announcing` or a later phase of the same mission; `starting` alone is `unconfirmed`. It does not wait for `departing`: the voice model speaks the announcement only after it gets the tool result, and the duck sets off only after the announcement, so waiting for `departing` would deadlock.
+- **The ack comes late**: duckd answers only after its route check (`tapgo check`), usually 1–3 s and at most about 20 s. These two commands wait 22 s for the ack (other commands still 1.5 s), and the tool time limit is now 30 s. The descriptions say not to speak while waiting.
+- **Place names live only on this Mac**: `<NOUS_CONFIG_DIR>/duck-places.json` (`{"places":[{"id":"living_room","names":["客廳","大客廳"]}]}`), never in a repo and never sent to the duck.
+  - IDs follow the duck-link name rule; 1–8 names each, using the same character rule as named moves; at most 32 places; an invalid entry is skipped whole and the log records only the count.
+  - The `go_to` description lists "ID 「names」", quoted with 「」 and marked as user data; without the file, the description tells the model to say so and not guess an ID.
+  - The name to say back (the first name) goes in `data.place_name`; `message` stays a fixed sentence without user content, as usual.
+  - Edits to the file are picked up without restarting Nous (by mtime and size).
+- **Rejection reasons**: duck-link `ack.reason` gains 9 values (`not_present`, `voice_not_listening`, `no_path`, `forbidden`, `too_far_distance`, `too_far_uncertain`, `dock_not_installed`, `no_dock`, `already_there`), each with a fixed Chinese and English sentence, also added to `server/messages.en.json`. `shared/duck-link.v0.schema.json` and `tests/fixtures/duck-link/*.jsonl` are synced from the source.
+- **Dock**: the `return_home` description says that `mission_done` with `docked: false` must be put as "I'm back in front of the dock, but the dock is not installed yet, so I can't plug myself in to charge." and never as charging.
+- **Command table for people**: these four tools are not listed for now (catalog `hidden`), because only the duck terminal can use them; the model-tool and command-page baselines are unchanged.
+- **Flag**: all behind `NOUS_DUCK` (no duck adapter when it is off).
+
+## Tests
+
+| Item | Result |
+|---|---|
+| `tests/duck-voice-go-to.test.ts` (new): tool list by page, `withPage`, Dispatcher blocks non-duck-terminal calls, a changed terminal ID follows through, confirmed only from `announcing`, no `announcing` gives unconfirmed, place-file validation and hot reload, description with names marked as user data, `data.place_name` | 10 passed |
+| `tests/integration-duck.test.ts`: go_to reads back `announcing` / `departing`, a late ack, the wording and `duck_reason` of the 9 new reasons | Passed |
+| Full suite (`TZ=UTC npx vitest run`) | 3924 passed, 5 skipped |
+
+Verification level: unit and integration tests against a TypeScript fake duck marked mock. **Not run against the real duck, no real voice model, and the page has not been run in a browser**.
+
+## Known gap
+
+- **Arrival, failure and cancellation are not announced on their own**; they are answered only when the user asks (`mission_status`). The core's `duckLink.onEvent` handles only `wake_word` today; there is no path that turns a mission event into a sentence. The duck's own local failure expression and sound stay on.
+
+## Suggested "event → conversation" design (later batch, needs the user's decisions)
+
+1. When the core receives `mission_done` / `mission_failed` / `cancelled` (only for missions started by voice), it builds one fixed sentence (for example "I'm in the living room" or "I couldn't get there and stopped on the way"), without the model and without coordinates.
+2. If that duck-terminal call is still open, the voice model relays it through the existing "system notice" message; if the call has ended, either (a) only record it in the mission log and say it when asked, or (b) open a short call on the duck terminal to say it.
+3. For the user to decide:
+   - whether to speak up after the call has ended (b opens the duck's microphone again; the privacy cost of a false wake must be written down);
+   - whether to speak during the rest hours (23–06);
+   - whether to announce cancellation (the user saying "stop" themselves), or only arrival and failure.
+
+## Related
+
+- Follows [DUCK-7](duck-speech-emotion-2026-12-04.en.md).
+- Nous Duck repo: ADR-0032, PR #317 (protocol), PR #319 (reference implementation).
