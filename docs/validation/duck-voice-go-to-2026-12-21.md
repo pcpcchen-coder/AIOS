@@ -25,7 +25,7 @@
   - 複誦用的名稱（第一個叫法）放 `data.place_name`；`message` 照慣例是不含使用者內容的固定句。
   - 檔案改了不用重開 Nous（看 mtime 與大小）。
 - **拒絕原因**：duck-link 的 `ack.reason` 新增 9 個值（`not_present`、`voice_not_listening`、`no_path`、`forbidden`、`too_far_distance`、`too_far_uncertain`、`dock_not_installed`、`no_dock`、`already_there`），各有中英固定句，也補進 `server/messages.en.json`。`shared/duck-link.v0.schema.json` 與 `tests/fixtures/duck-link/*.jsonl` 同步正本。
-- **充電座**：`return_home` 的說明寫明，`mission_done` 帶 `docked: false` 要說「我回到充電座前了，充電座還沒裝好，沒辦法自己接上充電。」，不能說已在充電。
+- **充電座**：回充功能還沒開（設定頁 `dock_installed` 關著）時鴨子直接拒絕 `return_home`（`dock_not_installed`，使用者 2026-12-21 決定），Nous 說「充電座還沒設定好，我還不能自己回去充電」，不說已在充電。
 - **給人看的指令表**：這四個工具先不列（catalog `hidden`），因為只有鴨子終端能用；模型工具基準檔與指令頁基準檔不變。
 - **旗標**：都在 `NOUS_DUCK` 後面（關閉時沒有鴨子 Adapter）。
 

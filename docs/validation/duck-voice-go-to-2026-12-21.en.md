@@ -25,7 +25,7 @@ Next to the duck, the user says the duck's wake word and tells it "go to the liv
   - The name to say back (the first name) goes in `data.place_name`; `message` stays a fixed sentence without user content, as usual.
   - Edits to the file are picked up without restarting Nous (by mtime and size).
 - **Rejection reasons**: duck-link `ack.reason` gains 9 values (`not_present`, `voice_not_listening`, `no_path`, `forbidden`, `too_far_distance`, `too_far_uncertain`, `dock_not_installed`, `no_dock`, `already_there`), each with a fixed Chinese and English sentence, also added to `server/messages.en.json`. `shared/duck-link.v0.schema.json` and `tests/fixtures/duck-link/*.jsonl` are synced from the source.
-- **Dock**: the `return_home` description says that `mission_done` with `docked: false` must be put as "I'm back in front of the dock, but the dock is not installed yet, so I can't plug myself in to charge." and never as charging.
+- **Dock**: while docking is not switched on (`dock_installed` off on the settings page) the duck rejects `return_home` outright (`dock_not_installed`, the user's decision on 2026-12-21); Nous says "The dock isn't set up yet, so I can't go back and charge by myself" and never says it is charging.
 - **Command table for people**: these four tools are not listed for now (catalog `hidden`), because only the duck terminal can use them; the model-tool and command-page baselines are unchanged.
 - **Flag**: all behind `NOUS_DUCK` (no duck adapter when it is off).
 
