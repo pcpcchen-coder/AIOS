@@ -18,14 +18,15 @@ Next to the duck, the user says the duck's wake word and tells it "go to the liv
   - a call whose page is unknown never matches.
 - **Four duck tools only for the duck terminal** (`NOUS_DUCK_TERMINAL`, default `duck`): `app.duck.go_to`, `app.duck.return_home`, `app.duck.mission_status`, `app.duck.cancel_mission`. The Mac main window and other terminals neither see nor can call them. `places` and `where` stay closed: this duckd version answers `unsupported` (planned).
 - **What `confirmed` means** (ADR-0032 option b): for `go_to` / `return_home`, `confirmed` = the duck accepted and is waiting for Nous to speak the announcement; it has **not set off yet**. It needs a read-back of `announcing` or a later phase of the same mission; `starting` alone is `unconfirmed`. It does not wait for `departing`: the voice model speaks the announcement only after it gets the tool result, and the duck sets off only after the announcement, so waiting for `departing` would deadlock.
-- **The ack comes late**: duckd answers only after its route check (`tapgo check`), usually 1–3 s and at most about 20 s. These two commands wait 22 s for the ack (other commands still 1.5 s), and the tool time limit is now 30 s. The descriptions say not to speak while waiting.
+- **The ack comes late**: duckd answers only after its route check (`tapgo check`), usually 1–3 s and at most about 20 s. These two commands wait 22 s for the ack (other commands still 1.5 s), and the tool time limit is now 30 s. The descriptions say not to speak while waiting. The command's `ttl_ms` (5 s) is checked by duckd when it receives the command, before handling it (duckd `core.py`), so a long check never turns it into `expired`.
+- **Already set off or already ended at read-back** (for example a slow read-back): still `confirmed`, but the message is a truthful one (already on its way / already ended, check the result first) instead of the "waiting for you to announce" sentence.
 - **Place names live only on this Mac**: `<NOUS_CONFIG_DIR>/duck-places.json` (`{"places":[{"id":"living_room","names":["客廳","大客廳"]}]}`), never in a repo and never sent to the duck.
   - IDs follow the duck-link name rule; 1–8 names each, using the same character rule as named moves; at most 32 places; an invalid entry is skipped whole and the log records only the count.
   - The `go_to` description lists "ID 「names」", quoted with 「」 and marked as user data; without the file, the description tells the model to say so and not guess an ID.
   - The name to say back (the first name) goes in `data.place_name`; `message` stays a fixed sentence without user content, as usual.
   - Edits to the file are picked up without restarting Nous (by mtime and size).
-- **Rejection reasons**: duck-link `ack.reason` gains 9 values (`not_present`, `voice_not_listening`, `no_path`, `forbidden`, `too_far_distance`, `too_far_uncertain`, `dock_not_installed`, `no_dock`, `already_there`), each with a fixed Chinese and English sentence, also added to `server/messages.en.json`. `shared/duck-link.v0.schema.json` and `tests/fixtures/duck-link/*.jsonl` are synced from the source.
-- **Dock**: while docking is not switched on (`dock_installed` off on the settings page) the duck rejects `return_home` outright (`dock_not_installed`, the user's decision on 2026-12-21); Nous says "The dock isn't set up yet, so I can't go back and charge by myself" and never says it is charging.
+- **Rejection reasons**: duck-link `ack.reason` gains 10 values (`not_present`, `voice_not_listening`, `no_path`, `forbidden`, `too_far_distance`, `too_far_uncertain`, `dock_not_installed`, `no_dock`, `already_there`, `cancelled`), each with a fixed Chinese and English sentence, also added to `server/messages.en.json`. `shared/duck-link.v0.schema.json` and `tests/fixtures/duck-link/*.jsonl` are synced from the source.
+- **Dock**: while docking is not switched on (`dock_installed` off on the settings page) the duck rejects `return_home` outright (`dock_not_installed`, the user's decision on 2026-12-21); Nous says "The dock isn't set up yet, so I can't go back and charge by myself" and never says it is charging. A failed docking is `mission_failed` with `dock_failed`: say truthfully "I didn't manage to connect to the dock", not that it reached the spot in front of the dock.
 - **Command table for people**: these four tools are not listed for now (catalog `hidden`), because only the duck terminal can use them; the model-tool and command-page baselines are unchanged.
 - **Flag**: all behind `NOUS_DUCK` (no duck adapter when it is off).
 
@@ -34,8 +35,8 @@ Next to the duck, the user says the duck's wake word and tells it "go to the liv
 | Item | Result |
 |---|---|
 | `tests/duck-voice-go-to.test.ts` (new): tool list by page, `withPage`, Dispatcher blocks non-duck-terminal calls, a changed terminal ID follows through, confirmed only from `announcing`, no `announcing` gives unconfirmed, place-file validation and hot reload, description with names marked as user data, `data.place_name` | 10 passed |
-| `tests/integration-duck.test.ts`: go_to reads back `announcing` / `departing`, a late ack, the wording and `duck_reason` of the 9 new reasons | Passed |
-| Full suite (`TZ=UTC npx vitest run`) | 3925 passed, 4 skipped |
+| `tests/integration-duck.test.ts`: go_to reads back `announcing` / `departing`, the message when it has already set off, a late ack, the wording and `duck_reason` of the 10 new reasons | Passed |
+| Full suite (`TZ=UTC npx vitest run`) | 3927 passed, 4 skipped |
 
 Verification level: unit and integration tests against a TypeScript fake duck marked mock. **Not run against the real duck, no real voice model, and the page has not been run in a browser**.
 

@@ -18,14 +18,15 @@
   - 不知道頁面的呼叫一律當成不符。
 - **鴨子的四個工具只給鴨子終端**（`NOUS_DUCK_TERMINAL`，預設 `duck`）：`app.duck.go_to`、`app.duck.return_home`、`app.duck.mission_status`、`app.duck.cancel_mission`。Mac 主視窗與其他終端看不到也叫不動。`places`、`where` 不開：duckd 這一版回 `unsupported`（規劃中）。
 - **`confirmed` 的意思**（ADR-0032 b 案）：`go_to`／`return_home` 的 `confirmed`＝鴨子已受理、正在等 Nous 念複誦句，**還沒出發**。要讀回同一個任務 `announcing` 或之後的階段才算；只讀到 `starting` 是 `unconfirmed`。不等 `departing`：語音模型拿到工具結果才會念複誦句，鴨子要等複誦念完才出發，等 `departing` 會兩邊互等。
-- **ack 會晚**：duckd 要跑完路線檢查（`tapgo check`）才回 ack，通常 1～3 秒、最長約 20 秒。這兩個指令等 ack 22 秒（其他指令照舊 1.5 秒），工具時限改成 30 秒。說明寫明等結果時不要先說話。
+- **ack 會晚**：duckd 要跑完路線檢查（`tapgo check`）才回 ack，通常 1～3 秒、最長約 20 秒。這兩個指令等 ack 22 秒（其他指令照舊 1.5 秒），工具時限改成 30 秒。說明寫明等結果時不要先說話。指令的 `ttl_ms`（5 秒）是 duckd 收到指令、開始處理前判斷的（duckd `core.py`），檢查跑多久不會變成 `expired`。
+- **讀回時已經出發或已經結束**（例如讀回慢了）：仍是 `confirmed`，但訊息換成照實的一句（已經在路上／已經結束，先查結果），不用「正在等你念複誦」那句。
 - **地點叫法只在這台 Mac**：`<NOUS_CONFIG_DIR>/duck-places.json`（`{"places":[{"id":"living_room","names":["客廳","大客廳"]}]}`），不進任何 repo、不傳給鴨子。
   - ID 照 duck-link 的 name 規則；叫法 1～8 個，和具名動作用同一份字元規則；最多 32 個地點；不合格的整筆略過，log 只記筆數。
   - `go_to` 的說明列出「ID『叫法』」，用「」括起來、標成使用者資料；沒有對照檔時說明叫模型照實說、不要猜 ID。
   - 複誦用的名稱（第一個叫法）放 `data.place_name`；`message` 照慣例是不含使用者內容的固定句。
   - 檔案改了不用重開 Nous（看 mtime 與大小）。
-- **拒絕原因**：duck-link 的 `ack.reason` 新增 9 個值（`not_present`、`voice_not_listening`、`no_path`、`forbidden`、`too_far_distance`、`too_far_uncertain`、`dock_not_installed`、`no_dock`、`already_there`），各有中英固定句，也補進 `server/messages.en.json`。`shared/duck-link.v0.schema.json` 與 `tests/fixtures/duck-link/*.jsonl` 同步正本。
-- **充電座**：回充功能還沒開（設定頁 `dock_installed` 關著）時鴨子直接拒絕 `return_home`（`dock_not_installed`，使用者 2026-12-21 決定），Nous 說「充電座還沒設定好，我還不能自己回去充電」，不說已在充電。
+- **拒絕原因**：duck-link 的 `ack.reason` 新增 10 個值（`not_present`、`voice_not_listening`、`no_path`、`forbidden`、`too_far_distance`、`too_far_uncertain`、`dock_not_installed`、`no_dock`、`already_there`、`cancelled`），各有中英固定句，也補進 `server/messages.en.json`。`shared/duck-link.v0.schema.json` 與 `tests/fixtures/duck-link/*.jsonl` 同步正本。
+- **充電座**：回充功能還沒開（設定頁 `dock_installed` 關著）時鴨子直接拒絕 `return_home`（`dock_not_installed`，使用者 2026-12-21 決定），Nous 說「充電座還沒設定好，我還不能自己回去充電」，不說已在充電。回充沒接上是 `mission_failed` 的 `dock_failed`，照實說「我沒有接上充電座」，不說到了座前。
 - **給人看的指令表**：這四個工具先不列（catalog `hidden`），因為只有鴨子終端能用；模型工具基準檔與指令頁基準檔不變。
 - **旗標**：都在 `NOUS_DUCK` 後面（關閉時沒有鴨子 Adapter）。
 
@@ -34,8 +35,8 @@
 | 項目 | 結果 |
 |---|---|
 | `tests/duck-voice-go-to.test.ts`（新）：工具表依頁面、`withPage`、Dispatcher 擋非鴨子終端、終端 ID 換掉時跟著換、`announcing` 才 confirmed、讀不到 `announcing` 是 unconfirmed、地點對照的格式檢查與熱重讀、說明帶叫法並標成使用者資料、`data.place_name` | 10 passed |
-| `tests/integration-duck.test.ts`：go_to 讀回 `announcing`／`departing`、晚到的 ack、9 個新原因的說法與 `duck_reason` | 通過 |
-| 全套（`TZ=UTC npx vitest run`） | 3925 passed，4 skipped |
+| `tests/integration-duck.test.ts`：go_to 讀回 `announcing`／`departing`、讀回時已出發的訊息、晚到的 ack、10 個新原因的說法與 `duck_reason` | 通過 |
+| 全套（`TZ=UTC npx vitest run`） | 3927 passed，4 skipped |
 
 驗證層級：單元與整合測試，對面是標示 mock 的 TypeScript 假鴨子。**沒有對實機鴨子跑、沒有真的語音模型、頁面沒有在瀏覽器裡跑過**。
 
