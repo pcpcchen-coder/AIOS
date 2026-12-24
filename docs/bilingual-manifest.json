@@ -554,6 +554,13 @@
       "translationSha256": "10461642bdd41c09caafef3cad273bcee7aee368bb7262cb67844e8a0031ddb0"
     },
     {
+      "source": "docs/validation/duck-memory-honest-2026-12-24.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-memory-honest-2026-12-24.en.md",
+      "sourceSha256": "f392e30331406990d2b9889c0f6e61d89aea65f6b0b612e2884199df21ebfc01",
+      "translationSha256": "4e73c0687e6b960f3be227b1036c1b6dbc6da92c8df4d44b31f7f787f9fe51cf"
+    },
+    {
       "source": "docs/validation/duck-mission-speech-2026-12-24.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-mission-speech-2026-12-24.en.md",
