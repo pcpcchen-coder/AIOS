@@ -78,6 +78,8 @@ export interface MockDuckOptions {
   eventIds?: "unique" | "counter";
   /** 不回 heartbeat 的回聲（測往返時間量不到）。 */
   muteHeartbeatEcho?: boolean;
+  /** ADR-0033：hello 宣告 dock_power，並收下 dock_power 指令。預設不宣告（照 duckd 批 2 之前）。 */
+  dockPower?: boolean;
   log?: (line: string) => void;
 }
 
@@ -213,6 +215,7 @@ export class MockDuck {
       ...(this.options.speechEmotions ? { speech_emotions: this.options.speechEmotions } : {}),
       ...(this.options.wakeSilenceS !== undefined ? { wake_silence_s: this.options.wakeSilenceS as number } : {}),
       sounds: this.options.sounds ?? [],
+      ...(this.options.dockPower ? { dock_power: true } : {}),
     });
   }
 
@@ -516,7 +519,8 @@ export class MockDuck {
         this.failMission("cancelled");
         return { status: "accepted" };
       case "dock_power":
-        // ADR-0033：mock 鴨子沒有宣告 dock_power，照 duckd 批 2 之前的行為回 unsupported。
+        if (this.options.dockPower) return { status: "accepted" };
+        // 沒有宣告 dock_power 時照 duckd 批 2 之前的行為回 unsupported。
         return this.reject("unsupported", "dock_power: not implemented in mock");
     }
   }

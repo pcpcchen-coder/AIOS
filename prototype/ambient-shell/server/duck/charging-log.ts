@@ -66,6 +66,8 @@ const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
 export class ChargingLog {
   readonly file: string;
   private open: Open | null = null;
+  /** 最近一次離座的時間；依據比它早的 drawing 是離座前的舊讀值，不開新的一段。 */
+  private undockedAtMs: number | null = null;
   private readonly now: () => number;
 
   constructor(private readonly options: ChargingLogOptions) {
@@ -89,6 +91,8 @@ export class ChargingLog {
     const o = this.open;
     if (report.state === "drawing") {
       if (!o) {
+        const oldest = report.evidence_age_s ?? age;
+        if (this.undockedAtMs !== null && (oldest === null || now - oldest * 1000 <= this.undockedAtMs)) return null;
         this.open = {
           startMs: readingMs,
           lastDrawingMs: readingMs,
@@ -124,6 +128,7 @@ export class ChargingLog {
 
   /** 鴨子回報離座（回充流程或導航）。 */
   undocked(duck: DuckVoltage): ChargingRecord | null {
+    this.undockedAtMs = this.now();
     return this.open ? this.close("undocked", duck) : null;
   }
 

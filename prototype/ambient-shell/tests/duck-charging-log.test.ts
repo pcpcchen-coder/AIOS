@@ -26,6 +26,20 @@ const unknown: DockPowerParams = { state: "unknown", watts: null, plug_on: null,
 const reading = (observedAt: number, energyKwh: number | null = null): PlugReading => ({ available: true, plugOn: true, watts: null, energyKwh, ageS: 2, observedAt, source: "tuya-lan" });
 
 describe("ChargingLog", () => {
+  it("離座後還沒過期的舊 drawing 不開新的一段；依據在離座之後的才算", () => {
+    const { clock, log } = setup();
+    log.observe(drawing(13), reading(1), { voltageV: 7.4 });
+    clock.now += 60_000;
+    expect(log.undocked({ voltageV: 7.8 })?.end_reason).toBe("undocked");
+    clock.now += 10_000;
+    log.observe({ ...drawing(13, 5), evidence_age_s: 40 }, reading(2), { voltageV: 7.8 }); // 兩筆依據裡舊的那筆在離座前
+    expect(log.charging).toBe(false);
+    clock.now += 60_000;
+    log.observe({ ...drawing(13, 5), evidence_age_s: 40 }, reading(3), { voltageV: 7.8 });
+    expect(log.charging).toBe(true);
+    expect(log.list()).toHaveLength(1);
+  });
+
   it("一段充電：drawing 開始、idle 結束，寫一行摘要（0600），同一筆讀值不重複算", () => {
     const { dir, clock, log } = setup();
     log.observe(drawing(13), reading(1, 1.0), { voltageV: 7.4 }, true);
@@ -85,6 +99,7 @@ describe("ChargingLog", () => {
     clock.now += 300_000;
     log.observe(drawing(13, 2, "lan"), reading(301), { voltageV: 7.8 });
     expect(log.undocked({ voltageV: 7.9 })).toMatchObject({ end_reason: "undocked", source: "mixed" });
+    clock.now += 60_000;
     log.observe(drawing(13), reading(400), { voltageV: 7.6 });
     expect(log.shutdown({ voltageV: null })).toMatchObject({ end_reason: "still_charging" });
     expect(log.undocked({ voltageV: null })).toBeNull();
