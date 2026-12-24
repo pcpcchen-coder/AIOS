@@ -216,7 +216,7 @@ This section is generated from the capability catalog (server/integrations/catal
 |---|---|---|---|
 | Duck | 「鴨子現在怎麼樣？」「鴨子有連線嗎？」 | Checks the duck's status and which capabilities it can use right now. | Requires realtime; the duck must be powered on and connected to Nous. |
 | Duck | 「鴨子停」「鴨子不要動」 | Stops the duck right away. | Requires realtime; the duck must be powered on and connected to Nous. |
-| Duck | 「鴨子看左邊」「鴨子抬頭」 | Turns the duck's head toward a direction. | Requires realtime; the duck must be powered on and connected to Nous. |
+| Duck | 「鴨子看左邊」「向右看」「往右看一點」「鴨子抬頭」「看前面」 | Turns the duck's head toward a direction (left and right are the duck's own). | Requires realtime; the duck must be powered on and connected to Nous. |
 | Duck | 「鴨子點點頭」「鴨子搖頭」 | Makes the duck nod, shake its head or play another pre-recorded gesture. | Requires realtime; the duck must be powered on and connected to Nous. |
 | Duck | 「鴨子笑一個」「鴨子做個好奇的表情」 | Changes the expression on the duck's eyes. | Requires realtime; the eye displays must be installed. |
 | Duck | 「鴨子看著我」「鴨子不要一直看我」 | Makes the duck's head follow a face or a voice, or stops following. | Requires realtime; needs a camera (faces) or a microphone array (voices). |

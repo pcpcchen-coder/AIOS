@@ -62,6 +62,8 @@ export interface MockDuckOptions {
   ackDelayMs?: (command: CommandMessage) => number;
   /** 強制拒絕某些指令（測拒絕原因）。 */
   reject?: (command: CommandMessage) => AckReason | null;
+  /** 強制拒絕並帶 duckd 的 detail／cause（ADR-0034：測頭沒出力、休息時段的說法）。detail 前面會加「mock: 」。 */
+  rejectWith?: (command: CommandMessage) => { reason: AckReason; detail?: string; cause?: string } | null;
   /** 以暫停狀態啟動（第一個 walk 之前要 resume）。 */
   startPaused?: boolean;
   /** 模擬時間的倍率：動作、任務的時間除以它（測試用）。 */
@@ -371,6 +373,8 @@ export class MockDuck {
   private handle(command: CommandMessage): Omit<AckMessage, "protocol_version" | "type" | "sent_at_ms" | "request_id"> {
     const forced = this.options.reject?.(command);
     if (forced) return this.reject(forced, "forced by test scenario");
+    const custom = this.options.rejectWith?.(command);
+    if (custom) return { ...this.reject(custom.reason, custom.detail), ...(custom.cause ? { cause: custom.cause } : {}) } as ReturnType<MockDuck["reject"]>;
     const params = command.params ?? {};
     const action: DuckAction = command.action;
     for (const cap of capabilitiesFor(action, params)) {

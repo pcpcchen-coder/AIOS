@@ -1,0 +1,184 @@
+import type { DuckLink, LinkSnapshot } from "./link.ts";
+import { HEAD_JOINTS, type AckMessage, type Capabilities } from "../../shared/duck-link.ts";
+import type { ReadbackContext, ReadbackVerdict } from "./exec.ts";
+import { lookReadback } from "./exec.ts";
+import { DUCK_TEXT } from "./text.ts";
+
+// ADR-0034（Open_Duck_Mini）：用說的轉頭。
+// 1. 方向＋幅度換成絕對弧度（換算在 Nous adapter，鴨子協定不變）。左右一律是「鴨子自己的」左右（使用者 2026-12-24：
+//    「鴨子自己的右邊」）：右＝負的 head_yaw，照 duckd 的慣例（2026-11-26 實機確認 head_yaw 正＝往鴨子的左、head_pitch 正＝抬頭）。
+// 2. 頭停放中或沒出力（duckd 把 capability head 報成 unsupported）時，說出真正的原因，不說成「沒有這項能力」；
+//    頭會在對話時自己接手的情況，先等一下再送。
+// 3. 沒到位不算好了；被夾限時照實說只轉到哪裡。
+
+export const LOOK_DIRECTIONS = ["left", "right", "up", "down", "center"] as const;
+export type LookDirection = (typeof LOOK_DIRECTIONS)[number];
+export const LOOK_AMOUNTS = ["a_little", "normal", "max"] as const;
+export type LookAmount = (typeof LOOK_AMOUNTS)[number];
+
+/** 左右的幅度（度）。B 線建議值，使用者還沒定（ADR-0034 §6.2 第 1 題）；未在實機校準。改這裡就好。 */
+export const LOOK_AMOUNT_DEG: Readonly<Record<LookAmount, number>> = { a_little: 15, normal: 30, max: 45 };
+/** 上下的幅度（度）。頭往上最多約 17°（duckd 上限），用左右那組會每次「抬頭」都被夾限；一般值照 duckd 內建動作 look_up 的 15°。未校準。 */
+export const LOOK_PITCH_DEG: Readonly<Record<LookAmount, number>> = { a_little: 8, normal: 15, max: 20 };
+/** 頭會在對話時自己接手（停放中、或「對話時讓頭出力」開著）時，最多等這麼久再送。 */
+export const HEAD_ENGAGE_WAIT_MS = 3_000;
+/** duckd 頭部限速的預設值（30°/s，`head.speed_deg_s`）：用來估轉到位要多久、ttl 要給多長。 */
+export const DUCKD_HEAD_SPEED_RAD_S = (30 * Math.PI) / 180;
+/** duckd 現在的 LOOK_HOLD_S（到位後再停 3 s 才交還）。鴨子在 ack.applied 帶 hold_s 時以它為準（#330）。 */
+export const DUCKD_LOOK_HOLD_S = 3;
+/** applied 和送出前的角度差不到這個值，又被夾限：已經在鴨子能轉到的最遠處（A 線 2026-12-24 建議 3°）。 */
+export const AT_LIMIT_RAD = (3 * Math.PI) / 180;
+
+const rad = (deg: number) => (deg * Math.PI) / 180;
+const deg = (r: number) => Math.round((r * 180) / Math.PI);
+const JOINT_KEYS = ["neck_pitch", "head_pitch", "head_yaw", "head_roll"] as const;
+
+export type LookPlan = { params: Record<string, number> } | { refuse: string };
+
+/** 工具參數 → duck-link look 的 params（絕對弧度）。 */
+export function planLook(args: Record<string, unknown>): LookPlan {
+  const joints: Record<string, number> = {};
+  for (const k of JOINT_KEYS) if (typeof args[k] === "number") joints[k] = args[k] as number;
+  const duration: Record<string, number> = typeof args.duration_s === "number" ? { duration_s: args.duration_s } : {};
+  const direction = args.direction as LookDirection | undefined;
+  if (direction === undefined) {
+    if (args.amount !== undefined || args.degrees !== undefined) return { refuse: DUCK_TEXT.lookNeedsDirection };
+    if (!Object.keys(joints).length) return { refuse: DUCK_TEXT.lookNeedsJoint };
+    return { params: { ...joints, ...duration } };
+  }
+  if (Object.keys(joints).length) return { refuse: DUCK_TEXT.lookMixed };
+  if (direction === "center") return { params: { head_yaw: 0, head_pitch: 0, head_roll: 0, ...duration } };
+  const table = direction === "up" || direction === "down" ? LOOK_PITCH_DEG : LOOK_AMOUNT_DEG;
+  const amountDeg = typeof args.degrees === "number" ? args.degrees : table[(args.amount as LookAmount | undefined) ?? "normal"];
+  const value = rad(amountDeg);
+  const params: Record<string, number> =
+    direction === "left" ? { head_yaw: value } : direction === "right" ? { head_yaw: -value } : direction === "up" ? { head_pitch: value } : { head_pitch: -value };
+  return { params: { ...params, ...duration } };
+}
+
+/** 依目前頭的角度估轉到位要多久（秒）；讀不到目前角度時當成要轉 90°。 */
+export function estimateLookSeconds(snapshot: LinkSnapshot, params: Record<string, number>): number {
+  const head = snapshot.state?.head;
+  let worst = 0;
+  for (const k of JOINT_KEYS) {
+    const target = params[k];
+    if (typeof target !== "number") continue;
+    const now = head?.[k];
+    worst = Math.max(worst, typeof now === "number" ? Math.abs(target - now) : Math.PI / 2);
+  }
+  return worst / DUCKD_HEAD_SPEED_RAD_S;
+}
+
+/** ttl：要蓋住轉到位的時間（duckd 在 ttl 到時把頭停在當下的位置），再多 1 s。 */
+export function lookTtlMs(snapshot: LinkSnapshot, params: Record<string, number>): number {
+  const seconds = Math.max(typeof params.duration_s === "number" ? params.duration_s : 0, estimateLookSeconds(snapshot, params));
+  return Math.min(60_000, Math.round((seconds + 1) * 1000));
+}
+
+export type HeadBlock = "parked" | "auto_engage" | "no_auto_engage" | "other";
+
+/** duckd 的 capability head 為什麼是 unsupported（比對 duckd core.py 的英文原因字串；#330 的 ack.cause 上線前的過渡做法）。 */
+export function headBlock(cap: Capabilities["head"]): HeadBlock | null {
+  if (!cap || cap.status !== "unsupported") return null;
+  const reason = cap.reason ?? "";
+  if (reason.startsWith("head parked")) return "parked";
+  if (reason.includes("auto engage on conversation is on")) return "auto_engage";
+  if (reason.includes("auto engage on conversation is off")) return "no_auto_engage";
+  return "other";
+}
+
+function headCapability(snapshot: LinkSnapshot): Capabilities["head"] {
+  return (snapshot.state?.capabilities ?? snapshot.hello?.capabilities ?? {}).head;
+}
+
+/** 等到頭不再是 unsupported（或逾時、中止）。fresh：不看手上這則 state（可能已經過時），要等下一則。 */
+export function waitHeadMovable(link: DuckLink, timeoutMs: number, signal?: AbortSignal, fresh = false): Promise<boolean> {
+  if (!fresh && headBlock(headCapability(link.snapshot())) === null) return Promise.resolve(true);
+  if (timeoutMs <= 0 || signal?.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      off();
+      signal?.removeEventListener("abort", onAbort);
+      resolve(ok);
+    };
+    const onAbort = () => finish(false);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    const off = link.onState(() => {
+      if (headBlock(headCapability(link.snapshot())) === null) finish(true);
+    });
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/** 頭不能動時給模型的話（不是「沒有這項能力」）。 */
+export function headBlockText(block: HeadBlock): string {
+  if (block === "parked" || block === "auto_engage") return DUCK_TEXT.headNotUpYet;
+  if (block === "no_auto_engage") return DUCK_TEXT.headAutoEngageOff;
+  return DUCK_TEXT.headUnavailable;
+}
+
+export type LookReject = "head_not_engaged" | "head_engaging" | "head_releasing" | "rest_period";
+
+/** duckd 拒絕 look 的細原因：先看 #330 的 ack.cause，沒有再比對 duckd 的 detail 字串。 */
+export function lookRejectCause(ack: AckMessage): LookReject | null {
+  if (ack.reason !== "unsupported") return null;
+  const cause = (ack as AckMessage & { cause?: unknown }).cause;
+  if (cause === "head_not_engaged" || cause === "head_engaging" || cause === "head_releasing" || cause === "rest_period") return cause;
+  const detail = ack.detail ?? "";
+  if (detail.includes("rest period")) return "rest_period";
+  if (detail.includes("being released")) return "head_releasing";
+  if (detail.includes("head is not engaged")) return "head_not_engaged";
+  return null;
+}
+
+export function lookRejectText(cause: LookReject): string {
+  if (cause === "rest_period") return DUCK_TEXT.headRestPeriod;
+  if (cause === "head_releasing") return DUCK_TEXT.headReleasing;
+  return DUCK_TEXT.headNotUpYet;
+}
+
+function appliedDeg(ack: AckMessage): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const joint of HEAD_JOINTS) {
+    const v = ack.applied?.[joint];
+    if (typeof v === "number") out[joint] = deg(v);
+  }
+  return out;
+}
+
+/**
+ * look 的回讀（包住 lookReadback）：
+ *   到位、沒被夾限                → confirmed「轉到位了」
+ *   到位、被夾限                  → confirmed，但說只轉到鴨子能到的位置（data.applied_deg）
+ *   被夾限、而且幾乎沒動（< 3°）   → confirmed，at_limit：說已經轉到底了
+ *   時限內沒到位（還在轉或沒讀到）→ unconfirmed，不能說好了
+ * 另外帶 data.hold_s：到位後頭會停幾秒才回到原本的姿勢（鴨子沒在 applied 帶 hold_s 時用 duckd 現況估，hold_estimated）。
+ */
+export function lookResultReadback(params: Record<string, number>, ttlMs: number) {
+  return async (ctx: ReadbackContext): Promise<ReadbackVerdict | "link_lost" | "aborted"> => {
+    const verdict = await lookReadback(ctx, params);
+    if (verdict === "link_lost" || verdict === "aborted") return verdict;
+    const applied = ctx.ack.applied ?? {};
+    const hold = typeof applied.hold_s === "number" ? { hold_s: applied.hold_s } : { hold_s: Math.round(Math.max(ttlMs / 1000, (typeof applied.duration_s === "number" ? applied.duration_s : 0) + DUCKD_LOOK_HOLD_S)), hold_estimated: true };
+    const extra = { applied_deg: appliedDeg(ctx.ack), ...hold };
+    const reached = (verdict.data as { reached?: unknown } | undefined)?.reached === true;
+    if (verdict.status === "confirmed" && reached) {
+      if (ctx.ack.clamped) {
+        const moved = JOINT_KEYS.reduce((m, k) => {
+          const target = applied[k];
+          const before = ctx.before?.head?.[k];
+          return typeof target === "number" && typeof before === "number" ? Math.max(m, Math.abs(target - before)) : typeof target === "number" ? Infinity : m;
+        }, 0);
+        if (moved < AT_LIMIT_RAD) return { status: "confirmed", message: DUCK_TEXT.lookAtLimit, data: { ...verdict.data, ...extra, at_limit: true } };
+        return { status: "confirmed", message: DUCK_TEXT.lookReachedClamped, data: { ...verdict.data, ...extra } };
+      }
+      return { status: "confirmed", message: DUCK_TEXT.lookReached, data: { ...verdict.data, ...extra } };
+    }
+    if (verdict.status === "confirmed") return { status: "unconfirmed", message: DUCK_TEXT.lookMoving, data: { ...verdict.data, ...extra } };
+    return { ...verdict, data: { ...verdict.data, ...extra } } as ReadbackVerdict;
+  };
+}
