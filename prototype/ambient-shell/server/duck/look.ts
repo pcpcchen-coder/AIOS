@@ -18,7 +18,7 @@ export type LookAmount = (typeof LOOK_AMOUNTS)[number];
 
 /** 左右的幅度（度）。使用者 2026-12-24 決定（「都照建議」，ADR-0034 §6.2）；未在實機校準。改這裡就好。 */
 export const LOOK_AMOUNT_DEG: Readonly<Record<LookAmount, number>> = { a_little: 15, normal: 30, max: 45 };
-/** 上下的幅度（度）。B 線定的預設值，使用者沒有另外決定。頭往上最多約 17°（duckd 上限），用左右那組會每次「抬頭」都被夾限；一般值照 duckd 內建動作 look_up 的 15°。未校準。 */
+/** 上下的幅度（度）。B 線定的預設值，使用者沒有另外決定。頭往上的上限由使用者在鴨子設定頁決定（2026-12-24 實機是 +30°，對話姿勢 +20°），不要在這裡寫死；一般值照 duckd 內建動作 look_up 的 15°。未校準。 */
 export const LOOK_PITCH_DEG: Readonly<Record<LookAmount, number>> = { a_little: 8, normal: 15, max: 20 };
 /** 鴨子說頭還沒出力時，最多等這麼久再送一次。 */
 export const HEAD_ENGAGE_WAIT_MS = 3_000;
@@ -34,11 +34,26 @@ const JOINT_KEYS = ["neck_pitch", "head_pitch", "head_yaw", "head_roll"] as cons
 export type LookPlan = { params: Record<string, number>; relative?: true } | { refuse: string };
 
 /**
- * 工具參數 → duck-link look 的 params。一般是絕對弧度；more（「再往右一點」）是相對位移：
+ * 工具參數 → duck-link look 的 params。一般是絕對弧度；more（「再往右一點」）和「抬頭」是相對位移：
  * 鴨子宣告 hello.look_relative 就送 relative，舊的鴨子用目前讀到的角度換算成絕對弧度（讀不到就不送）。
+ * 「抬頭」：對話中頭本來就抬著（duckd 的 talk_pitch，實機設 +20°），送絕對 +15° 反而會低下去，所以從現在的位置往上；
+ * 舊的鴨子又讀不到角度時退回絕對角度。到頂時鴨子會夾限，由 lookResultReadback 照 applied 說只到哪裡，或已經在最遠處。
+ * 「看前面」：只把左右與側傾轉回 0。頭抬著時不送俯仰（送 0 會把對話姿勢的 +20° 壓低）；頭低著（讀得到而且 < 0）才抬回水平。
  */
 export function planLook(args: Record<string, unknown>, snapshot?: LinkSnapshot): LookPlan {
-  if (args.more !== true) return planAbsolute(args);
+  if (args.more !== true) {
+    const plan = planAbsolute(args);
+    if (args.direction === "center" && !("refuse" in plan)) {
+      const head = snapshot?.state?.head;
+      const lowered = typeof head?.head_pitch === "number" && (head.age_ms ?? 0) <= 1_000 && head.head_pitch < 0;
+      return lowered ? { params: { ...plan.params, head_pitch: 0 } } : plan;
+    }
+    if (args.direction !== "up" || "refuse" in plan) return plan;
+    if (snapshot?.hello?.look_relative === true) return { ...plan, relative: true };
+    const now = snapshot?.state?.head;
+    if (typeof now?.head_pitch !== "number" || (now.age_ms ?? 0) > 1_000) return plan;
+    return { params: { ...plan.params, head_pitch: now.head_pitch + plan.params.head_pitch! } };
+  }
   const direction = args.direction as LookDirection | undefined;
   if (direction === undefined || direction === "center") return { refuse: DUCK_TEXT.lookMoreNeedsDirection };
   // 「再往右」沒說多少時當成一點（左右 15 度：使用者 2026-12-24 同意，整合線轉述）。
@@ -67,7 +82,7 @@ function planAbsolute(args: Record<string, unknown>): LookPlan {
     return { params: { ...joints, ...duration } };
   }
   if (Object.keys(joints).length) return { refuse: DUCK_TEXT.lookMixed };
-  if (direction === "center") return { params: { head_yaw: 0, head_pitch: 0, head_roll: 0, ...duration } };
+  if (direction === "center") return { params: { head_yaw: 0, head_roll: 0, ...duration } };
   const table = direction === "up" || direction === "down" ? LOOK_PITCH_DEG : LOOK_AMOUNT_DEG;
   const amountDeg = typeof args.degrees === "number" ? args.degrees : table[(args.amount as LookAmount | undefined) ?? "normal"];
   const value = rad(amountDeg);
