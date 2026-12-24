@@ -7,101 +7,27 @@ import { loadConfig } from "../server/config.ts";
 import { DUCK_TOOL } from "../server/integrations/adapters/duck.ts";
 import { DUCK_SENTENCES, isMemoryWrite } from "../server/memory/duck-voice.ts";
 import { DuckNoMemoryPort } from "../server/memory/duck-no-memory.ts";
-import { confirmLine, LiveMemoryBinding, type LiveCallPort, type RevokeWhy } from "../server/memory/live.ts";
-import type { MemoryContext } from "../server/memory/service.ts";
 import { buildLiveInstructions, buildRealtimeInstructions } from "../server/realtime.ts";
-import type { MemoryFactView } from "../shared/memory.ts";
-import type { LiveCoreEvent } from "../shared/realtime-route.ts";
 import schema from "../shared/duck-link.v0.schema.json" with { type: "json" };
+import { advance, DUCK, FakeCall, facts, hear, line, readLast, refused, rememberOnDuck, say, startCall, typedContext } from "./fixtures/duck-memory.ts";
 import { ctx as duckCtx, rig } from "./fixtures/duck-rig.ts";
 import { realLockAvailable } from "./fixtures/memory-lock.ts";
-import { CLAUDE, CODEX, OPENAI_RT, enable, harness, manage, req, type Harness } from "./fixtures/memory-service.ts";
+import { CLAUDE, CODEX, OPENAI_RT, enable, harness, type Harness } from "./fixtures/memory-service.ts";
 
 // DUCK-MEM-1（NOUS_MEMORY_ROUTES 列出 duck）：沒有畫面的鴨子終端上，記憶的結果一律照實念出；沒有記憶時模型不能說記住了。
 // 驗證層級：fixture。真 AES-GCM 快照與 Mac／flock 檔案鎖、假時鐘、假通話（FakeCall 只記下送給模型的句子與送給頁面的事件）。
 // 「模型照念核心的句子」是假設：這裡驗的是核心送出什麼、什麼時候送，不是真的語音模型會怎麼說。人物與內容全部虛構。
 
-const DUCK = "duck";
 const CANARY = "鴨記憶canary7Q3Z";
 let dir: string, key: Buffer;
 const open: Harness[] = [];
 function make(extra: Partial<Parameters<typeof harness>[0]> = {}): Harness {
-  const h = harness({ dir, key, live: CODEX, ...extra });
+  const h = harness({ dir, key, live: CODEX, duckTerminal: DUCK, ...extra });
   open.push(h);
   return h;
 }
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "nous-duck-memory-")); key = randomBytes(32); });
 afterEach(async () => { await Promise.all(open.splice(0).map(h => h.close())); rmSync(dir, { recursive: true, force: true }); });
-
-class FakeCall implements LiveCallPort {
-  readonly closed: Promise<void>;
-  private resolveClosed!: () => void;
-  active = true;
-  readonly injected: { channel: string; text: string }[] = [];
-  readonly events: LiveCoreEvent[] = [];
-  readonly revokes: { why: RevokeWhy; rebuild: boolean }[] = [];
-  constructor() { this.closed = new Promise(r => (this.resolveClosed = r)); }
-  inject(channel: "speakable" | "commentary", text: string): void { if (this.active) this.injected.push({ channel, text }); }
-  emit(event: LiveCoreEvent): void { if (this.active) this.events.push(event); }
-  async revokeMemory(why: RevokeWhy, rebuild: boolean): Promise<void> { this.revokes.push({ why, rebuild }); this.end(); }
-  hold(_active: boolean): void {}
-  end(): void { this.active = false; this.resolveClosed(); }
-  spoken(): string[] { return this.injected.filter(x => x.channel === "speakable").map(x => x.text); }
-  openCards(): string[] {
-    const open = new Set<string>();
-    for (const e of this.events) if (e.kind === "memory_card") { if (e.open) open.add(e.card); else open.delete(e.card); }
-    return [...open];
-  }
-}
-
-const line = (sentence: string) => confirmLine(sentence);
-const refused = (tail: string) => line(`沒有記住：${tail}`);
-
-async function startCall(h: Harness, options: { page?: string; route?: "live" | "api_key"; screenless?: boolean } = {}) {
-  const page = options.page ?? DUCK;
-  const screenless = options.screenless ?? page === DUCK;
-  const base = { lookToTalk: false, rebuild: false, now: () => h.clock.now, page, ...(screenless ? { screenless: true } : {}) };
-  const binding: LiveMemoryBinding = options.route === "api_key" ? h.service.openVoice("api_key", base) : h.service.openLive(base);
-  const call = new FakeCall();
-  let block: string | null = null;
-  let active = false;
-  await binding.connect(async (b, _s, memoryActive) => { block = b; active = memoryActive; binding.bind(call); return call; });
-  binding.started();
-  return { binding, call, block: block as string | null, active };
-}
-async function say(b: LiveMemoryBinding | DuckNoMemoryPort, text: string, h: Harness) {
-  b.onUserFinal(text, h.clock.now);
-  if (b instanceof LiveMemoryBinding) await b.idle();
-}
-const hear = (b: LiveMemoryBinding | DuckNoMemoryPort, text: string, h: Harness) => b.onAssistantFinal(text, h.clock.now);
-const advance = (h: Harness, ms: number) => { h.clock.now += ms; };
-
-async function facts(h: Harness, subject?: string | null): Promise<MemoryFactView[]> {
-  const token = await manage(h);
-  const list = await h.call({ op: "list", token, ...(subject !== undefined ? { subject } : {}) });
-  return list.facts as MemoryFactView[];
-}
-/** Mac 主視窗打字的一輪：回傳這一輪帶給模型的記憶。 */
-async function typedContext(h: Harness, question: string): Promise<string[]> {
-  const id = req();
-  const t = await h.turn(question, id);
-  const chat = t.chat as { text: string; memory_turn: string | null } | null;
-  return h.service.withChat({ nonce: chat?.memory_turn, requestId: id, lastUser: chat?.text ?? "", target: CLAUDE }, async (c: MemoryContext) => c.facts.map(f => f.text));
-}
-/** 模型照念最後一句核心送出的句子（「」裡那一句）。 */
-function readLast(b: LiveMemoryBinding, call: FakeCall, h: Harness): void {
-  const last = call.spoken().at(-1) ?? "";
-  hear(b, last.match(/「(.*)」/)?.[1] ?? last, h);
-}
-async function rememberOnDuck(h: Harness, sentence: string) {
-  const live = await startCall(h);
-  await say(live.binding, sentence, h);
-  advance(h, 2500);
-  readLast(live.binding, live.call, h);
-  advance(h, 2000);
-  await say(live.binding, "確認記住", h);
-  return live;
-}
 
 describe("DUCK-MEM-1 flag", () => {
   it("NOUS_MEMORY_ROUTES accepts duck (default off)", () => {
@@ -118,22 +44,22 @@ describe("DUCK-MEM-1 flag", () => {
 });
 
 describe.skipIf(!realLockAvailable)("DUCK-MEM-1 remember on the duck: only a saved receipt says 「已記住」", () => {
-  it("remember → question → 確認記住 → saved under the selected person → 「已記住。」; a claim before that is corrected without the screen", async () => {
+  it("remember → question → 確認記住 → saved as household (DUCK-MEM-2: the person picked on the Mac does not apply) → 「已記住。」; a claim before that is corrected without the screen", async () => {
     const h = make();
     await enable(h, "Amy", [CLAUDE, CODEX]);
     const live = await startCall(h);
     await say(live.binding, `記住，我週末不用叫我起床${CANARY}`, h);
-    expect(live.call.spoken().at(-1)).toBe(line(`要記住：週末不用叫我起床${CANARY}，記在 Amy 名下。請說『確認記住』。`));
+    expect(live.call.spoken().at(-1)).toBe(line(`要記住：週末不用叫我起床${CANARY}，記在全家共用。請說『確認記住』。`));
     // 模型搶先說記住了：核心念更正（不提畫面）。
     advance(h, 1000);
     hear(live.binding, "好的，我記住了。", h);
     expect(live.call.spoken().at(-1)).toBe(line(DUCK_SENTENCES.claim));
-    expect((await facts(h)).length).toBe(0);
+    expect((await facts(h, null)).length).toBe(0);
     advance(h, 1000);
-    hear(live.binding, `要記住：週末不用叫我起床${CANARY}，記在 Amy 名下。請說『確認記住』。`, h);
+    hear(live.binding, `要記住：週末不用叫我起床${CANARY}，記在全家共用。請說『確認記住』。`, h);
     advance(h, 2000);
     await say(live.binding, "確認記住", h);
-    expect((await facts(h)).map(f => f.text)).toEqual([`週末不用叫我起床${CANARY}`]);
+    expect((await facts(h, null)).map(f => f.text)).toEqual([`週末不用叫我起床${CANARY}`]);
     expect(live.call.spoken().at(-1)).toBe(line("已記住。"));
     // 頁面（鴨子的瀏覽器）收到的事件只有卡片 ID、筆數與固定句，沒有內容。
     expect(JSON.stringify(live.call.events)).not.toContain(CANARY);
@@ -209,7 +135,7 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-1 honest failures on the duck (spo
     expect(live.call.spoken()).toEqual([refused("這種通話現在不能用記憶。")]);
     expect(live.call.openCards()).toEqual([]);
     await say(live.binding, "確認記住", h);
-    expect((await facts(h)).length).toBe(0);
+    expect((await facts(h, null)).length).toBe(0);
   });
 
   it("another call already carries memory (busy): spoken", async () => {
@@ -241,12 +167,12 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-1 honest failures on the duck (spo
     expect(live.call.spoken().at(-1)).toBe(line("這次沒有改動記憶：要等我問完，再說『確認記住』。"));
     // 念完之後超過 15 秒才說。
     advance(h, 1000);
-    hear(live.binding, "要記住：週末不用叫我起床，記在 Amy 名下。請說『確認記住』。", h);
+    hear(live.binding, "要記住：週末不用叫我起床，記在全家共用。請說『確認記住』。", h);
     advance(h, 16_000);
     await say(live.binding, "確認記住", h);
     expect(live.call.spoken().at(-1)).toBe(line(DUCK_SENTENCES.timeout));
     expect(live.call.openCards()).toEqual([]);
-    expect((await facts(h)).length).toBe(0);
+    expect((await facts(h, null)).length).toBe(0);
     // 轉述別人的事、敏感資料：念出拒絕的原因。
     advance(h, 10_000);
     await say(live.binding, "記住，媽媽不喝咖啡", h);
@@ -268,13 +194,13 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-1 honest failures on the duck (spo
     // 鴨子自己的喇叭剛念完這句，馬上被聽成「確認記住」（句子還沒念完、也還沒播完）：不採用。
     advance(h, 300);
     await say(live.binding, "確認記住", h);
-    expect((await facts(h)).length).toBe(0);
+    expect((await facts(h, null)).length).toBe(0);
     // 模型念完這一句、播完之後才說：採用。
     advance(h, 1000);
     readLast(live.binding, live.call, h);
     advance(h, 2000);
     await say(live.binding, "確認記住", h);
-    expect((await facts(h)).map(f => f.text)).toEqual(["週末不用叫我起床"]);
+    expect((await facts(h, null)).map(f => f.text)).toEqual(["週末不用叫我起床"]);
     expect(live.call.spoken().at(-1)).toBe(line("已記住。"));
   });
 

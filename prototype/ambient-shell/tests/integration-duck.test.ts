@@ -17,8 +17,8 @@ type Data = Record<string, any>;
 const data = (result: { data?: unknown }) => result.data as Data;
 
 describe("工具定義符合 AIOS 契約", () => {
-  it("20 個工具，ID、effect、時限、路徑、說明都合規", () => {
-    expect(DUCK_TOOLS).toHaveLength(20);
+  it("21 個工具，ID、effect、時限、路徑、說明都合規", () => {
+    expect(DUCK_TOOLS).toHaveLength(21);
     const ids = new Set<string>();
     for (const tool of DUCK_TOOLS) {
       expect(INTEGRATION_TOOL_ID.test(tool.id), tool.id).toBe(true);
@@ -33,17 +33,17 @@ describe("工具定義符合 AIOS 契約", () => {
       expect(tool.catalog.examples.length).toBeGreaterThan(0);
       ids.add(tool.id);
     }
-    expect(ids.size).toBe(20);
+    expect(ids.size).toBe(21);
     expect(Object.values(DUCK_TOOL).sort()).toEqual([...ids].sort());
     expect(DUCK_CATALOG).toMatchObject({ id: "duck", service: "duck", mock: "config" });
   });
 
-  it("第一階段啟用九個工具（DUCK-6 加了讀設定與改設定、ADR-0033 加了問電量）；DUCK-8 另外四個只給鴨子終端；開發用選項才全開", async () => {
+  it("第一階段啟用九個工具（DUCK-6 加了讀設定與改設定、ADR-0033 加了問電量）；DUCK-8 四個與短距離移動只給鴨子終端；開發用選項才全開", async () => {
     expect(DUCK_TOOLS.filter((t) => t.enabled && !t.pages).map((t) => t.id).sort()).toEqual(["app.duck.battery", "app.duck.express", "app.duck.gesture", "app.duck.look", "app.duck.settings_change", "app.duck.settings_get", "app.duck.status", "app.duck.stop", "app.duck.track"]);
     expect(DUCK_TOOLS.filter((t) => t.enabled && t.pages).map((t) => [t.id, t.pages])).toEqual([...DUCK_TERMINAL_TOOLS].map((id) => [id, ["duck"]]).sort((a, b) => DUCK_TOOLS.findIndex((t) => t.id === a[0]) - DUCK_TOOLS.findIndex((t) => t.id === b[0])));
     expect([...DUCK_STAGE1_TOOLS, ...DUCK_TERMINAL_TOOLS].every((id) => DUCK_TOOLS.some((t) => t.id === id))).toBe(true);
     r = await rig({ connect: false });
-    expect(new DuckAdapter(r.hub).tools().filter((t) => t.enabled)).toHaveLength(13);
+    expect(new DuckAdapter(r.hub).tools().filter((t) => t.enabled)).toHaveLength(14);
     expect(new DuckAdapter(r.hub, { terminal: "duck2" }).tools().filter((t) => t.pages).every((t) => t.pages!.join() === "duck2")).toBe(true);
     expect(new DuckAdapter(r.hub, { enableAllTools: true }).tools().every((t) => t.enabled)).toBe(true);
   });
@@ -251,14 +251,34 @@ describe("能力 unsupported 要如實回報", () => {
     expect(r.duck.received).toHaveLength(0);
   });
 
-  it("沒有足底開關（walk unsupported）：walk 與 go_to 都不送", async () => {
-    r = await rig({ duck: { capabilities: { walk: { status: "unsupported", reason: "feet switches not wired" } } } });
-    for (const [tool, args] of [[DUCK_TOOL.walk, { duration_s: 1 }], [DUCK_TOOL.goTo, { place: "dock" }], [DUCK_TOOL.returnHome, {}]] as const) {
+  it("拆腿版（walk unsupported）：walk 不送", async () => {
+    r = await rig({ duck: { capabilities: { walk: { status: "unsupported", reason: "no biped gait on the legless body" } } } });
+    const walk = await r.adapter.execute(DUCK_TOOL.walk, { duration_s: 1 }, ctx());
+    expect(walk.status).toBe("refused");
+    expect(data(walk).capability).toBe("walk");
+    expect(r.duck.received).toHaveLength(0);
+  });
+
+  it.each([[DUCK_TOOL.goTo, { place: "living_room" }, "go_to"], [DUCK_TOOL.returnHome, {}, "return_home"]] as const)("拆腿版：%s 用履帶走，不因為沒有 walk 就擋下", async (tool, args, action) => {
+    r = await rig({ duck: { capabilities: { walk: { status: "unsupported", reason: "no biped gait on the legless body" } } } });
+    expect((await r.adapter.execute(tool, args, ctx())).status).toBe("confirmed");
+    expect(r.duck.received.map((c) => c.action)).toEqual([action]);
+  });
+
+  it.each([
+    ["degraded", "place list only; voice go_to/return_home are off", { detail: "navigation_off" }, "用說的出發還沒打開"],
+    ["unsupported", "voice go_to and the place list are both off", { detail: "navigation_off" }, "用說的出發還沒打開"],
+    ["unsupported", "voice go_to and the place list are both off", { detail: "x", cause: "navigation_off" }, "用說的出發還沒打開"],
+    ["mock", undefined, { detail: "something else" }, "現在不能自己走過去"],
+  ] as const)("navigation 是 %s（%s）時叫它去某處：由鴨子回答，說出真的原因", async (status, reason, ack, text) => {
+    r = await rig({ duck: { capabilities: { navigation: { status, ...(reason ? { reason } : {}) } }, rejectWith: (c) => (c.action === "go_to" || c.action === "return_home" ? { reason: "unsupported", ...ack } : null) } });
+    for (const [tool, args] of [[DUCK_TOOL.goTo, { place: "living_room" }], [DUCK_TOOL.returnHome, {}]] as const) {
       const result = await r.adapter.execute(tool, args, ctx());
       expect(result.status, tool).toBe("refused");
-      expect(data(result).capability, tool).toBe("walk");
+      expect(result.message, tool).toContain(text);
+      expect(result.message, tool).not.toContain("硬體沒裝");
+      expect(data(result).detail, tool).toContain(ack.detail);
     }
-    expect(r.duck.received).toHaveLength(0);
   });
 
   it("能力中途變成 unsupported（capability_changed）之後也不送", async () => {

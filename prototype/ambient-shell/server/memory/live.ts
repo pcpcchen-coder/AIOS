@@ -9,7 +9,8 @@ import type { ContextLease, MemorySession } from "./boundary.ts";
 import { parseMemoryText, toTraditional, unselectPhrase } from "./parse.ts";
 import type { ContextFact } from "./retrieve.ts";
 import { MAIN_SOURCE } from "../../shared/terminal.ts";
-import { confirmPhrase, DUCK_SENTENCES, DuckHonesty, duckNoticeSentence, duckReceiptSentence, refusalOf } from "./duck-voice.ts";
+import { confirmPhrase, DUCK_SENTENCES, DuckHonesty, duckNoticeSentence, duckReceiptSentence, isMemoryWrite, refusalOf, type DuckRefusal } from "./duck-voice.ts";
+import { refersToPrevious, withPrevious } from "./duck-parse.ts";
 import { confirmLine, normalizeSpoken, type VoiceAction } from "./spoken.ts";
 
 // DUCK-MEM-1：這三個搬到 spoken.ts（duck-voice.ts 也要用，避免 live.ts ↔ duck-voice.ts 的 import 環），原名照舊從這裡匯出。
@@ -179,6 +180,8 @@ export const VOICE_CARDS_PER_MINUTE = 3;
  * （逐字稿在生成結束時就到，頁面可能還在播；1.8 秒是保守估計，Mac 第 5 步實測校正）。
  */
 export const CONFIRM_AFTER_MS = 1_800;
+/** DUCK-MEM-2：「把這件事記起來」往回找上一句的時限（使用者 2026-12-24 決定：30 秒內）。 */
+export const PREVIOUS_WINDOW_MS = 30_000;
 /** 助理逐字稿和核心問句的相似度門檻（二字片段 Dice 係數）：低於它就不算「問句念完」。 */
 export const QUESTION_MATCH = 0.75;
 
@@ -430,6 +433,8 @@ export interface LiveBindingOptions {
    * 模型自稱記住了念更正。沒有提供或 false 時和之前完全一樣。
    */
   screenless?: boolean;
+  /** DUCK-MEM-2：這段鴨子對話不能用記憶的原因（只影響念出的句子；不取用、不寫入由 MemoryService 執行）。 */
+  blocked?: () => "privacy" | "link" | null;
 }
 
 const SENTENCES = {
@@ -496,6 +501,8 @@ export class LiveMemoryBinding implements LiveMemoryPort {
   private heardWaiters: (() => void)[] = [];
   /** DUCK-MEM-1：沒有畫面的鴨子終端（options.screenless）才有；這通沒有記憶規則時用它照實說。 */
   private readonly honesty: DuckHonesty | null;
+  /** DUCK-MEM-2：使用者的上一句一般的話（只在鴨子終端記，只在記憶體）。 */
+  private previous: { text: string; at: number } | null = null;
 
   readonly route: VoiceRoute;
 
@@ -564,6 +571,11 @@ export class LiveMemoryBinding implements LiveMemoryPort {
 
   private text(template: string, ...values: string[]): string {
     return translate(template, this.locale, ...values);
+  }
+
+  /** DUCK-MEM-2：這通不能用記憶的原因（鴨子的隱私限制優先）。 */
+  private refusal(): DuckRefusal {
+    return this.options.blocked?.() ?? refusalOf(this.why);
   }
 
   /** 這一刻可以念與記憶有關的句子嗎：這通有記憶規則，而且目前範圍有這條路徑的同意（live：codex；api_key：openai_realtime）。 */
@@ -1202,7 +1214,7 @@ export class LiveMemoryBinding implements LiveMemoryPort {
 
   onAssistantFinal(text: string, at: number): void {
     if (this.passive) {
-      this.honesty?.assistant(text, at, refusalOf(this.why));
+      this.honesty?.assistant(text, at, this.refusal());
       return;
     }
     const norm = normalizeSpoken(text);
@@ -1224,7 +1236,7 @@ export class LiveMemoryBinding implements LiveMemoryPort {
     // 模型自稱記住了，但最近沒有成功回條：補一句系統通知（念核心送的句子不算）。沒有記憶規則的通話不插任何句子
     // （DUCK-MEM-1：鴨子終端例外，照實念更正）。
     if (!this.active) {
-      this.honesty?.assistant(text, at, refusalOf(this.why));
+      this.honesty?.assistant(text, at, this.refusal());
       return;
     }
     const readsInjected = this.injected.some((x) => at - x.at <= 30_000 && (norm.includes(x.text) || x.text.includes(norm)));
@@ -1250,7 +1262,7 @@ export class LiveMemoryBinding implements LiveMemoryPort {
     if (!call?.active || this.ended) return;
     if (this.passive) {
       // DUCK-MEM-1：這通完全不處理記憶（和 MEM-2 之前一樣），鴨子終端只多念一句「沒有記住：〈原因〉」。
-      this.honesty?.user(raw, at, refusalOf(this.why));
+      this.honesty?.user(raw, at, this.refusal());
       return;
     }
     const text = toTraditional(raw.trim());
@@ -1333,14 +1345,20 @@ export class LiveMemoryBinding implements LiveMemoryPort {
     }
     // MEM-3：另一張確認卡（MCP、家電）開著：先用純解析判斷這句是不是記憶指令；是的話只回固定句，不建立或取代任何卡
     // （不碰等待中的語音卡），請使用者先回答那張卡。
-    if (approvalOpen && isMemoryCommand(text)) {
+    if (approvalOpen && (isMemoryCommand(text) || (this.honesty && isMemoryWrite(text)))) {
       heard(false);
       call.emit({ kind: "memory_notice", message: "畫面上有另一張確認卡；請先回答那張卡，再說一次要記住或忘記的內容" });
       if (this.honesty) this.honesty.say(this.text(DUCK_SENTENCES.approvalOpen));
       return;
     }
     if (this.waitingCandidate && !this.candidate) this.afterGreeting(false);
-    const outcome = await this.service.voiceTurn(text, this.route, this.page);
+    // DUCK-MEM-2：「把這件事記起來」指使用者自己 30 秒內的上一句（助理的話不算）。兩句原話一起交給核心，照常先念內容再確認。
+    const previous = this.previous;
+    this.previous = null;
+    const refers = this.honesty !== null && refersToPrevious(text);
+    const source = refers && previous && speechStart - previous.at <= PREVIOUS_WINDOW_MS ? withPrevious(previous.text, text) : text;
+    const outcome = await this.service.voiceTurn(source, this.route, this.page);
+    if (this.honesty && !approvalAnswer && outcome.kind === "none") this.previous = { text, at };
     // 「我是 Y」取代了記憶預設選人、但沒有選到人（同名或不是既有人物）：照常補上目前範圍的記憶。
     if (outcome.kind !== "selected" && !this.lease && !this.waitingCandidate && !this.candidate && this.declined && selfIdentifies(text)) await this.attachNow();
     // MEM-4b：記憶指令（出卡或固定句）、「我是 X」（審查 minor 1）、確認卡開著時的確認或取消都不能當交辦原句；只有一般的話可以。
@@ -1355,7 +1373,7 @@ export class LiveMemoryBinding implements LiveMemoryPort {
         this.closeReplaced(outcome.replaced);
         this.service.voiceCancel(outcome.card);
       } else if (outcome.kind === "notice") call.emit({ kind: "memory_notice", message: outcome.message });
-      this.honesty.user(raw, at, refusalOf(this.why));
+      this.honesty.user(raw, at, this.refusal());
       return;
     }
     switch (outcome.kind) {

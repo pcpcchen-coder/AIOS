@@ -10,6 +10,7 @@ import { startDockPlug } from "./duck/dock-plug-service.ts";
 import { sendDuckPresence, sendDuckSpeechEmotion } from "./duck/exec.ts";
 import { DuckLinkHub } from "./duck/link.ts";
 import { DuckPlacesFile } from "./duck/places.ts";
+import { DuckPlacesEditor } from "./duck/places-editor.ts";
 import { DuckMissionSpeech } from "./duck/mission-speech.ts";
 import { CallDirectory } from "./call-directory.ts";
 import { isMoveText } from "./integrations/adapters/duck.ts";
@@ -57,6 +58,7 @@ import { MemoryStore, type MemorySecretBox } from "./memory/store.ts";
 import { claudeAccountKey, codexTarget, openaiRealtimeTarget } from "./providers.ts";
 import { MemoryBoundary } from "./memory/boundary.ts";
 import { DuckNoMemoryPort } from "./memory/duck-no-memory.ts";
+import { duckMemoryGate } from "./memory/duck-voice.ts";
 import type { LiveMemoryPort } from "./memory/live.ts";
 import { SealedVault, VaultError, type VaultFailure } from "./sealed-vault.ts";
 import type { MemoryLockProvider } from "./memory/store.ts";
@@ -379,6 +381,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // DUCK-9：語音出發任務的結果。通話名冊只在 NOUS_DUCK 打開時建立並傳給兩條路徑；關閉時兩條路徑和之前一樣。
   const duckCalls = duckLink ? new CallDirectory() : null;
   const duckPlaces = duckLink ? new DuckPlacesFile(config.configDir, isMoveText, (line) => log(line)) : null;
+  // 編輯頁（/duck-places）：完整網址（含這次啟動的鑰匙）只寫進設定目錄的 0600 檔。
+  const duckPlacesEditor = duckLink ? new DuckPlacesEditor({ dir: config.configDir, isText: isMoveText, link: duckLink }) : null;
   const duckMissions = duckLink && duckCalls && duckPlaces ? new DuckMissionSpeech({ link: duckLink, calls: duckCalls, terminal: config.duck.terminal, placeName: (place) => duckPlaces.spokenName(place), log }) : null;
   const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, ...(duckPlaces ? { duckPlaces } : {}), ...(duckMissions ? { duckMissions } : {}), ...(dockPlug ? { duckPower: dockPlug } : {}) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
   // PRO-2：CAL-1 有註冊時，認出行程擁有者（George）才說今天的行程（核心自己讀，不經模型）。
@@ -387,6 +391,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // DUCK-MEM-1：NOUS_MEMORY_ROUTES 列出 duck（而且 NOUS_DUCK 打開）時，鴨子終端頁面的通話是「沒有畫面」：記憶的結果照實念出、
   // 沒有記憶時模型不能說記住了（server/memory/duck-voice.ts）。沒列出時一律 false，兩條路徑和之前一個位元組都不差。
   const duckMemoryHonest = config.memoryRoutes.duck && config.duck.enabled;
+  // DUCK-MEM-2：鴨子的隱私模式（state.privacy_mode）。斷線或還沒收到 state 時不知道，鴨子的通話先不用記憶。
+  const duckGate = () => duckMemoryGate(duckLink?.snapshot());
   const duckScreenless = (page: string | undefined): boolean => duckMemoryHonest && page === config.duck.terminal;
   const realtime = new RealtimeBridge({
     apiKey: config.openaiApiKey,
@@ -427,7 +433,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     followUp: (sessionId: string) => proactive.followUp(sessionId),
     // MEM-4b：voice（受保護的語音交辦）只改 delegate_task 的處理，不影響說明與工具表。
     caller: (ctx, mem, voice) =>
-      new LiveToolCaller({ locale: ctx.locale, responses: codex, caps: () => ({ ...liveCaps(), memory: !!mem }), host: ctx.host, tasks: ctx.tasks, approval: ctx.approval, now: ctx.now, log, ...(mem ? { memory: mem } : {}), ...(voice ? { voice } : {}), ...(ail ? { integrations: { dispatcher: ail.dispatcher, sessionId: ctx.sessionId, ...(ctx.page ? { page: ctx.page } : {}) } } : {}) }),
+      new LiveToolCaller({ locale: ctx.locale, responses: codex, caps: () => ({ ...liveCaps(), memory: !!mem, ...(duckScreenless(ctx.page) ? { screenlessMemory: true } : {}) }), host: ctx.host, tasks: ctx.tasks, approval: ctx.approval, now: ctx.now, log, ...(mem ? { memory: mem } : {}), ...(voice ? { voice } : {}), ...(ail ? { integrations: { dispatcher: ail.dispatcher, sessionId: ctx.sessionId, ...(ctx.page ? { page: ctx.page } : {}) } } : {}) }),
     // MEM-2：每通通話一個記憶 binding（server/memory/live.ts）；瀏覽器版沒有記憶層。
     // MEM-3：頁面的確認卡（MCP、家電）開著時不開語音記憶卡（兩條路徑一致）。
     // DUCK-MEM-1：鴨子終端的通話帶 screenless；沒有記憶層（瀏覽器版）時鴨子終端改用 DuckNoMemoryPort（只照實說記不了）。
@@ -558,6 +564,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
         suggest: config.memoryRoutes.suggest,
         // MEM-5b：工作決定連到任務（NOUS_MEMORY_ROUTES 列出 work_summary；預設關閉）。
         workSummary: config.memoryRoutes.work_summary,
+        // DUCK-MEM-2：鴨子終端用自己的一份本次人物（NOUS_MEMORY_ROUTES 列出 duck；預設關閉）。
+        ...(duckMemoryHonest ? { duckTerminal: config.duck.terminal, duckGate } : {}),
         // MEM-4a：受保護交辦的任務端（同意對象沿用目前任務引擎的 claude／chatgpt 同意；模擬引擎不帶記憶）與撤銷傳播。
         // MEM-5b：scopedList（工作決定卡與記憶清單的連結標題；撤回中與讀不到的給外殼）、taskState（不解密，只看在不在）。
         tasks: {
@@ -583,6 +591,16 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
         onChange: () => notify(),
       })
     : null;
+  if (duckMemoryHonest && duckLink && memory) {
+    let restricted = false;
+    duckLink.onState(() => {
+      const now = duckGate() === "private";
+      if (now === restricted) return;
+      restricted = now;
+      log(`鴨子：隱私模式${now ? "不准用記憶" : "恢復一般（下一次喚醒起可以用記憶）"}`);
+      if (now) memory.duckPrivacyTightened();
+    });
+  }
   const terminals = new TerminalPresence({
     onChange: (status) => {
       log(status.connected ? `終端機已連線：${status.terminals.map((t) => t.id).join("、")}` : "終端機已斷線（心跳逾時）");
@@ -599,6 +617,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     ...(duckBridge ? { voiceSessionObserver: (event) => duckBridge.observe(event) } : {}),
     // DUCK-2：鴨子當語音終端。喚醒權杖的核對與鴨子終端頁面回報的語音狀態（→ presence，有真的 speaking）。
     ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: () => duckWakeSilence().seconds, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => duckBridge.observe({ kind: "phase", sessionId, phase }), onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }) } } : {}),
+    ...(duckPlacesEditor ? { duckPlaces: duckPlacesEditor } : {}),
     terminalDisplay: new TerminalDisplay(),
     store,
     runner,
@@ -684,6 +703,13 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   log(`即時語音：${rt?.route ? `${rt.billing_line}（路徑偏好：${pref}）` : `不可用，${rt?.detail ?? "未設定"}（路徑偏好：${pref}）`}`);
   for (const option of rt?.routes ?? []) log(`  - ${option.id === "live" ? "ChatGPT 方案（Codex）" : "OpenAI API key"}：${option.available ? "可用" : "不可用"}，${option.detail}`);
   if (duckLink) log(`鴨子：duck-link 已開在 ws://127.0.0.1:${port}/duck-link（只聽本機；等鴨子經 SSH 通道連進來）；語音終端頁面：http://localhost:${port}/?terminal=${config.duck.terminal}`);
+  if (duckPlacesEditor) {
+    try {
+      log(`鴨子：地點叫法編輯頁的網址在 ${duckPlacesEditor.writeUrl(port)}（只有這台 Mac 的使用者讀得到；每次啟動都會換）`);
+    } catch (err) {
+      log(`鴨子：地點叫法編輯頁的網址寫不進設定目錄（${(err as NodeJS.ErrnoException).code ?? "未知原因"}），這次打不開編輯頁`);
+    }
+  }
   log(`武陵居中控：${home.available ? "已設定" : "未設定"}，${home.detail}`);
   const cam = camera.view();
   log(`雙目鏡頭：${cam.enabled ? `啟用（${cam.label}，影像只在本機處理${cam.active ? "" : "；使用者已在設定關閉"}）` : "未啟用（NOUS_CAMERA=on 開啟）"}`);

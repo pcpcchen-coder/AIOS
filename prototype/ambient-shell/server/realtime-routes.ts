@@ -137,7 +137,8 @@ export interface RealtimeSessionsOptions {
   /** RealtimeSettingsStore.view().route；只在 start() 讀一次。 */
   preference: () => RoutePreference;
   /** 指示與 get_tasks 用的任務清單；route 是這通的路徑（MEM-4a：依那條路徑的記憶同意決定看到真實標題或外殼）。 */
-  tasks: (route?: RouteId) => Task[];
+  /** page：這通語音所在的頁面（鴨子終端的本次人物和 Mac 分開時，任務標題依那個頁面的人決定）。 */
+  tasks: (route?: RouteId, page?: string) => Task[];
   /** 送一個事件到指定的 SSE 串流；那條串流已不存在時回傳 false。 */
   send(clientId: string, event: DistributiveOmit<RealtimeServerEvent, "sequence">): boolean;
   liveAccount?: () => LiveAccountInfo;
@@ -994,7 +995,7 @@ export class RealtimeSessions {
       rebuild: flags.rebuild,
       page: session.page,
       events: session.clientId !== null,
-      tasks: () => this.options.tasks(session.route),
+      tasks: () => this.options.tasks(session.route, session.page),
       now: this.now,
       approval: () => effectiveApproval(session.approval, this.now()),
       emit: (event) => {

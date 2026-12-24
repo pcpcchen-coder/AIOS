@@ -1,3 +1,6 @@
+import { parseDuckMemoryText } from "./duck-parse.ts";
+import { DUCK_SENTENCES, type DuckMemoryGate } from "./duck-voice.ts";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   CARD_ID,
@@ -167,6 +170,13 @@ export interface MemoryServiceOptions {
    * 已經存在的工作決定照樣顯示、檢索，任務被刪或成果被撤回時照樣連帶忘記（撤銷不看旗標）。
    */
   workSummary?: boolean;
+  /**
+   * DUCK-MEM-2（NOUS_MEMORY_ROUTES 列出 duck）：鴨子終端的頁面 ID。有給時，那個頁面的語音通話用自己的一份本次人物
+   * （每次喚醒從全家共用開始，只有在鴨子旁邊說「我是 X」才換人），不沿用也不影響 Mac 上選的人。沒有給時整個核心只有一份，和之前一樣。
+   */
+  duckTerminal?: string;
+  /** DUCK-MEM-2：鴨子的通話現在能不能用記憶（依鴨子回報的隱私模式）。變成 private 時呼叫 duckPrivacyTightened()。 */
+  duckGate?: () => DuckMemoryGate;
 }
 
 /** MEM-4a：受保護交辦需要的任務端介面（只在核心內）。 */
@@ -380,6 +390,10 @@ function liveStatus(status: MemoryReceiptStatus): MemoryReceiptStatus {
   return status === "saved" || status === "updated" || status === "forgotten" || status === "cancelled" ? status : "rejected";
 }
 
+/** 一份本次人物與選定它的頁面。平常只有 main；DUCK-MEM-2 時鴨子終端另有一份。 */
+/** voiceCard：這一份目前的語音卡（同時最多 1 張，挑選卡也算；另一份的通話不會取代它）。 */
+type PresenceSlot = { presence: Presence; owner: string; voiceCard: string | null };
+
 export class MemoryService implements LiveMemoryService {
   private readonly boundary: MemoryBoundary;
   private readonly now: () => number;
@@ -387,7 +401,17 @@ export class MemoryService implements LiveMemoryService {
   private store: MemoryStoreLike | null = null;
   private storeState: StoreState = "unloaded";
   private opening: Promise<void> | null = null;
-  private presence: Presence;
+  /**
+   * 本次人物。DUCK-MEM-2：鴨子終端有自己的一份（duckSlot）；鴨子通話呼叫的服務操作都在 slotScope 裡執行（見 duckVoice），
+   * 其他呼叫（打字、IPC、Mac 的通話、計時器）一律用 mainSlot。沒有 duckTerminal 時只有 mainSlot。
+   */
+  private readonly mainSlot: PresenceSlot;
+  private readonly duckSlot: PresenceSlot | null = null;
+  private readonly slotScope = new AsyncLocalStorage<PresenceSlot>();
+  /** 這段鴨子對話出現過隱私限制；新的一次喚醒才清掉（重建的通話不清）。 */
+  private duckPrivate = false;
+  /** 用 duckSlot 的通話。 */
+  private readonly duckCalls = new WeakSet<LiveMemoryBinding>();
   private epochCounter = 0;
   private readonly turns = new Map<string, TurnBinding>();
   private readonly recent = new Map<string, { text: string; view: MemoryTurnView }>();
@@ -402,7 +426,8 @@ export class MemoryService implements LiveMemoryService {
    * RPI-ID：哪個頁面選定了目前的本次人物（Mac 主視窗是 "main"）。別的頁面的鏡頭事件（多臉、追蹤中斷）與通話中的聲音不能暫停或
    * 撤銷它；閒置、OS 鎖定與刪除家人照舊對所有頁面有效。
    */
-  private presenceOwner: string = MAIN_SOURCE;
+  private get presenceOwner(): string { return this.slot.owner; }
+  private set presenceOwner(owner: string) { this.slot.owner = owner; }
   /** 記憶預設選人：最近一次「通話中的聲音和候選或本次人物不一致」的時間。 */
   private disagreeAt: number | null = null;
   /** 記憶預設選人：改路徑時還在等選定的候選（下一通 started() 取走；卡片失效或過了 DEFAULT_GRACE_MS 就丟掉）。 */
@@ -417,9 +442,8 @@ export class MemoryService implements LiveMemoryService {
   private readonly previousVoice = new WeakMap<LiveMemoryBinding, LiveMemoryBinding>();
   /** 被撤銷的世代為什麼被撤銷（live 的 cleanup 依此決定重建或結束）。 */
   private readonly revokedBy = new WeakMap<MemorySession, RevokeWhy>();
-  /** MEM-2：語音卡的建立時間（以核心計數，重建後不歸零）與目前那一張（同時最多 1 張，挑選卡也算）。 */
+  /** MEM-2：語音卡的建立時間（以核心計數，重建後不歸零）。 */
   private readonly voiceCardTimes: number[] = [];
-  private liveVoiceCard: string | null = null;
   /** MEM-4b：受保護原句卡（核心持有原句；最多 16 張）。 */
   private readonly delegateCards = new Map<string, { title: string; route: VoiceRoute; expires: number; session: MemorySession; epoch: number; locale?: Locale }>();
   /** MEM-5a：記憶建議（候選、被拒絕的 key、頻率計數）只在記憶體。 */
@@ -430,7 +454,8 @@ export class MemoryService implements LiveMemoryService {
     this.boundary = options.boundary ?? new MemoryBoundary({ now: options.now });
     this.now = options.now ?? Date.now;
     this.log = options.log ?? (() => {});
-    this.presence = this.openPresence("unselected", { kind: "household" }, null);
+    this.mainSlot = { presence: this.openPresence("unselected", { kind: "household" }, null), owner: MAIN_SOURCE, voiceCard: null };
+    if (options.duckTerminal) this.duckSlot = { presence: this.openPresence("unselected", { kind: "household" }, null), owner: options.duckTerminal, voiceCard: null };
     this.timer = setInterval(() => this.checkIdle(), 60_000);
     this.timer.unref?.();
   }
@@ -468,7 +493,8 @@ export class MemoryService implements LiveMemoryService {
     if (this.storeState === "ready" && this.store) return true;
     if (this.storeState !== "unloaded" && !(retry && this.storeState === "key_unavailable")) return false;
     if (!this.options.available()) return false;
-    this.opening ??= (async () => {
+    // 開檔的後續工作（對帳、通知）不屬於哪一份本次人物：由鴨子的通話觸發時也離開鴨子的範圍。
+    this.opening ??= this.outside(async () => {
       try {
         this.store = await this.options.openStore();
         this.storeState = "ready";
@@ -490,7 +516,7 @@ export class MemoryService implements LiveMemoryService {
         this.opening = null;
         this.options.onChange?.();
       }
-    })();
+    });
     await this.opening;
     return (this.storeState as StoreState) === "ready";
   }
@@ -509,6 +535,55 @@ export class MemoryService implements LiveMemoryService {
 
   // ─────────────── 本次人物 ───────────────
 
+  private get slot(): PresenceSlot { return this.slotScope.getStore() ?? this.mainSlot; }
+  private get presence(): Presence { return this.slot.presence; }
+  private set presence(presence: Presence) { this.slot.presence = presence; }
+
+  /** 對每一份本次人物各做一次（記憶資料改了、OS 鎖定、閒置…）。只有一份時就是直接執行。 */
+  private eachSlot(run: () => void): void {
+    if (!this.duckSlot) return run();
+    for (const slot of [this.mainSlot, this.duckSlot]) this.slotScope.run(slot, run);
+  }
+
+  /** 通知核心其他部分（頁面、任務端）時離開鴨子的範圍，之後的非同步工作才不會誤用鴨子的本次人物。 */
+  private outside<T>(run: () => T): T {
+    return this.slot === this.mainSlot ? run() : this.slotScope.run(this.mainSlot, run);
+  }
+
+  private holds(profileId: string): boolean {
+    return this.presence.subject.kind === "person" && this.presence.subject.profileId === profileId;
+  }
+
+  /** 目前在鴨子的範圍裡，而且這段對話不能用記憶（隱私模式，或還不知道鴨子的隱私模式）。 */
+  private guest(): "privacy" | "link" | null {
+    return this.slot === this.mainSlot ? null : this.duckBlocked();
+  }
+
+  /** 鴨子的通話不能用記憶的原因。這段對話只要出現過隱私限制，就一直到下一次喚醒才恢復。 */
+  private duckBlocked(): "privacy" | "link" | null {
+    const gate = this.options.duckGate?.() ?? "open";
+    if (gate === "private") this.duckPrivate = true;
+    return this.duckPrivate ? "privacy" : gate === "unknown" ? "link" : null;
+  }
+
+  /** 鴨子切到不能用記憶的隱私模式：鴨子那一份回到全家共用並換世代，帶著記憶的鴨子通話撤銷後重建（重建的通話不帶記憶）。 */
+  duckPrivacyTightened(): void {
+    this.duckPrivate = true;
+    if (this.duckSlot && !this.closed) this.slotScope.run(this.duckSlot, () => this.select(null, "presence", this.presenceOwner));
+  }
+
+  /** 語音句子的解析：鴨子多認得幾種句型（duck-parse.ts），其他地方照舊。 */
+  private parse(text: string): ParsedSegment[] {
+    return this.slot === this.mainSlot ? parseMemoryText(text) : parseDuckMemoryText(text);
+  }
+
+  /** 任何一份本次人物是這個人物。 */
+  private anyHolds(profileId: string): boolean {
+    let found = false;
+    this.eachSlot(() => { found ||= this.holds(profileId); });
+    return found;
+  }
+
   private openPresence(state: PresenceState, subject: Subject, reason: MemoryText | null): Presence {
     return { state, subject, session: this.boundary.openSession(subject), epoch: ++this.epochCounter, lastActive: this.now(), reason, selectCard: `mc_${hex(12)}` };
   }
@@ -520,22 +595,54 @@ export class MemoryService implements LiveMemoryService {
   private replacePresence(state: PresenceState, subject: Subject, reason: MemoryText | null, why: RevokeWhy = "updated"): void {
     const old = this.presence;
     this.presence = this.openPresence(state, subject, reason);
-    this.turns.clear();
-    this.cards.clear();
     // MEM-4b 審查 M3：受保護原句卡綁本次人物世代；換人或世代改變就作廢（點擊回 not_found）。
-    this.delegateCards.clear();
+    if (!this.duckSlot) {
+      this.cards.clear();
+      this.delegateCards.clear();
+    } else {
+      // DUCK-MEM-2：卡片綁世代，只作廢這一份本次人物的（在鴨子旁邊換人不關掉 Mac 上開著的卡，反之亦然）。
+      for (const [id, card] of this.cards) if (card.epoch === old.epoch) this.cards.delete(id);
+      for (const [id, card] of this.delegateCards) if (card.epoch === old.epoch) this.delegateCards.delete(id);
+    }
     // MEM-5a：換世代（換人、暫停、閒置、OS 鎖定、更正、忘記、撤銷）時，記憶建議的候選與被拒絕的 key 一起丟掉。
-    this.suggestions.clear();
-    this.recent.clear();
+    // 打字的 memory_turn、建議與回條快取只屬於 Mac 那一份。
+    if (this.slot === this.mainSlot) {
+      this.turns.clear();
+      this.suggestions.clear();
+      this.recent.clear();
+    }
     this.revokedBy.set(old.session, why);
     void this.boundary.revoke(old.session).then(ok => { if (!ok) this.log("memory: 撤銷清理未完成"); });
-    this.options.onChange?.();
-    try { this.options.onPresence?.(); } catch { /* 通知失敗不影響撤銷 */ }
-    try { this.live?.presenceChanged(); } catch { /* 語音通話自己處理 */ }
+    this.outside(() => {
+      this.options.onChange?.();
+      try { this.options.onPresence?.(); } catch { /* 通知失敗不影響撤銷 */ }
+    });
+    // 只通知用這一份本次人物的通話。
+    try { this.liveHere()?.presenceChanged(); } catch { /* 語音通話自己處理 */ }
   }
 
-  /** 換新世代但維持同一人物（更正、忘記、撤回同意之後）。 */
+  private slotOf(binding: LiveMemoryBinding): PresenceSlot {
+    return this.duckSlot && this.duckCalls.has(binding) ? this.duckSlot : this.mainSlot;
+  }
+
+  /** 還沒結束的語音通話（新的在前）。兩條路徑可以各有一通，例如 Mac 一通、鴨子一通。 */
+  private voiceCalls(): LiveMemoryBinding[] {
+    const calls: LiveMemoryBinding[] = [];
+    for (let b = this.live; b; b = this.previousVoice.get(b) ?? null) if (!b.finished) calls.push(b);
+    return calls;
+  }
+
+  /** 用目前這一份本次人物的通話。DUCK-MEM-2：Mac 的回條與候選不送到鴨子那通，反之亦然。 */
+  private liveHere(): LiveMemoryBinding | null {
+    return this.duckSlot ? this.voiceCalls().find((b) => this.slotOf(b) === this.slot) ?? null : this.live;
+  }
+
+  /** 換新世代但維持同一人物（更正、忘記、撤回同意之後）。記憶資料改了，所以每一份本次人物都換。 */
   private bumpEpoch(why: RevokeWhy = "updated"): void {
+    this.eachSlot(() => this.bumpSlot(why));
+  }
+
+  private bumpSlot(why: RevokeWhy = "updated"): void {
     this.replacePresence(this.presence.state, this.presence.subject, this.presence.reason, why);
   }
 
@@ -559,13 +666,15 @@ export class MemoryService implements LiveMemoryService {
   }
 
   private select(profileId: string | null, why: RevokeWhy = "presence", owner: string = MAIN_SOURCE): void {
-    this.defaultSelected = null;
+    // 記憶預設選人只屬於 Mac 那一份（鴨子終端不預設選人）。
+    const main = this.slot === this.mainSlot;
+    if (main) this.defaultSelected = null;
     this.presenceOwner = owner;
     // 選定某位家人（任何方式）：不再記著「說過不要」。改回全家共用時由呼叫端另外記下。
-    if (profileId !== null) this.declinedDefault.clear();
+    if (profileId !== null && main) this.declinedDefault.clear();
     if (profileId === null) this.replacePresence("unselected", { kind: "household" }, null, why);
     else this.replacePresence("selected", { kind: "person", profileId }, null, why);
-    this.log(`memory: 本次人物 ${profileId === null ? "unselected" : "selected"}`);
+    this.log(`memory: ${main ? "" : "鴨子的"}本次人物 ${profileId === null ? "unselected" : "selected"}`);
   }
 
   /**
@@ -573,6 +682,10 @@ export class MemoryService implements LiveMemoryService {
    * 無鏡頭時是閒置 30 分鐘；另加 OS 鎖定與刪除連結的家人。
    */
   suspend(reason: "multi_face" | "tracking_lost" | "os_lock" | "idle" | "unlinked", source?: string): void {
+    this.eachSlot(() => this.suspendSlot(reason, source));
+  }
+
+  private suspendSlot(reason: "multi_face" | "tracking_lost" | "os_lock" | "idle" | "unlinked", source?: string): void {
     // 頁面的鏡頭事件只對那個頁面選定的人有效（Pi 的人離開鏡頭不暫停 Mac 選定的人，反之亦然）。
     if (source !== undefined && this.presence.state === "selected" && source !== this.presenceOwner) return;
     if (this.presence.state !== "selected") {
@@ -598,7 +711,7 @@ export class MemoryService implements LiveMemoryService {
 
   private checkIdle(): void {
     const idle = this.options.idleMs ?? MEMORY_IDLE_MS;
-    if (this.presence.state === "selected" && this.now() - this.presence.lastActive > idle) this.suspend("idle");
+    this.eachSlot(() => { if (this.presence.state === "selected" && this.now() - this.presence.lastActive > idle) this.suspendSlot("idle"); });
     this.sweepExpired();
   }
 
@@ -1043,7 +1156,7 @@ export class MemoryService implements LiveMemoryService {
    * scope（本人或全家共用）來自卡片上的選擇，由核心加入，頁面不能指定。
    */
   private reparse(scope: "subject" | "household"): (text: string) => ({ op: string; part: number } & Record<string, string | number | boolean | null>)[] {
-    return (text) => parseMemoryText(text).map(seg => ({ ...(seg.op === "unclear" && seg.value ? clarified(seg) : seg), scope }) as { op: string; part: number } & Record<string, string | number | boolean | null>);
+    return (text) => this.parse(text).map(seg => ({ ...(seg.op === "unclear" && seg.value ? clarified(seg) : seg), scope }) as { op: string; part: number } & Record<string, string | number | boolean | null>);
   }
 
   /**
@@ -1093,7 +1206,7 @@ export class MemoryService implements LiveMemoryService {
     if (Buffer.byteLength(JSON.stringify({ ...snap, ...planned })) > SNAPSHOT_BUDGET * 0.98) return { result: { status: "unavailable" }, operationId: operation.operationId };
     // MEM-4c：寫快照到傳給任務端之間（非同步），撤回中的成果對外一律外殼；傳完（或提交失敗）才釋放。
     let release: (() => void) | undefined;
-    if (withdrawn.size) { try { release = this.options.holdResults?.([...withdrawn]); } catch { this.log("memory: 撤回中的成果無法先隱藏"); } }
+    if (withdrawn.size) { try { release = this.outside(() => this.options.holdResults?.([...withdrawn])); } catch { this.log("memory: 撤回中的成果無法先隱藏"); } }
     try {
       const result = await this.store!.commit(operation, data => {
         data.settings = planned.settings; data.profiles = planned.profiles; data.facts = planned.facts; data.consents = planned.consents; data.tombstones = planned.tombstones; data.results = planned.results;
@@ -1101,7 +1214,7 @@ export class MemoryService implements LiveMemoryService {
       });
       if (result.status === "unavailable") {
         this.storeState = "unavailable";
-        this.replacePresence("unselected", { kind: "household" }, null, "unavailable");
+        this.eachSlot(() => this.replacePresence("unselected", { kind: "household" }, null, "unavailable"));
         this.dropPlaintext("memory_closed");
       }
       const ok = result.status === "saved" || result.status === "updated" || result.status === "forgotten" || result.status === "unchanged";
@@ -1287,8 +1400,10 @@ export class MemoryService implements LiveMemoryService {
     // MEM-4c：關閉記憶時，任務端一併丟棄已結束受保護任務的解密內容與索引。
     if (!req.enabled) this.dropPlaintext("memory_off");
     // 關閉記憶或改變同意：撤銷持有舊內容的串流與 memory_turn（M11）。首次設定卡才順便選定人物；記憶管理改同意不換本次人物。
-    if (profileId !== null && req.enabled && setupCard) this.select(profileId);
-    else this.bumpEpoch();
+    if (profileId !== null && req.enabled && setupCard) {
+      this.select(profileId);
+      if (this.duckSlot) this.slotScope.run(this.duckSlot, () => this.bumpSlot());
+    } else this.bumpEpoch();
     let view: MemoryTurnView = this.view([this.receipt("updated", txt(req.enabled ? "記憶已開啟" : "記憶已關閉；已存的內容保留"))], null, null, true, null, false);
     if (setupCard) {
       this.cards.delete(setupCard.id);
@@ -1332,7 +1447,7 @@ export class MemoryService implements LiveMemoryService {
       receipts.push(state.kind === "face_candidate" ? this.receipt("cancelled", txt("這次只用全家共用的記憶")) : this.receipt("cancelled", txt("沒有保存")));
       if (state.kind === "face_candidate") this.recordDecline(state.person ?? this.profileOf(state.profile)?.facePersonId);
       if (live) {
-        this.live?.cardAnswered(card.id, state.kind, false);
+        this.liveHere()?.cardAnswered(card.id, state.kind, false);
         if (state.kind === "voice_confirm") this.liveReceipt("cancelled");
       }
       return finish(state.kind === "face_candidate" ? 0 : card.resume);
@@ -1382,7 +1497,7 @@ export class MemoryService implements LiveMemoryService {
       case "face_candidate": {
         if (choice !== "accept") throw new ServiceError("bad_request", "choice 格式不對");
         if (!this.profileOf(state.profile)) throw new ServiceError("not_found", "找不到這位人物");
-        if (live) this.live?.cardAnswered(card.id, state.kind, true);
+        if (live) this.liveHere()?.cardAnswered(card.id, state.kind, true);
         this.select(state.profile);
         reset = true;
         receipts.push(this.receipt("selected", txt("本次人物：{0}", this.nameOf(state.profile))));
@@ -1406,7 +1521,7 @@ export class MemoryService implements LiveMemoryService {
         // 畫面上的語音卡（替代方式）：點擊是可信主視窗的直接輸入（confirmation）。
         if (choice !== "confirm" && choice !== "household") throw new ServiceError("bad_request", "choice 格式不對");
         if (choice === "household" && state.action !== "remember") throw new ServiceError("bad_request", "這張卡片沒有這個選項");
-        this.live?.cardAnswered(card.id, state.kind, true);
+        this.liveHere()?.cardAnswered(card.id, state.kind, true);
         const r = await this.applyVoiceCard(card, state, "confirmation", choice);
         receipts.push(r);
         reset ||= r.status === "updated" || r.status === "forgotten";
@@ -1711,7 +1826,7 @@ export class MemoryService implements LiveMemoryService {
       return d;
     }, "updated");
     if (result.status !== "updated") return this.mutationResponse("profile_minor", this.storeFailure(result), false);
-    if (this.presence.subject.kind === "person" && this.presence.subject.profileId === profile.id) this.bumpEpoch();
+    if (this.anyHolds(profile.id)) this.bumpEpoch();
     return this.mutationResponse("profile_minor", this.receipt("updated", minor ? txt("已把 {0} 標為未成年：聊天不會寫入或改動他的記憶", profile.name) : txt("已取消 {0} 的未成年標記", profile.name), operationId), false);
   }
 
@@ -1744,8 +1859,10 @@ export class MemoryService implements LiveMemoryService {
     }, "forgotten");
     if (result.status !== "forgotten") { this.liveHold(false); return this.storeFailure(result); }
     // 刪除人物檔：帶著記憶的 live 通話直接結束，不重建（MEM-2 撤銷的處理表）。
-    if (this.presence.subject.kind === "person" && this.presence.subject.profileId === profileId) this.select(null, "profile_deleted");
-    else this.bumpEpoch("profile_deleted");
+    this.eachSlot(() => {
+      if (this.holds(profileId)) this.select(null, "profile_deleted");
+      else this.bumpSlot("profile_deleted");
+    });
     return this.receipt("forgotten", txt("已刪除 {0} 的記憶檔（{1} 筆）", profile.name, String(facts.length)), operationId);
   }
 
@@ -1766,7 +1883,7 @@ export class MemoryService implements LiveMemoryService {
       return d;
     }, "updated");
     if (result.status !== "updated") return this.mutationResponse("link_face", this.storeFailure(result), false);
-    if (this.presence.subject.kind === "person" && this.presence.subject.profileId === profile.id) this.bumpEpoch();
+    if (this.anyHolds(profile.id)) this.bumpEpoch();
     return this.mutationResponse("link_face", this.receipt("updated", person ? txt("已把 {0} 的記憶檔連結到家人辨識的「{1}」", profile.name, person.name) : txt("已解除 {0} 的家人辨識連結", profile.name), operationId), false);
   }
 
@@ -1795,14 +1912,15 @@ export class MemoryService implements LiveMemoryService {
       if (!(await this.ensureOpen())) return this.storeState === "unloaded" && !this.options.available() ? "none" : "failed";
       const profile = this.snapshot().profiles.find(p => p.facePersonId === personId);
       if (!profile) return "none";
-      const current = this.presence.subject.kind === "person" && this.presence.subject.profileId === profile.id;
+      const holding: PresenceSlot[] = [];
+      this.eachSlot(() => { if (this.holds(profile.id)) holding.push(this.slot); });
       if (deleteMemory) return (await this.deleteProfile(profile.id)).status === "forgotten" ? "deleted" : "failed";
       const { result } = await this.commit(JSON.stringify(["unlink", profile.id]), (d) => {
         d.profiles = d.profiles.map(p => p.id === profile.id ? { ...p, facePersonId: null } : p);
         return d;
       }, "updated");
       this.log(`memory: 家人刪除後解除連結（${result.status}）`);
-      if (current) this.suspend("unlinked");
+      for (const slot of holding) this.slotScope.run(slot, () => this.suspendSlot("unlinked"));
       return result.status === "updated" ? "unlinked" : "failed";
     });
   }
@@ -1823,15 +1941,47 @@ export class MemoryService implements LiveMemoryService {
     // 連線時（不是建立時）才判斷：上一通的結束是非同步的（closed promise），建立當下可能還沒處理完。
     // 上一通還開著而且有記憶規則（memoryActive：可能隨時取用或中途補上記憶），或還帶著 lease：這通不處理記憶。
     const busy = () => previous !== null && !previous.finished && (previous.memoryActive || previous.carriesMemory());
-    const binding = new LiveMemoryBinding(this, { ...options, route, busy, log: this.log });
+    // DUCK-MEM-2：鴨子終端的通話用自己的那一份本次人物。重建（換人、記憶改了）沿用；新的一通從全家共用開始，不沿用上一個人。
+    const duck = this.duckSlot && options.screenless === true ? this.duckSlot : null;
+    if (duck && !options.rebuild) this.duckPrivate = false;
+    if (duck && !options.rebuild) this.slotScope.run(duck, () => { if (this.presence.state !== "unselected") this.select(null, "presence", duck.owner); });
+    const binding = new LiveMemoryBinding(duck ? this.duckVoice(duck) : this, { ...options, route, busy, log: this.log, ...(duck ? { blocked: () => this.duckBlocked() } : {}) });
+    if (duck) this.duckCalls.add(binding);
     this.live = binding;
     if (previous) this.previousVoice.set(binding, previous);
     return binding;
   }
 
+  /**
+   * DUCK-MEM-2：給鴨子通話的服務介面。會讀本次人物的操作都在鴨子那一份裡執行；lease 相關的只認 session，不進範圍
+   * （通話本身的連線與事件不能留在範圍裡）。鴨子終端不預設選人：只有說「我是 X」才算，所以候選一律沒有。
+   */
+  private duckVoice(slot: PresenceSlot): LiveMemoryService {
+    const inside = <T>(run: () => T): T => this.slotScope.run(slot, run);
+    return {
+      voiceContext: (route, query) => inside(() => this.voiceContext(route, query)),
+      voiceConsented: (route) => inside(() => this.voiceConsented(route)),
+      holdVoice: (route, session, cleanup, connect) => this.holdVoice(route, session, cleanup, connect),
+      attachVoice: (route, session, cleanup, closed) => this.attachVoice(route, session, cleanup, closed),
+      revokeReasonOf: (session) => this.revokeReasonOf(session),
+      liveFaceCandidate: () => null,
+      answerLiveCandidate: () => Promise.resolve("expired"),
+      carryDefault: () => {},
+      takeCarriedDefault: () => null,
+      voiceTurn: (text, route, page) => inside(() => this.voiceTurn(text, route, page)),
+      voiceConfirm: (card) => inside(() => this.voiceConfirm(card)),
+      voiceCancel: (card) => inside(() => this.voiceCancel(card)),
+      clearLive: (binding) => this.clearLive(binding),
+      voiceDelegationOn: (route) => this.voiceDelegationOn(route),
+      voiceStamp: () => inside(() => this.voiceStamp()),
+      delegateVoice: (input) => inside(() => this.delegateVoice(input)),
+      voiceDelegateCard: (title, route, locale) => inside(() => this.voiceDelegateCard(title, route, locale)),
+    };
+  }
+
   /** 進行中語音通話所在的頁面（沒有通話時是 Mac 主視窗）。 */
   private liveSource(): string {
-    return this.live?.page ?? MAIN_SOURCE;
+    return this.liveHere()?.page ?? MAIN_SOURCE;
   }
 
   /** 這條路徑的同意對象（live 沿用 targets().live）。 */
@@ -1843,16 +1993,19 @@ export class MemoryService implements LiveMemoryService {
   clearLive(binding: LiveMemoryBinding): void {
     if (this.live !== binding) return;
     // 因為 busy 而沒有用記憶的那通結束：交還給還在帶著記憶的上一通。
-    const previous = this.previousVoice.get(binding);
+    let previous = this.previousVoice.get(binding) ?? null;
+    // DUCK-MEM-2：鴨子的通話重建時，中間那一通可能已經先結束；再往回找，Mac 上還開著的那通才不會收不到回條。
+    if (this.duckSlot) while (previous?.finished) previous = this.previousVoice.get(previous) ?? null;
     this.live = previous && !previous.finished ? previous : null;
   }
 
   private liveHold(active: boolean): void {
-    try { this.live?.hold(active); } catch { /* live 通話自己處理 */ }
+    // 記憶資料改了，兩份本次人物都會換世代：每一通帶著記憶的都要先暫停。
+    for (const call of this.duckSlot ? this.voiceCalls() : this.live ? [this.live] : []) try { call.hold(active); } catch { /* live 通話自己處理 */ }
   }
 
   private liveReceipt(status: MemoryReceiptStatus): void {
-    try { this.live?.receipt(liveStatus(status)); } catch { /* live 通話自己處理 */ }
+    try { this.liveHere()?.receipt(liveStatus(status)); } catch { /* live 通話自己處理 */ }
   }
 
   revokeReasonOf(session: MemorySession): RevokeWhy {
@@ -1876,6 +2029,7 @@ export class MemoryService implements LiveMemoryService {
     const result = (reason: LiveMemoryReason | null, facts: ContextFact[] = []): LiveContextResult =>
       ({ session: this.presence.session, epoch: this.presence.epoch, facts, reason, selected: this.presence.state === "selected" });
     if (this.closed) return result("unavailable");
+    if (this.guest()) return result("unavailable");
     const block = this.boundary.routeBlock(route);
     if (block === "not_released") return result("route_off");
     if (block !== null) return result("route_disabled");
@@ -1899,7 +2053,7 @@ export class MemoryService implements LiveMemoryService {
   /** 目前範圍（本次人物或全家共用）有沒有這條路徑的同意（不開 store；store 沒開時當作沒有）。 */
   voiceConsented(route: VoiceRoute): boolean {
     // 放行表與執行期間的停用（stop_unconfirmed、cleanup_failed）都要通過。
-    if (this.closed || this.storeState !== "ready" || !this.store || !this.boundary.routeEnabled(route)) return false;
+    if (this.closed || this.guest() || this.storeState !== "ready" || !this.store || !this.boundary.routeEnabled(route)) return false;
     const target = this.targetFor(route);
     if (!target?.account) return false;
     let data: MemorySnapshot;
@@ -1910,7 +2064,8 @@ export class MemoryService implements LiveMemoryService {
   }
 
   /** SP-02b：本次人物連結的家人辨識 person_id（沒有選定或沒有連結時 null）；核心用它記錄通話中的聲音是否換人。 */
-  currentPersonId(): string | null {
+  currentPersonId(source?: string): string | null {
+    if (this.duckSlot && source === this.options.duckTerminal && this.slot !== this.duckSlot) return this.slotScope.run(this.duckSlot, () => this.currentPersonId(source));
     const id = this.currentProfileId();
     if (!id) return null;
     try {
@@ -1925,7 +2080,7 @@ export class MemoryService implements LiveMemoryService {
     // 只問同一個頁面的那通語音（Pi 認出的聲音不打斷 Mac 的通話）。
     if (source !== undefined && this.liveSource() !== source) return;
     try {
-      this.live?.voiceCandidate(named);
+      this.liveHere()?.voiceCandidate(named);
     } catch {
       // 語音通話自己處理
     }
@@ -2001,7 +2156,7 @@ export class MemoryService implements LiveMemoryService {
 
   /** 這次互動不再預設選人（改用全家共用）。 */
   private noDefault(): void {
-    try { this.live?.noDefault(); } catch { /* 語音通話自己處理 */ }
+    try { this.liveHere()?.noDefault(); } catch { /* 語音通話自己處理 */ }
   }
 
   /**
@@ -2013,7 +2168,7 @@ export class MemoryService implements LiveMemoryService {
     // RPI-ID：source 是聽到聲音的頁面；只影響那個頁面的通話候選與那個頁面預設選定的人。
     if (source === undefined || this.liveSource() === source) {
       this.disagreeAt = now;
-      try { this.live?.candidateMismatch(); } catch { /* 語音通話自己處理 */ }
+      try { this.liveHere()?.candidateMismatch(); } catch { /* 語音通話自己處理 */ }
     }
     const d = this.defaultSelected;
     if (!d || now - d.at > DEFAULT_GRACE_MS || this.currentProfileId() !== d.profileId) return;
@@ -2021,7 +2176,7 @@ export class MemoryService implements LiveMemoryService {
     this.select(null);
     this.recordDecline(d.personId);
     this.log("memory: 記憶預設選人：選定後聲音指向另一位家人，改回全家共用");
-    try { this.live?.defaultUndone(); } catch { /* 語音通話自己處理 */ }
+    try { this.liveHere()?.defaultUndone(); } catch { /* 語音通話自己處理 */ }
   }
 
   /**
@@ -2032,10 +2187,12 @@ export class MemoryService implements LiveMemoryService {
   async voiceTurn(text: string, route: VoiceRoute = "live", page: string = this.liveSource()): Promise<VoiceTurnOutcome> {
     const none: VoiceTurnOutcome = { kind: "none" };
     if (this.closed || typeof text !== "string" || !text.trim() || text.length > 2000) return none;
-    const segments = parseMemoryText(text);
-    const writes = segments.some(s => s.op === "remember" || s.op === "correct" || s.op === "forget" || s.op === "forget_all" || s.op === "unclear");
+    const segments = this.parse(text);
+    const writes = segments.some(s => s.op === "remember" || s.op === "correct" || s.op === "forget" || s.op === "forget_all" || s.op === "unclear" || (this.slot !== this.mainSlot && s.op === "rejected"));
     if (!segments.some(s => s.op !== "chat" && s.op !== "temporary" && s.op !== "unclear") && !writes) return none;
     const notice = (message: string, speak: string | null = null): VoiceTurnOutcome => ({ kind: "notice", message, speak });
+    const blocked = this.guest();
+    if (blocked) return writes ? notice(blocked === "privacy" ? "鴨子的隱私限制：這段對話不使用記憶；這次沒有保存" : "還不知道鴨子的隱私設定；這次沒有保存") : none;
     const open = this.storeState === "ready" || (this.hint() && await this.ensureOpen());
     if (!open) return writes ? notice("記憶沒有開啟或目前不可用；這次沒有保存") : none;
     return this.exclusive(async () => {
@@ -2050,13 +2207,13 @@ export class MemoryService implements LiveMemoryService {
       const allowCard = this.voiceCardTimes.length < VOICE_CARDS_PER_MINUTE;
       /** 建立一張語音卡或挑選卡：記下頻率，取代上一張（回傳被取代的卡 ID，binding 通知頁面關掉）。 */
       const liveCard = (state: CardState, seg: { part: number }): { card: Card; replaced: string | null } => {
-        const replaced = this.liveVoiceCard && this.cards.has(this.liveVoiceCard) ? this.liveVoiceCard : null;
+        const replaced = this.slot.voiceCard && this.cards.has(this.slot.voiceCard) ? this.slot.voiceCard : null;
         if (replaced) this.cards.delete(replaced);
         const card = this.newCard(state, text, seg.part, seg.part + 1, requestId, {}, "live");
         // MEM-3：回條記錄路徑（只在核心的卡片與 log；store 格式不變），MEM-5 的 derived_from 可以用。
         card.route = route;
         this.voiceCardTimes.push(now);
-        this.liveVoiceCard = card.id;
+        this.slot.voiceCard = card.id;
         return { card, replaced };
       };
       // 稱名：有這條路徑的同意、稱名設定開著才把人物名交給 binding（沒有同意時不念任何記憶的中繼資料）。
@@ -2105,8 +2262,8 @@ export class MemoryService implements LiveMemoryService {
           case "unselect": {
             // 「不是我」「改用全家共用的記憶」：只有已選定本次人物時才是指令（帶著記憶的通話由 boundary 撤銷並重建）。
             if (this.presence.state !== "selected") break;
-            this.recordDecline(this.currentPersonId());
-            this.select(null);
+            if (this.slot === this.mainSlot) this.recordDecline(this.currentPersonId());
+            this.select(null, "presence", this.slot === this.mainSlot ? MAIN_SOURCE : this.presenceOwner);
             this.noDefault();
             return notice("已改用全家共用的記憶", "好，這次只用全家共用的記憶。");
           }
@@ -2118,6 +2275,10 @@ export class MemoryService implements LiveMemoryService {
             const card = this.newCard({ kind: "inspect" }, text, seg.part, seg.part + 1, requestId, {}, "live");
             return { kind: "inspect", card: card.id, count };
           }
+          case "unclear":
+            // DUCK-MEM-2：鴨子沒有澄清卡，要記的內容不清楚時照實說沒有記住（其他頁面照舊當一般對話）。
+            if (this.slot !== this.mainSlot) return notice("沒有記住（內容不清楚）", seg.reason === "empty" ? DUCK_SENTENCES.nothing : seg.reason === "kin_name" ? DUCK_SENTENCES.kinName : DUCK_SENTENCES.unclear);
+            break;
           default:
             break;
         }
@@ -2133,7 +2294,7 @@ export class MemoryService implements LiveMemoryService {
   voiceConfirm(cardId: string): Promise<{ status: MemoryReceiptStatus }> {
     return this.exclusive(async () => {
       const card = this.cards.get(cardId);
-      if (!card || card.origin !== "live" || card.state.kind !== "voice_confirm" || card.epoch !== this.presence.epoch || card.expires <= this.now() || this.storeState !== "ready" || !this.store) {
+      if (!card || this.guest() || card.origin !== "live" || card.state.kind !== "voice_confirm" || card.epoch !== this.presence.epoch || card.expires <= this.now() || this.storeState !== "ready" || !this.store) {
         if (card) this.cards.delete(cardId);
         return { status: "receipt_expired" as const };
       }
@@ -2141,7 +2302,7 @@ export class MemoryService implements LiveMemoryService {
       const receipt = await this.applyVoiceCard(card, card.state, "voice_confirmed", "confirm");
       this.log(`memory: 語音確認（${card.state.action}，${card.route ?? "live"}）→ ${receipt.status}`);
       this.liveReceipt(receipt.status);
-      try { this.options.onPresence?.(); } catch { /* 只是請頁面重讀狀態 */ }
+      try { this.outside(() => this.options.onPresence?.()); } catch { /* 只是請頁面重讀狀態 */ }
       return { status: receipt.status };
     });
   }
@@ -2416,7 +2577,7 @@ export class MemoryService implements LiveMemoryService {
 
   /** 撤回的成果交給任務端（停止執行中的、移除已完成的成果內容）。失敗只記 log（下次開啟記憶檔時再做一次）。 */
   private propagate(taskIds: string[]): void {
-    try { this.options.onResultsWithdrawn?.(taskIds); } catch { this.log("memory: 撤回受保護成果時任務端失敗"); }
+    try { this.outside(() => this.options.onResultsWithdrawn?.(taskIds)); } catch { this.log("memory: 撤回受保護成果時任務端失敗"); }
   }
 
   /**
@@ -2458,7 +2619,7 @@ export class MemoryService implements LiveMemoryService {
           return null;
         }
       }
-      const task = tasks.submit({ task_id: taskId, title: args.text, request_id: args.requestId, facts: found.facts, target: target?.account ? { provider: target.provider, account: target.account } : null, ...(args.locale ? { locale: args.locale } : {}), ...(args.retryOf ? { retry_of: args.retryOf } : {}) });
+      const task = this.outside(() => tasks.submit({ task_id: taskId, title: args.text, request_id: args.requestId, facts: found.facts, target: target?.account ? { provider: target.provider, account: target.account } : null, ...(args.locale ? { locale: args.locale } : {}), ...(args.retryOf ? { retry_of: args.retryOf } : {}) }));
       this.log(`memory: 受保護交辦（帶 ${found.facts.length} 筆，未同意 ${found.blockedByConsent}）`);
       return { task, used: found.facts.length };
     });
@@ -2492,7 +2653,7 @@ export class MemoryService implements LiveMemoryService {
    * 標題與檢索查詢都是原句。回傳的 shell 是給頁面的外殼。
    */
   async delegateVoice(input: { route: VoiceRoute; text: string; session: MemorySession; epoch: number; householdOnly: boolean; locale?: Locale }): Promise<{ task: Task; shell: Task; used: number } | null> {
-    if (!this.voiceDelegationOn(input.route) || typeof input.text !== "string" || !input.text.trim()) return null;
+    if (this.guest() || !this.voiceDelegationOn(input.route) || typeof input.text !== "string" || !input.text.trim()) return null;
     if (!(this.storeState === "ready" || (this.hint() && await this.ensureOpen()))) return null;
     const out = await this.delegateProtected({ session: input.session, epoch: input.epoch, text: input.text, requestId: `req_voice${hex(8)}`, via: "voice_heard", ...(input.householdOnly ? { profileId: null } : {}), ...(input.locale ? { locale: input.locale } : {}) });
     if (!out) return null;
@@ -2566,8 +2727,10 @@ export class MemoryService implements LiveMemoryService {
    * 目標要有記憶同意（taskTitlesAllowed）；帶記憶的任務另外要：依賴索引記下的同意對象就是這個目標，而且人物是全家共用或本次人物。
    * 不符合的一律外殼。記憶檔沒開或沒有同意時回 null（全部外殼）。
    */
-  taskTitleFilter(target: ChatTarget | null): ((task: Pick<Task, "task_id" | "memory">) => boolean) | null {
-    if (!target?.account || !this.taskTitlesAllowed(target)) return null;
+  taskTitleFilter(target: ChatTarget | null, page?: string): ((task: Pick<Task, "task_id" | "memory">) => boolean) | null {
+    // DUCK-MEM-2：鴨子終端的通話看鴨子那一份本次人物，不看 Mac 上選的人。
+    if (this.duckSlot && page === this.options.duckTerminal && this.slot !== this.duckSlot) return this.slotScope.run(this.duckSlot, () => this.taskTitleFilter(target, page));
+    if (this.guest() || !target?.account || !this.taskTitlesAllowed(target)) return null;
     const index = new Map(this.snapshot().results.map(r => [r.taskId, r]));
     const profileId = this.currentProfileId();
     return (task) => {
@@ -2602,8 +2765,10 @@ export class MemoryService implements LiveMemoryService {
     this.cards.clear();
     this.delegateCards.clear();
     this.suggestions.clear();
-    this.revokedBy.set(this.presence.session, "closed");
-    void this.boundary.revoke(this.presence.session);
+    this.eachSlot(() => {
+      this.revokedBy.set(this.presence.session, "closed");
+      void this.boundary.revoke(this.presence.session);
+    });
     await this.queue.catch(() => undefined);
     await this.store?.close().catch(() => undefined);
     this.store = null;
