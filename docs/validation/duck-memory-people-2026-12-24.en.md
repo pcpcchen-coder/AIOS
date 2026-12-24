@@ -16,7 +16,7 @@ Date: 2026-12-24, Asia/Taipei. Branch: `claude/duck-memory-people` (merged with 
 4. "把這件事記起來" (remember this) is supported: only the user's own previous sentence from the last 30 seconds, always read back before confirming.
 5. In guest mode memory is neither used nor written, and the duck says so.
 
-Night mode also blocks memory, like guest mode. This was **not decided by the user**; it is the strict choice for now. The duck's tightening order is `normal` → `guest` → `night` → `full`, and speech alone can switch from guest to night, so if night allowed memory, one sentence from a guest would open it. Open_Duck_Mini ADR-0011 §3.2 originally allowed writing at night; whether to loosen this waits for the user. "Night" here is the duck's privacy mode, not the 23:00–06:00 rest period; the duck does not report a privacy mode today, so the rest period does not block memory.
+Night mode also blocks memory, like guest mode. The user agreed to this on 2026-12-24. The duck's tightening order is `normal` → `guest` → `night` → `full`, and speech alone can switch from guest to night, so if night allowed memory, one sentence from a guest would open it. Night mode is entered only when someone switches to it, not on a schedule (Open_Duck_Mini#353, ADR-0006 §2.3 and ADR-0011 §3.2). "Night" here is the duck's privacy mode, not the 23:00–06:00 rest period; the duck does not report a privacy mode today, so the rest period does not block memory.
 
 ## What was done (none of it takes effect with the flag off)
 
