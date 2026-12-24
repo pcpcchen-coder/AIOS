@@ -321,7 +321,7 @@ describe("DockPlugMonitor", () => {
     confirm();
     await vi.advanceTimersByTimeAsync(20_000);
     monitor.stop();
-    expect(posts[0]).toBeLessThanOrEqual(15); // 重開的話第一次會再往後延
+    expect(posts).toEqual([5, 20]); // 第 3 s 那次若重開窗，第一次會變成第 8 s
   });
 
   it("每日上限 0：一次都不補讀，換日之後也不會", async () => {
