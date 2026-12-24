@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DockPowerParams } from "../server/duck/dock-plug.ts";
 import { DockPlugMonitor, dockPlugHubClient, type DockPlugHubClient, type HubResult } from "../server/duck/dock-plug-monitor.ts";
 import { fakePlugDevice } from "./fixtures/dock-plug-hub.ts";
@@ -14,7 +14,7 @@ class FakeHub implements DockPlugHubClient {
   lastReadMs = 0;
   calls: { method: "GET" | "POST"; id: string }[] = [];
   refreshAnswer: (() => HubResult) | null = null;
-  constructor(private readonly clock: { now: number }) {}
+  constructor(private readonly clock: { readonly now: number }) {}
   private body(): unknown {
     const age = (this.clock.now - this.lastReadMs) / 1000;
     return fakePlugDevice({ watts: this.watts, plugOn: this.plugOn, source: this.source, observedAt: this.lastReadMs / 1000, ageS: age });
@@ -106,6 +106,8 @@ describe("dockPlugHubClient：只准兩個端點", () => {
 });
 
 describe("DockPlugMonitor", () => {
+  afterEach(() => void vi.useRealTimers());
+
   it("沒有設備 ID：送 unknown／not_configured，不碰中控", async () => {
     const { hub, sent, advance } = setup({ deviceId: null });
     await advance(10);
@@ -128,26 +130,67 @@ describe("DockPlugMonitor", () => {
     expect(sent.at(-1)).toMatchObject({ state: "drawing", source: "lan", valid_s: 90 });
   });
 
-  it("區網確認窗：倒退結束讀一次、第一筆 drawing 後 15 s 再讀一次，60 s 內確認，最多 4 次", async () => {
-    const { hub, monitor, sent, advance, clock } = setup();
-    await advance(20);
+  /** 每 1 s 走一步，只在該醒來的時候 tick：平常每 10 s，窗開著時配合補讀時間。回傳每次 POST 是開窗後第幾秒。 */
+  const refreshTimes = async (source: string, seconds: number, windowS?: number) => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const clock = { get now() { return Date.now(); } };
+    const hub = new FakeHub(clock);
+    hub.source = source;
+    hub.backgroundS = source === "tuya-lan" ? 30 : 300;
+    hub.lastReadMs = clock.now - 5_000;
+    const sent: { at: number; report: DockPowerParams }[] = [];
+    const posts: number[] = [];
+    const monitor = new DockPlugMonitor({ client: hub, deviceId: "dock_plug", send: async (report) => void sent.push({ at: clock.now, report }), duckSupports: () => true, day: () => "2026-12-24" });
+    const realRefresh = hub.refresh.bind(hub);
+    let openedAt = 0;
+    hub.refresh = async (id) => {
+      posts.push((clock.now - openedAt) / 1000);
+      return realRefresh(id);
+    };
+    monitor.start();
+    await vi.advanceTimersByTimeAsync(23_000); // 開窗時間故意不對齊 10 s 的輪詢
+    posts.length = 0;
+    openedAt = clock.now;
     hub.watts = 13;
-    const start = clock.now;
-    monitor.beginConfirmWindow();
-    let confirmedAt: number | null = null;
-    for (let i = 0; i < 12 && confirmedAt === null; i++) {
-      await advance(10);
-      if (sent.at(-1)?.state === "drawing") confirmedAt = clock.now;
+    monitor.onDuckEvent("mission_progress", { phase: "dock_confirm", attempt: 1, ...(windowS === undefined ? {} : { window_s: windowS }) });
+    await vi.advanceTimersByTimeAsync(seconds * 1000);
+    monitor.stop();
+    return { posts, sent, openedAt, monitor };
+  };
+
+  it("區網確認窗：第 5 s 起每 15 s 補讀，最多 4 次；判成 drawing 不提早停", async () => {
+    const { posts, sent, openedAt } = await refreshTimes("tuya-lan", 90, 60);
+    expect(posts).toEqual([5, 20, 35, 50]);
+    // 導航的條件（§6.3 第 3 條）：最舊一筆也在停下 5 s 之後。合成時鐘下第 20 s 成立；不是實測。
+    const ok = sent.find(({ at, report }) => report.state === "drawing" && report.evidence_age_s! <= (at - openedAt) / 1000 - 5);
+    expect((ok!.at - openedAt) / 1000).toBe(20);
+  });
+
+  it("雲端確認窗：120 s 內最多 8 次", async () => {
+    const { posts } = await refreshTimes("tuya-cloud-control", 120, 120);
+    expect(posts).toEqual([5, 20, 35, 50, 65, 80, 95, 110]);
+  });
+
+  it("鴨子給的 window_s 決定窗長；沒給或太長就用設定值", async () => {
+    expect((await refreshTimes("tuya-lan", 90, 30)).posts).toEqual([5, 20]);
+    expect((await refreshTimes("tuya-lan", 90)).posts).toEqual([5, 20, 35, 50]);
+    expect((await refreshTimes("tuya-lan", 90, 9_999)).posts).toEqual([5, 20, 35, 50]);
+  });
+
+  it("dock_retry、mission_done、mission_failed 停止補讀；其他事件不影響", async () => {
+    const { hub, monitor, advance } = setup();
+    await advance(20);
+    for (const [event, data] of [["mission_progress", { phase: "dock_retry" }], ["mission_done", undefined], ["mission_failed", {}]] as const) {
+      monitor.onDuckEvent("mission_progress", { phase: "dock_confirm", window_s: 60 });
+      expect(monitor.status().confirming).toBe(true);
+      monitor.onDuckEvent("mission_progress", { phase: "docking" });
+      monitor.onDuckEvent("charging_started", {});
+      expect(monitor.status().confirming).toBe(true);
+      monitor.onDuckEvent(event, data);
+      expect(monitor.status().confirming).toBe(false);
+      await advance(60);
     }
-    expect(confirmedAt).not.toBeNull();
-    expect(confirmedAt! - start).toBeLessThanOrEqual(60_000);
-    expect(hub.refreshes).toBeGreaterThanOrEqual(1);
-    expect(hub.refreshes).toBeLessThanOrEqual(4);
-    // 確認後不再另外讀（區網）。
-    const after = hub.refreshes;
-    await advance(300);
-    expect(hub.refreshes).toBe(after);
-    expect(monitor.status().confirming).toBe(false);
+    expect(hub.refreshes).toBe(0);
   });
 
   it("雲端：確認窗內每 15 s 以上讀一次；確認在充電後每 35 s 讀一次", async () => {
@@ -159,6 +202,7 @@ describe("DockPlugMonitor", () => {
     monitor.beginConfirmWindow();
     await advance(60);
     expect(sent.at(-1)).toMatchObject({ state: "drawing", source: "cloud", valid_s: 360 });
+    monitor.onDuckEvent("mission_done", {}); // 任務結束才關窗，之後改用平常充電中的頻率
     const posts: number[] = [];
     const before = hub.calls.length;
     await advance(350);

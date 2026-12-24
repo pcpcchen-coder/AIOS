@@ -143,6 +143,8 @@ export interface DockPowerParams {
   source?: DockPath | null;
   /** 讀值從中控收到起算，幾秒內還算「現在」（10～900）；有分類時必帶。 */
   valid_s?: number;
+  /** 這次分類所依據的讀值裡最舊一筆的年齡（≥ reading_age_s）；unknown 不能帶。回充只認停下之後的讀值（ADR-0033 §6.3）。 */
+  evidence_age_s?: number;
   /** state 是 unknown 時必帶。 */
   why?: DockPowerWhy;
 }

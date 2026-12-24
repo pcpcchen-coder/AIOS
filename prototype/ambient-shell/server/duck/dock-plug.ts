@@ -1,5 +1,5 @@
 // 充電座插座（dock_plug）的讀值解析與分類：純函式，不連任何服務、不接進 nous.ts。
-// 規格：Open_Duck_Mini nous_duck/docs/adr/ADR-0033（提議，未採用）§2.6、§4.1；duck-link `dock_power`（PR #326）。
+// 規格：Open_Duck_Mini nous_duck/docs/adr/ADR-0033（提議，未採用）§2.6、§4.1、§6.3；duck-link `dock_power`（PR #326、#333）。
 //
 // 輸入是中控 `GET /api/v1/devices/{id}` 的回應（在邊界解析，其他欄位忽略）。輸出是 duck-link `dock_power` 指令的 params。
 // 門檻全部是設定值、暫定、未量測。使用者 2026-12-24 從歷史曲線讀到充電約 13 W、沒在充 0 W，這是概略值，不是量測。
@@ -100,11 +100,13 @@ export interface ClassifierState {
   samples: { observedAt: number; sample: Sample }[];
   /** 上一次報出去的分類（drawing／idle 才記）。 */
   held: "drawing" | "idle" | null;
+  /** held 最近一次被確認時，那幾筆讀值裡最舊一筆的時間（中控時鐘）。保留前一個分類時不更新，所以依據會一直變舊。 */
+  heldOldestAt: number | null;
   /** 開始落在兩個門檻之間的時間（Nous 時鐘，毫秒）。 */
   betweenSinceMs: number | null;
 }
 
-export const INITIAL_CLASSIFIER: ClassifierState = { samples: [], held: null, betweenSinceMs: null };
+export const INITIAL_CLASSIFIER: ClassifierState = { samples: [], held: null, heldOldestAt: null, betweenSinceMs: null };
 
 export type PlugInput =
   | { kind: "reading"; reading: PlugReading }
@@ -144,39 +146,49 @@ export function classify(
 
   if (r.available === false) return { state: prev, report: unknown("plug_offline", r, path) };
   if (r.ageS === null || r.observedAt === null) return { state: prev, report: unknown("no_reading", r, path) };
-  if (r.ageS > validS) return { state: { ...prev, held: null, betweenSinceMs: null }, report: unknown("stale", r, path) };
+  if (r.ageS > validS) return { state: { ...prev, held: null, heldOldestAt: null, betweenSinceMs: null }, report: unknown("stale", r, path) };
 
-  const classified = (state: DockPowerState): DockPowerParams => ({
+  const observedAt = r.observedAt;
+  const ageS = r.ageS;
+  // oldestAt：這次分類所依據的最舊一筆。兩個時間都是中控時鐘，不跟 Nous 的時鐘比；不會小於 reading_age_s。
+  const classified = (state: DockPowerState, oldestAt: number = observedAt): DockPowerParams => ({
     state,
     watts: r.watts,
     plug_on: r.plugOn,
     reading_age_s: r.ageS,
     source: path,
     valid_s: validS,
+    evidence_age_s: Math.round((ageS + Math.max(0, observedAt - oldestAt)) * 10) / 10,
   });
 
-  if (r.plugOn === false) return { state: { samples: [], held: null, betweenSinceMs: null }, report: classified("plug_off") };
+  if (r.plugOn === false) return { state: INITIAL_CLASSIFIER, report: classified("plug_off") };
   if (r.watts === null) return { state: prev, report: unknown("no_metering", r, path) };
-  if (r.watts > settings.foreignLoadW) return { state: { samples: [], held: null, betweenSinceMs: null }, report: classified("foreign_load") };
+  if (r.watts > settings.foreignLoadW) return { state: INITIAL_CLASSIFIER, report: classified("foreign_load") };
 
   const sample: Sample = r.watts >= settings.drawingMinW ? "drawing" : r.watts < settings.idleMaxW ? "idle" : "between";
   const last = prev.samples[prev.samples.length - 1];
-  const samples = last && last.observedAt === r.observedAt ? prev.samples : [...prev.samples, { observedAt: r.observedAt, sample }].slice(-Math.max(1, settings.consecutive));
+  const n = Math.max(1, settings.consecutive);
+  let samples = prev.samples;
+  if (!last || observedAt > last.observedAt) samples = [...prev.samples, { observedAt, sample }].slice(-n);
+  // 時間倒退（中控重開或時鐘調過）：前面的讀值不能再拿來湊連續，從這筆重新算。
+  else if (observedAt < last.observedAt) samples = [{ observedAt, sample }];
   const recent = samples.slice(-settings.consecutive);
   const confirmed = recent.length >= settings.consecutive && recent.every((s) => s.sample === recent[0]!.sample) ? recent[0]!.sample : null;
 
   if (confirmed === "drawing" || confirmed === "idle") {
-    return { state: { samples, held: confirmed, betweenSinceMs: null }, report: classified(confirmed) };
+    const oldestAt = Math.min(...recent.map((s) => s.observedAt));
+    return { state: { samples, held: confirmed, heldOldestAt: oldestAt, betweenSinceMs: null }, report: classified(confirmed, oldestAt) };
   }
+  const heldReport = (held: "drawing" | "idle") => classified(held, prev.heldOldestAt ?? observedAt);
   const latest = samples[samples.length - 1]!.sample;
   if (latest === "between") {
     const since = prev.betweenSinceMs ?? nowMs;
-    const state: ClassifierState = { samples, held: prev.held, betweenSinceMs: since };
-    if (prev.held && nowMs - since <= settings.betweenHoldS * 1000) return { state, report: classified(prev.held) };
-    return { state: { ...state, held: null }, report: unknown("between_thresholds", r, path) };
+    const state: ClassifierState = { samples, held: prev.held, heldOldestAt: prev.heldOldestAt, betweenSinceMs: since };
+    if (prev.held && nowMs - since <= settings.betweenHoldS * 1000) return { state, report: heldReport(prev.held) };
+    return { state: { ...state, held: null, heldOldestAt: null }, report: unknown("between_thresholds", r, path) };
   }
   // 新的方向還沒有連續夠多筆：保留前一個分類；一開始什麼都沒有時是 unknown（還沒有足夠的讀值）。
-  const state: ClassifierState = { samples, held: prev.held, betweenSinceMs: null };
-  if (prev.held) return { state, report: classified(prev.held) };
+  const state: ClassifierState = { samples, held: prev.held, heldOldestAt: prev.heldOldestAt, betweenSinceMs: null };
+  if (prev.held) return { state, report: heldReport(prev.held) };
   return { state, report: unknown("no_reading", r, path) };
 }

@@ -24,12 +24,13 @@ describe("dock-plug.json", () => {
     const dir = mkdtempSync(join(tmpdir(), "duck-plug-cfg-"));
     dirs.push(dir);
     mkdirSync(join(dir, "duck"));
-    writeFileSync(join(dir, DOCK_PLUG_CONFIG_FILE), JSON.stringify({ device_id: "test_plug_id", drawing_min_w: 3, valid_s: { cloud: 600 }, max_refresh_per_day: 200 }));
+    writeFileSync(join(dir, DOCK_PLUG_CONFIG_FILE), JSON.stringify({ device_id: "test_plug_id", drawing_min_w: 3, valid_s: { cloud: 600 }, max_refresh_per_day: 200, window_max_refresh: { lan: 0 } }));
     const r = loadDockPlugConfig(dir);
     expect(r.ok && r.config.deviceId).toBe("test_plug_id");
     expect(r.ok && r.config.settings.drawingMinW).toBe(3);
     expect(r.ok && r.config.settings.validS).toEqual({ lan: 90, cloud: 600 });
     expect(r.ok && r.config.refresh.maxRefreshPerDay).toBe(200);
+    expect(r.ok && r.config.refresh.windowMaxRefresh).toEqual({ lan: 0, cloud: 8 });
   });
 
   it("不合理的值整份拒絕，不默默改成別的數字", () => {
@@ -38,6 +39,8 @@ describe("dock-plug.json", () => {
     expect(parseDockPlugConfig({ drawing_min_w: 1, idle_max_w: 2 })).toMatchObject({ ok: false });
     expect(parseDockPlugConfig({ foreign_load_w: 2 })).toMatchObject({ ok: false });
     expect(parseDockPlugConfig({ consecutive: 1.5 })).toMatchObject({ ok: false });
+    expect(parseDockPlugConfig({ window_max_refresh: { lan: 1.5 } })).toMatchObject({ ok: false });
+    expect(parseDockPlugConfig({ window_max_refresh: { cloud: 21 } })).toMatchObject({ ok: false });
     expect(parseDockPlugConfig({ device_id: "has space" })).toMatchObject({ ok: false });
     expect(parseDockPlugConfig({ token: "x" })).toMatchObject({ ok: false, error: expect.stringContaining("token") });
     expect(parseDockPlugConfig([])).toMatchObject({ ok: false });

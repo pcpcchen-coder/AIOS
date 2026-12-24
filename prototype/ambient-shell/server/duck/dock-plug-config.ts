@@ -12,7 +12,7 @@ import { DOCK_PLUG_REFRESH_DEFAULTS, type DockPlugRefreshSettings } from "./dock
 //     "consecutive": 2, "between_hold_s": 60,
 //     "valid_s": { "lan": 90, "cloud": 360 },
 //     "confirm_window_s": { "lan": 60, "cloud": 120 },
-//     "lan_window_max_refresh": 4, "cloud_charging_refresh_s": 35,
+//     "window_max_refresh": { "lan": 4, "cloud": 8 }, "cloud_charging_refresh_s": 35,
 //     "suspend_s": 1800, "max_refresh_per_day": 1000
 //   }
 //
@@ -46,7 +46,7 @@ export function loadDockPlugConfig(configDir: string): DockPlugConfigResult {
 export function parseDockPlugConfig(raw: unknown): { ok: true; config: DockPlugConfig } | { ok: false; error: string } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "dock-plug.json 要是一個物件" };
   const r = raw as Record<string, unknown>;
-  const known = new Set(["device_id", "drawing_min_w", "idle_max_w", "foreign_load_w", "consecutive", "between_hold_s", "valid_s", "confirm_window_s", "lan_window_max_refresh", "cloud_charging_refresh_s", "suspend_s", "max_refresh_per_day"]);
+  const known = new Set(["device_id", "drawing_min_w", "idle_max_w", "foreign_load_w", "consecutive", "between_hold_s", "valid_s", "confirm_window_s", "window_max_refresh", "cloud_charging_refresh_s", "suspend_s", "max_refresh_per_day"]);
   const extra = Object.keys(r).filter((k) => !known.has(k));
   if (extra.length) return { ok: false, error: `dock-plug.json 有不認得的欄位：${extra.join("、")}` };
 
@@ -65,7 +65,7 @@ export function parseDockPlugConfig(raw: unknown): { ok: true; config: DockPlugC
     }
     return v;
   };
-  const pair = (key: string, fallback: { lan: number; cloud: number }, min: number, max: number): { lan: number; cloud: number } => {
+  const pair = (key: string, fallback: { lan: number; cloud: number }, min: number, max: number, integer = false): { lan: number; cloud: number } => {
     const v = r[key];
     if (v === undefined) return fallback;
     if (!v || typeof v !== "object" || Array.isArray(v)) {
@@ -76,8 +76,8 @@ export function parseDockPlugConfig(raw: unknown): { ok: true; config: DockPlugC
     const one = (k: "lan" | "cloud") => {
       const x = p[k];
       if (x === undefined) return fallback[k];
-      if (typeof x !== "number" || !Number.isFinite(x) || x < min || x > max) {
-        errors.push(`${key}.${k} 要在 ${min}～${max}`);
+      if (typeof x !== "number" || !Number.isFinite(x) || x < min || x > max || (integer && !Number.isInteger(x))) {
+        errors.push(`${key}.${k} 要在 ${min}～${max}${integer ? " 的整數" : ""}`);
         return fallback[k];
       }
       return x;
@@ -97,7 +97,8 @@ export function parseDockPlugConfig(raw: unknown): { ok: true; config: DockPlugC
   };
   const refresh: DockPlugRefreshSettings = {
     confirmWindowS: pair("confirm_window_s", f.confirmWindowS, 15, 900),
-    lanWindowMaxRefresh: number("lan_window_max_refresh", f.lanWindowMaxRefresh, 0, 20, true),
+    windowMaxRefresh: pair("window_max_refresh", f.windowMaxRefresh, 0, 20, true),
+    windowFirstRefreshS: f.windowFirstRefreshS,
     // 中控限制手動雲端查詢至少隔 15 s，不給設更短。
     minRefreshGapS: f.minRefreshGapS,
     cloudChargingRefreshS: number("cloud_charging_refresh_s", f.cloudChargingRefreshS, 15, 3_600),

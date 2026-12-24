@@ -67,7 +67,7 @@ describe("classify（ADR-0033 §4.1，門檻暫定、未量測）", () => {
     const out = run([reading({ watts: 13, observedAt: 1 }), reading({ watts: 13, observedAt: 1 }), reading({ watts: 13, observedAt: 31 })]);
     expect(out.map((r) => r.state)).toEqual(["unknown", "unknown", "drawing"]);
     expect(out[0]!.why).toBe("no_reading");
-    expect(out[2]).toEqual({ state: "drawing", watts: 13, plug_on: true, reading_age_s: 3, source: "lan", valid_s: 90 });
+    expect(out[2]).toEqual({ state: "drawing", watts: 13, plug_on: true, reading_age_s: 3, source: "lan", valid_s: 90, evidence_age_s: 33 });
   });
 
   it("idle 也要連續 2 筆；從 drawing 換到 idle 的第一筆先保留 drawing", () => {
@@ -78,6 +78,45 @@ describe("classify（ADR-0033 §4.1，門檻暫定、未量測）", () => {
       reading({ watts: 0, observedAt: 91 }),
     ]);
     expect(out.map((r) => r.state)).toEqual(["unknown", "drawing", "drawing", "idle"]);
+  });
+
+  it("evidence_age_s：確認時是最近連續 2 筆裡較舊那筆的年齡，隨新讀值往前移，不是狀態開始的時間", () => {
+    const out = run([1, 31, 61, 91].map((observedAt) => reading({ watts: 13, observedAt })));
+    expect(out.map((r) => r.evidence_age_s)).toEqual([undefined, 33, 33, 33]);
+  });
+
+  it("evidence_age_s：保留前一個分類時，依據不更新、一直變舊", () => {
+    const out = run([
+      reading({ watts: 13, observedAt: 1 }),
+      reading({ watts: 13, observedAt: 31 }),
+      reading({ watts: 0, observedAt: 61 }),
+      reading({ watts: 13, observedAt: 91 }),
+      reading({ watts: 13, observedAt: 121 }),
+    ]);
+    expect(out.map((r) => r.state)).toEqual(["unknown", "drawing", "drawing", "drawing", "drawing"]);
+    expect(out.map((r) => r.evidence_age_s)).toEqual([undefined, 33, 63, 93, 33]);
+    const between = run([reading({ watts: 13, observedAt: 1 }), reading({ watts: 13, observedAt: 31 }), reading({ watts: 1.5, observedAt: 61 })]);
+    expect(between[2]).toMatchObject({ state: "drawing", evidence_age_s: 63 });
+  });
+
+  it("evidence_age_s：plug_off、foreign_load 就是最新那筆；加上 Nous 端經過的秒數；unknown 不帶", () => {
+    expect(run([reading({ plugOn: false })])[0]!.evidence_age_s).toBe(3);
+    expect(run([reading({ watts: 25 })])[0]!.evidence_age_s).toBe(3);
+    expect(run([{ kind: "unreachable" }])[0]!.evidence_age_s).toBeUndefined();
+    const first = classify(INITIAL_CLASSIFIER, reading({ watts: 0, observedAt: 1 }), 0);
+    const second = classify(first.state, reading({ watts: 0, observedAt: 11, ageS: 4 }), 10_000, DOCK_PLUG_DEFAULTS, 1.25);
+    expect(second.report).toMatchObject({ reading_age_s: 5.3, evidence_age_s: 15.3 });
+  });
+
+  it("中控時間倒退：前面的讀值不能拿來湊連續，也不會讓 evidence_age_s 小於 reading_age_s", () => {
+    const out = run([
+      reading({ watts: 13, observedAt: 1_000 }),
+      reading({ watts: 13, observedAt: 1_030 }),
+      reading({ watts: 0, observedAt: 10 }),
+      reading({ watts: 0, observedAt: 40 }),
+    ]);
+    expect(out.map((r) => r.state)).toEqual(["unknown", "drawing", "drawing", "idle"]);
+    for (const r of out.slice(1)) expect(r.evidence_age_s!).toBeGreaterThanOrEqual(r.reading_age_s!);
   });
 
   it("插座關著是 plug_off，超過 20 W 是 foreign_load，都不用等第二筆", () => {
@@ -98,7 +137,7 @@ describe("classify（ADR-0033 §4.1，門檻暫定、未量測）", () => {
     );
     expect(out.map((r) => r.state)).toEqual(["unknown", "drawing", "drawing", "drawing", "drawing"]);
     const later = classify(
-      { samples: [{ observedAt: 121, sample: "between" }], held: "drawing", betweenSinceMs: 60_000 },
+      { samples: [{ observedAt: 121, sample: "between" }], held: "drawing", heldOldestAt: 1, betweenSinceMs: 60_000 },
       reading({ watts: 1.5, observedAt: 151 }),
       60_000 + 61_000,
     ).report;
@@ -153,7 +192,7 @@ describe("classify（ADR-0033 §4.1，門檻暫定、未量測）", () => {
         expect(r.valid_s).toBeGreaterThanOrEqual(10);
         expect(r.valid_s).toBeLessThanOrEqual(900);
       }
-      expect(Object.keys(r).every((k) => ["state", "watts", "plug_on", "reading_age_s", "source", "valid_s", "why"].includes(k))).toBe(true);
+      expect(Object.keys(r).every((k) => ["evidence_age_s", "state", "watts", "plug_on", "reading_age_s", "source", "valid_s", "why"].includes(k))).toBe(true);
     }
   });
 });

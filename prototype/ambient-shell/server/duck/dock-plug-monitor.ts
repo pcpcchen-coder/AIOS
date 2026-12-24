@@ -7,9 +7,8 @@
 // 不開關插座、不改中控的輪詢設定或排程。
 //
 // 什麼時候請中控多讀（refresh）：
-//   - 確認窗內（回充倒退結束後，鴨子轉來事件時由呼叫端 beginConfirmWindow()）：
-//       區網：窗 60 s，倒退結束時讀一次、第一筆 drawing 出現後 15 s 再讀一次，最多 4 次；
-//       雲端：窗 120 s，每 15 s 一次。
+//   - 確認窗內（鴨子停在座上後轉來 dock_confirm 事件，onDuckEvent() 開窗）：第 5 s 起每 15 s 一次，
+//       區網窗 60 s、最多 4 次；雲端窗 120 s、最多 8 次。判成 drawing 不提早停，收到 dock_retry、任務結束或窗到期才停。
 //   - 確認在充電後：區網不另外讀（中控背景約 30～35 s 一點）；雲端每 35 s 一次。
 //   - 沒在充電：不另外讀。
 // 退讓：中控回 429 等 15 s；Tuya 拒絕（tuya_cloud_rejected）或連兩次讀不到就停 30 分鐘；每天最多 maxRefreshPerDay 次。
@@ -59,8 +58,10 @@ export function dockPlugHubClient(options: { url: string; token: string; fetch?:
 
 export interface DockPlugRefreshSettings {
   confirmWindowS: Record<DockPath, number>;
-  /** 確認窗內最多補讀幾次（區網）。 */
-  lanWindowMaxRefresh: number;
+  /** 一個確認窗內最多補讀幾次；0＝這條路徑不補讀。 */
+  windowMaxRefresh: Record<DockPath, number>;
+  /** 收到開窗通知後幾秒才第一次補讀：更早的讀值會被鴨子的 5 s 餘裕丟掉（ADR-0033 §6.4）。 */
+  windowFirstRefreshS: number;
   /** 補讀的最小間隔（中控自己限制至少 15 s）。 */
   minRefreshGapS: number;
   /** 確認在充電後，雲端路徑每幾秒補讀一次。 */
@@ -73,7 +74,8 @@ export interface DockPlugRefreshSettings {
 
 export const DOCK_PLUG_REFRESH_DEFAULTS: DockPlugRefreshSettings = {
   confirmWindowS: { lan: 60, cloud: 120 },
-  lanWindowMaxRefresh: 4,
+  windowMaxRefresh: { lan: 4, cloud: 8 },
+  windowFirstRefreshS: 5,
   minRefreshGapS: 15,
   cloudChargingRefreshS: 35,
   suspendS: 30 * 60,
@@ -112,10 +114,12 @@ interface Window {
   untilMs: number;
   path: DockPath;
   used: number;
-  nextAtMs: number | null;
-  /** 區網：第一筆 drawing 之後的那次補讀已經排過了。 */
-  followUpPlanned: boolean;
+  nextAtMs: number;
 }
+
+/** 鴨子給的 window_s 超過這個就不採用（暫定）；避免一則怪訊息讓 Nous 一直補讀。 */
+const MAX_WINDOW_S = 300;
+const MIN_DELAY_MS = 250;
 
 export class DockPlugMonitor {
   private readonly o: DockPlugMonitorOptions;
@@ -134,7 +138,8 @@ export class DockPlugMonitor {
   private refreshesToday = 0;
   private sparse = false;
   private nextChargingRefreshMs = 0;
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private running = false;
   private busy = false;
   private lastReading: PlugReading | null = null;
   private readonly listeners = new Set<(report: DockPowerParams, reading: PlugReading | null) => void>();
@@ -147,14 +152,45 @@ export class DockPlugMonitor {
   }
 
   start(): void {
-    if (this.timer) return;
-    void this.tick();
-    this.timer = setInterval(() => void this.tick(), this.o.pollMs ?? 10_000);
+    if (this.running) return;
+    this.running = true;
+    void this.loop();
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
+    this.running = false;
+    if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+  }
+
+  private async loop(): Promise<void> {
+    try {
+      await this.tick();
+    } catch (e) {
+      this.o.log?.(`dock_plug 輪詢失敗：${e instanceof Error ? e.message : String(e)}`);
+    }
+    this.schedule();
+  }
+
+  /** 平常每 pollMs 一次；確認窗開著時，在下一次補讀的時間提早醒來。 */
+  private schedule(): void {
+    if (!this.running) return;
+    if (this.timer) clearTimeout(this.timer);
+    const now = this.now();
+    let delay = this.o.pollMs ?? 10_000;
+    const next = this.nextWindowRefreshMs(now);
+    if (next !== null) delay = Math.min(delay, Math.max(MIN_DELAY_MS, next - now));
+    this.timer = setTimeout(() => void this.loop(), delay);
+  }
+
+  /** 確認窗的下一次補讀時間；窗沒開、次數用完、暫停中或到每日上限時是 null。 */
+  private nextWindowRefreshMs(now: number): number | null {
+    const w = this.window;
+    const s = this.refreshSettings;
+    if (!w || w.used >= s.windowMaxRefresh[w.path] || now < this.suspendedUntilMs) return null;
+    if (this.refreshDay === this.day(now) && this.refreshesToday >= s.maxRefreshPerDay) return null;
+    const at = Math.max(w.nextAtMs, this.cooldownUntilMs, this.lastRefreshMs + s.minRefreshGapS * 1000);
+    return at < w.untilMs ? at : null;
   }
 
   /** 每次分類後通知（充電紀錄用）；reading 是這次讀到的原始值，讀不到時是 null。 */
@@ -175,11 +211,29 @@ export class DockPlugMonitor {
     };
   }
 
-  /** 回充倒退結束（鴨子轉來的導航事件）：開確認窗，下一次 tick 就請中控讀一次。 */
-  beginConfirmWindow(): void {
+  /**
+   * 鴨子轉來的導航事件（ADR-0033 §6.4）：`dock_confirm` 開窗，`dock_retry`、任務結束就關窗。
+   * 判成 drawing **不關窗**：那幾筆可能還在鴨子停下之前，要繼續讀到停下之後的 2 筆。
+   */
+  onDuckEvent(event: string, data: Record<string, unknown> | undefined): void {
+    if (event === "mission_done" || event === "mission_failed") return this.endConfirmWindow();
+    if (event !== "mission_progress") return;
+    if (data?.phase === "dock_retry") this.endConfirmWindow();
+    else if (data?.phase === "dock_confirm") this.beginConfirmWindow(typeof data.window_s === "number" ? data.window_s : undefined);
+  }
+
+  /** 開確認窗。windowS 是鴨子給的窗長；沒給或不合理時用設定值。 */
+  beginConfirmWindow(windowS?: number): void {
     const now = this.now();
+    const s = this.refreshSettings;
     const path = this.path ?? "cloud"; // 不知道路徑時用比較長的窗。
-    this.window = { untilMs: now + this.refreshSettings.confirmWindowS[path] * 1000, path, used: 0, nextAtMs: now, followUpPlanned: false };
+    const seconds = windowS !== undefined && windowS > 0 && windowS <= MAX_WINDOW_S ? windowS : s.confirmWindowS[path];
+    this.window = { untilMs: now + seconds * 1000, path, used: 0, nextAtMs: now + s.windowFirstRefreshS * 1000 };
+    if (!this.busy) this.schedule(); // 正在輪詢時，結束後自己會重排。
+  }
+
+  endConfirmWindow(): void {
+    this.window = null;
   }
 
   /** 一次輪詢；start() 每 pollMs 呼叫一次，測試直接呼叫。重疊的呼叫直接略過。 */
@@ -221,7 +275,6 @@ export class DockPlugMonitor {
     if (input.kind === "reading") this.path = pathOf(input.reading.source) ?? this.path;
     const out = classify(this.classifier, input, this.now(), this.o.settings ?? DOCK_PLUG_DEFAULTS);
     this.classifier = out.state;
-    this.afterClassify(out.report, now);
     return out.report;
   }
 
@@ -241,10 +294,7 @@ export class DockPlugMonitor {
       return false;
     }
     const w = this.window;
-    if (w) {
-      if (w.path === "lan") return w.used < s.lanWindowMaxRefresh && w.nextAtMs !== null && now >= w.nextAtMs;
-      return w.nextAtMs !== null && now >= w.nextAtMs;
-    }
+    if (w) return w.used < s.windowMaxRefresh[w.path] && now >= w.nextAtMs;
     return this.last?.state === "drawing" && this.path === "cloud" && now >= this.nextChargingRefreshMs;
   }
 
@@ -260,7 +310,7 @@ export class DockPlugMonitor {
     this.lastRefreshMs = now;
     if (this.window) {
       this.window.used += 1;
-      this.window.nextAtMs = this.window.path === "cloud" ? now + s.minRefreshGapS * 1000 : null;
+      this.window.nextAtMs = now + s.minRefreshGapS * 1000;
     } else {
       this.nextChargingRefreshMs = now + s.cloudChargingRefreshS * 1000;
     }
@@ -283,22 +333,6 @@ export class DockPlugMonitor {
     }
     this.refreshFailures = 0;
     return result;
-  }
-
-  private afterClassify(report: DockPowerParams, now: number): void {
-    const w = this.window;
-    if (!w) return;
-    if (report.state === "drawing") {
-      // 確認了：窗的任務完成（回充流程由呼叫端看 report 決定）。
-      this.window = null;
-      return;
-    }
-    // 區網：第一筆 drawing 讀值出現（還沒連續 2 筆）→ 15 s 後再補讀一次湊第二筆。
-    const latest = this.classifier.samples[this.classifier.samples.length - 1];
-    if (w.path === "lan" && !w.followUpPlanned && latest?.sample === "drawing") {
-      w.followUpPlanned = true;
-      w.nextAtMs = Math.max(now, this.lastRefreshMs + this.refreshSettings.minRefreshGapS * 1000);
-    }
   }
 }
 
