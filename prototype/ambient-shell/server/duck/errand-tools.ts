@@ -109,6 +109,8 @@ interface Draft {
   at: number;
   /** 草稿給出去之後，鴨子終端開始念了沒、念完回到聽了沒。 */
   heard: "no" | "speaking" | "done";
+  /** 被鴨子明確拒絕過幾次：重送同一個 request_id 只會拿到原本的拒絕，所以每次換新的。 */
+  refused: number;
 }
 
 export interface ErrandToolsOptions {
@@ -211,7 +213,7 @@ export class ErrandTools {
     // 2 月 30 日這種日期會被算成別天。
     if (!Number.isFinite(due) || wallTime(due, tz).date !== date) return refuse(TEXT.badTime);
     if (due <= now) return refuse(TEXT.past);
-    this.draft = { id: `draft_${randomUUID().replaceAll("-", "").slice(0, 16)}`, place, due_at_ms: due, at: now, heard: "no" };
+    this.draft = { id: `draft_${randomUUID().replaceAll("-", "").slice(0, 16)}`, place, due_at_ms: due, at: now, heard: "no", refused: 0 };
     const name = places?.spokenName(place) ?? null;
     return { status: "confirmed", text: TEXT.prepared, data: { draft_id: this.draft.id, stored: false, place, ...(name ? { place_name: name } : {}), ...this.when(due) } };
   }
@@ -221,7 +223,8 @@ export class ErrandTools {
     if (!draft || draft.id !== draftId || this.now() - draft.at > DRAFT_TTL_MS) return { status: "refused", text: TEXT.noDraft, reason: "invalid_arguments", data: { sent: false } };
     if (draft.heard !== "done") return { status: "refused", text: TEXT.notReadBack, reason: "invalid_arguments", data: { sent: false } };
     const { errands } = this.options;
-    const r = await errands.create({ place: draft.place, due_at_ms: draft.due_at_ms }, `req_${draft.id}`, signal);
+    const r = await errands.create({ place: draft.place, due_at_ms: draft.due_at_ms }, `req_${draft.id}_${draft.refused}`, signal);
+    if (r.kind === "rejected") draft.refused += 1;
     const mine = (e: DuckErrand | null | undefined): e is DuckErrand => !!e && e.place === draft.place && e.due_at_ms === draft.due_at_ms && errandPhase(e.state) === "pending";
     // 鴨子說存好了、說已經有了，或沒有回覆：都用清單讀回，看到了才算數。
     const id = r.kind === "ok" ? r.data.errand_id : r.kind === "rejected" && r.cause === "errand_duplicate" ? r.errandId : null;
@@ -315,4 +318,4 @@ const BY_CAUSE: Record<string, string> = {
   places_off: TEXT.placesOff,
   errands_off: TEXT.placesOff,
 };
-const BY_REASON: Record<string, string> = { not_present: TEXT.notPresent, unknown_name: TEXT.placeUnknown, unsupported: TEXT.unsupported };
+const BY_REASON: Record<string, string> = { not_present: TEXT.notPresent, unknown_name: TEXT.placeUnknown, unsupported: TEXT.unsupported, expired: TEXT.expired };

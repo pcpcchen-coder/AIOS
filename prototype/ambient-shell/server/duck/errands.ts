@@ -43,7 +43,8 @@ export interface DuckErrandsOptions {
   retryMs?: readonly number[];
 }
 
-/** duckd 要先寫進檔案才回，比一般指令久；ttl 比等待時間短，不會說了不明鴨子才做。 */
+/** duckd 要先寫進檔案才回，比一般指令久；ttl 比等待時間短，不會說了不明鴨子才做。
+ * 例外是取消與關總開關：過了 ttl duckd 也照做，之後的事件會更新狀態。 */
 const ACK_TIMEOUT_MS = 4_000;
 const RETRY_MS = [2_000, 10_000, 60_000] as const;
 
@@ -149,7 +150,7 @@ export class DuckErrands {
     return { kind: "ok", data: list };
   }
 
-  /** requestId 由呼叫端固定：同一份草稿重送時，鴨子回原本那一則，不會變成兩張。 */
+  /** requestId 由呼叫端固定：沒收到回覆而重送時，鴨子回原本那一則，不會變成兩張。 */
   create(params: { place: string; due_at_ms: number }, requestId: string, signal?: AbortSignal): Promise<ErrandReply<DuckErrand>> {
     return this.errandCommand("errand_create", { kind: "wake", ...params }, signal, requestId);
   }

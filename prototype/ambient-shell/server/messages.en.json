@@ -1111,5 +1111,6 @@
   "取消鴨子叫人起床的預約。": "Cancels one of the duck's wake-up plans.",
   "取消明天早上叫起床的預約": "Cancel tomorrow morning's wake-up plan",
   "關掉鴨子沒人在場時自己出發的總開關。": "Turns off the switch that lets the duck set off with nobody present.",
-  "鴨子不要自己出門": "Duck, don't set off on your own"
+  "鴨子不要自己出門": "Duck, don't set off on your own",
+  "鴨子來不及處理，這次沒有做。可以再試一次。": "The duck did not get to it in time, so this was not done. It can be tried again."
 }

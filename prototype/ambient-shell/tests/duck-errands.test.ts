@@ -445,6 +445,46 @@ describe("Mac 通知與鴨子的紀錄", () => {
   });
 });
 
+// duckd（Open_Duck_Mini #399）的三個行為：事件比 ack 早到；排隊過期回 expired，但取消與關總開關晚了也照做；排隊太多回 internal、沒有 cause。
+describe("duckd 排隊處理指令", () => {
+  it.each([
+    [{ reason: "internal" as const, cause: "places_loading" }, TEXT.placesLoading],
+    [{ reason: "expired" as const }, TEXT.expired],
+    [{ reason: "internal" as const }, TEXT.rejected],
+  ])("建立被拒 %o：同一份草稿可以再試，不會一直拿到上次的拒絕", async (refusal, text) => {
+    let refuseNow = true;
+    await start({ rejectWith: (c) => (refuseNow && c.action === "errand_create" ? refusal : null) });
+    const draft = data(await call(ERRAND_TOOL.prepare, { place: "brother_room", time: "07:00" })).draft_id;
+    readAloud();
+    const first = await call(ERRAND_TOOL.create, { draft_id: draft });
+    expect(first).toMatchObject({ status: "refused", message: expect.stringContaining(text) });
+    refuseNow = false;
+    expect((await call(ERRAND_TOOL.create, { draft_id: draft })).status).toBe("confirmed");
+    expect(r!.duck.errands.size).toBe(1);
+  });
+
+  it("沒有回覆時重送用同一個 request_id", async () => {
+    await start({ ackMode: (c) => (c.action === "errand_create" ? "silent" : "normal") });
+    const draft = data(await call(ERRAND_TOOL.prepare, { place: "brother_room", time: "07:00" })).draft_id;
+    readAloud();
+    await call(ERRAND_TOOL.create, { draft_id: draft });
+    await call(ERRAND_TOOL.create, { draft_id: draft });
+    const ids = sent("errand_create").map((c) => c.request_id);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(1);
+  });
+
+  it("取消與關總開關超過等待時間才做：先說不確定，之後的事件會更新狀態", async () => {
+    await start({ errands: { list: [errand("a")], unattended: { enabled: true, changed_at_ms: 5 } }, ackDelayMs: (c) => (c.action === "errand_cancel" || c.action === "errand_unattended_off" ? 260 : 0) });
+    await until(() => errands.get("a") !== null);
+    expect(await call(ERRAND_TOOL.cancel, { errand_id: "a" })).toMatchObject({ status: "unknown", message: expect.stringContaining(TEXT.unknown) });
+    await until(() => errands.get("a")!.state === "cancelled");
+    expect(errands.takeStopping("a")).toBe(true);
+    expect((await call(ERRAND_TOOL.off)).status).toBe("unknown");
+    await until(() => errands.unattended()!.enabled === false);
+  });
+});
+
 describe("連線", () => {
   it("連上時清單讀不到會再試；重連再讀一次", async () => {
     let fails = 2;

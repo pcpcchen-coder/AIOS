@@ -42,6 +42,7 @@ export const DUCK_ERRAND_TEXT = {
   mapUnreadable: "鴨子現在讀不到地圖，沒有設成。",
   placesLoading: "鴨子正在讀地點清單，沒有設成。等一兩秒再試一次。",
   placesOff: "鴨子沒有打開地點清單或預約功能，現在不能設。",
+  expired: "鴨子來不及處理，這次沒有做。可以再試一次。",
   rejected: "鴨子沒有接受，原因不明，沒有完成。",
 } as const;
 
@@ -86,6 +87,7 @@ export const DUCK_ERRAND_TEXT_EN: Record<keyof typeof DUCK_ERRAND_TEXT, string> 
   mapUnreadable: "The duck cannot read its map right now; it was not set.",
   placesLoading: "The duck is still reading its place list; it was not set. Try again in a second or two.",
   placesOff: "The duck's place list or plans are not turned on, so nothing can be set now.",
+  expired: "The duck did not get to it in time, so this was not done. It can be tried again.",
   rejected: "The duck did not accept it for an unknown reason; it was not done.",
 };
 
