@@ -1,3 +1,5 @@
+import { batteryReport } from "../../duck/battery-report.ts";
+import type { DockPlugService } from "../../duck/dock-plug-service.ts";
 import type { DuckLink, LinkSnapshot } from "../../duck/link.ts";
 import { toolResult, type IntegrationToolId, type ToolResult } from "../../../shared/integrations.ts";
 import type { AdapterCatalog, ExecutionContext, HealthReport, IntegrationAdapter, ToolDefinition } from "../contracts.ts";
@@ -26,6 +28,7 @@ import { DEFAULT_DUCK_TERMINAL } from "../../../shared/duck-terminal.ts";
 
 export const DUCK_TOOL = {
   status: "app.duck.status",
+  battery: "app.duck.battery",
   walk: "app.duck.walk",
   stop: "app.duck.stop",
   look: "app.duck.look",
@@ -52,7 +55,7 @@ export const DUCK_TOOL = {
  * 其餘工具的定義都在，但 enabled 為 false：AIOS 的 Registry 把它們當成 disabled，不會出現在模型的工具表。
  * 硬體到了要開哪一個，就把它的 ID 加進這裡（並重新產生 AIOS 的模型工具基準檔）。
  */
-export const DUCK_STAGE1_TOOLS: ReadonlySet<string> = new Set(["app.duck.status", "app.duck.stop", "app.duck.look", "app.duck.gesture", "app.duck.express", "app.duck.track", "app.duck.settings_get", "app.duck.settings_change"]);
+export const DUCK_STAGE1_TOOLS: ReadonlySet<string> = new Set(["app.duck.status", "app.duck.battery", "app.duck.stop", "app.duck.look", "app.duck.gesture", "app.duck.express", "app.duck.track", "app.duck.settings_get", "app.duck.settings_change"]);
 /**
  * DUCK-8（Open_Duck_Mini ADR-0032「用說的叫鴨子去家裡某處（在場版）」）：只在鴨子終端開始的通話提供的工具
  * （ToolDefinition.pages＝鴨子的終端 ID）。Mac 主視窗與其他終端看不到、也叫不動：在場檢查（鴨子本機的喚醒詞＋presence）
@@ -80,6 +83,17 @@ const ALL_TOOLS: readonly ToolDefinition[] = [
     timeoutMs: 3_000,
     supportedRoutes: ROUTES,
     catalog: { summary: "查詢鴨子的狀態與目前能用的能力。", examples: ["鴨子現在怎麼樣？", "鴨子有連線嗎？"], needs: NEEDS, domain: null },
+  },
+  {
+    id: DUCK_TOOL.battery,
+    description: "查詢鴨子的電量：舵機電池的電壓、Pi 的供電狀態、有沒有在充電，以及上次充電。使用者問鴨子的電量、電池、電壓或有沒有在充電時用這個，不要用 app.duck.status。照 data.say 說，伏特數要念出來；問詳細時再加其他欄位（門檻、溫度、插座瓦數、上次充電）。不要換算成百分比，也不要猜還能用多久。Pi 沒有電壓讀值，只有欠壓旗標，不要說出 Pi 的電壓。volts 或 charging 是 null 就說不知道和原因。",
+    descriptionEn: "Read the duck's power: servo battery voltage, the Pi's power state, whether it is charging, and the last charge. Use this when the user asks about the duck's battery, voltage or charging, not app.duck.status. Say data.say and include the volts; add other fields (thresholds, temperature, plug watts, last charge) only when asked for details. Never convert to a percentage or guess how long it will last. The Pi has no voltage reading, only undervoltage flags, so never state a voltage for the Pi. When volts or charging is null, say it is unknown and why.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    effect: "read",
+    enabled: true,
+    timeoutMs: 3_000,
+    supportedRoutes: ROUTES,
+    catalog: { summary: "查鴨子的電池電壓、供電狀態與有沒有在充電。", examples: ["鴨子還有多少電？", "鴨子有在充電嗎？"], needs: NEEDS, domain: null },
   },
   {
     id: DUCK_TOOL.walk,
@@ -392,6 +406,8 @@ export interface DuckAdapterOptions {
   places?: Pick<DuckPlacesFile, "view" | "spokenName" | "allows">;
   /** DUCK-9：語音出發任務的結果（通話還開著就轉告，否則記在任務紀錄；mission_status 回 data.voice_missions）。 */
   missions?: Pick<DuckMissionSpeech, "track" | "recent" | "markTold">;
+  /** ADR-0033：充電座插座監看與充電紀錄（NOUS_DUCK_DOCK_PLUG=on 才有）；app.duck.battery 用。 */
+  power?: Pick<DockPlugService, "status" | "charging">;
 }
 
 /** DUCK-4：具名動作的指令時效。具名動作可能有停留（例如抬頭停 2 秒再回正），比動作庫的動作長。 */
@@ -526,6 +542,7 @@ export class DuckAdapter implements IntegrationAdapter {
     this.log = options.log;
     this.places = options.places;
     this.missions = options.missions;
+    this.power = options.power;
   }
 
   /** go_to／return_home 的 ack 拿到的任務編號：mission_status／cancel_mission 只接受鴨子回報過的編號（N 線 2026-12-24 指出模型會自己填）。 */
@@ -548,6 +565,7 @@ export class DuckAdapter implements IntegrationAdapter {
   }
 
   private readonly missions: DuckAdapterOptions["missions"];
+  private readonly power: DuckAdapterOptions["power"];
 
   /** DUCK-9：go_to／return_home 拿到 mission_id 就交給任務紀錄追蹤（工具結果已經是失敗時，之後的事件不再講）。 */
   private trackMission(result: ToolResult, kind: "go_to" | "return_home", place: string | null): ToolResult {
@@ -740,6 +758,8 @@ export class DuckAdapter implements IntegrationAdapter {
     switch (toolId) {
       case DUCK_TOOL.status:
         return this.status(base);
+      case DUCK_TOOL.battery:
+        return this.battery();
       case DUCK_TOOL.walk: {
         const duration = Number(args.duration_s);
         return run({
@@ -934,6 +954,17 @@ export class DuckAdapter implements IntegrationAdapter {
     const mock = isMock(snapshot);
     const state = compactState(snapshot, this.timing);
     return toolResult(status, mock ? `${DUCK_TEXT.mockPrefix}${message}` : message, { data: { ...(mock ? { mock: true } : {}), ...extra, connected: snapshot.connected, ...(state ? { state } : {}) } });
+  }
+
+  /** ADR-0033 §11：問電量。只整理手上最新的 state（每秒至少一則）與插座監看的讀值，不送指令。 */
+  private battery(): ToolResult {
+    const snapshot = this.link.snapshot();
+    const report = batteryReport({ snapshot, now: Date.now(), staleStateMs: this.timing.staleStateMs, plug: this.power ?? null });
+    const say = (text: string) => (this.mock ? `${DUCK_TEXT.mockPrefix}${text}` : text);
+    const data = { ...(this.mock ? { mock: true } : {}), ...report.data };
+    if (report.duckFresh) return toolResult("confirmed", say(DUCK_TEXT.batteryRead), { data });
+    if (report.plugKnown) return toolResult("confirmed", say(report.connected ? DUCK_TEXT.batteryStalePlugOnly : DUCK_TEXT.batteryPlugOnly), { data });
+    return toolResult("failed", say(report.connected ? DUCK_TEXT.batteryStale : DUCK_TEXT.batteryUnavailable), { reason: "unavailable", data });
   }
 
   private async status(base: { signal: AbortSignal; requestId: string }): Promise<ToolResult> {

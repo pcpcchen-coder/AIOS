@@ -84,6 +84,11 @@ export interface MockDuckOptions {
   eventIds?: "unique" | "counter";
   /** 不回 heartbeat 的回聲（測往返時間量不到）。 */
   muteHeartbeatEcho?: boolean;
+  /** ADR-0033：hello 宣告 dock_power，並收下 dock_power 指令。預設不宣告（照 duckd 批 2 之前）。 */
+  dockPower?: boolean;
+  /** ADR-0033：state 帶的電量欄位（合成值）。預設 battery 是 { source: "none", charging: null }、沒有 pi_power。 */
+  battery?: StateMessage["battery"];
+  piPower?: StateMessage["pi_power"];
   log?: (line: string) => void;
 }
 
@@ -225,6 +230,7 @@ export class MockDuck {
       ...(this.options.speechEmotions ? { speech_emotions: this.options.speechEmotions } : {}),
       ...(this.options.wakeSilenceS !== undefined ? { wake_silence_s: this.options.wakeSilenceS as number } : {}),
       sounds: this.options.sounds ?? [],
+      ...(this.options.dockPower ? { dock_power: true } : {}),
       ...(this.options.moveLimits ? { move_limits: this.options.moveLimits } : {}),
       ...(this.options.lookRelative ? { look_relative: true } : {}),
     });
@@ -557,6 +563,10 @@ export class MockDuck {
         if (typeof params.mission_id === "string" && params.mission_id !== this.mission.mission_id) return this.reject("no_mission", "mission_id does not match");
         this.failMission("cancelled");
         return { status: "accepted" };
+      case "dock_power":
+        if (this.options.dockPower) return { status: "accepted" };
+        // 沒有宣告 dock_power 時照 duckd 批 2 之前的行為：不認得的指令過不了 schema，回 invalid。
+        return this.reject("invalid", "dock_power: not declared in hello");
     }
   }
 
@@ -653,7 +663,8 @@ export class MockDuck {
       tracking: this.tracking,
       head: { ...this.head, age_ms: 0 },
       velocity_cmd: this.walk ? { vx: this.walk.vx, vy: this.walk.vy, yaw_rate: this.walk.yaw_rate, remaining_s: Math.max(0, ((this.walk.until - Date.now()) * this.speed) / 1000) } : { vx: 0, vy: 0, yaw_rate: 0, remaining_s: 0 },
-      battery: { source: "none", charging: null },
+      battery: this.options.battery ?? { source: "none", charging: null },
+      ...(this.options.piPower ? { pi_power: this.options.piPower } : {}),
       mission: this.mission,
       location: { place: this.place, localized: true, uncertainty_m: 0.2, on_dock: this.onDock },
       link: { lease_ok: this.leaseOk, rtt_ms: null },

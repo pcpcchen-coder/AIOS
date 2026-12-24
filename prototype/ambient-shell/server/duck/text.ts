@@ -128,6 +128,11 @@ export const DUCK_TEXT = {
   settingsBadKey: "設定名稱的格式不對（例如 audio.speaker_volume），沒有送出。",
   settingsBadDirection: "方向只能是 down、up、off 或 on，沒有送出。",
   settingsBadValue: "value 要是數字，沒有送出。",
+  batteryRead: "鴨子的電量回報。照 data.say 說，伏特數要念出來；使用者要詳細時再說其他欄位。",
+  batteryPlugOnly: "鴨子沒有連線，讀不到電池；只有充電座插座的讀值。照 data.say 說。",
+  batteryUnavailable: "鴨子沒有連線，讀不到電量。",
+  batteryStalePlugOnly: "鴨子連著，但沒有新的狀態，讀不到電池；只有充電座插座的讀值。照 data.say 說。",
+  batteryStale: "鴨子連著，但沒有新的狀態，讀不到電量。",
 } as const;
 
 export const DUCK_TEXT_EN: Record<keyof typeof DUCK_TEXT, string> = {
@@ -255,6 +260,11 @@ export const DUCK_TEXT_EN: Record<keyof typeof DUCK_TEXT, string> = {
   settingsBadKey: "The setting name is not in the right format (e.g. audio.speaker_volume); nothing was sent.",
   settingsBadDirection: "direction must be down, up, off or on; nothing was sent.",
   settingsBadValue: "value must be a number; nothing was sent.",
+  batteryRead: "The duck's battery report. Say data.say and include the volts; give the other fields only when the user wants details.",
+  batteryPlugOnly: "The duck is not connected, so its battery cannot be read; only the dock plug reading is available. Say data.say.",
+  batteryUnavailable: "The duck is not connected, so its battery cannot be read.",
+  batteryStalePlugOnly: "The duck is connected but has sent no recent state, so its battery cannot be read; only the dock plug reading is available. Say data.say.",
+  batteryStale: "The duck is connected but has sent no recent state, so its battery cannot be read.",
 };
 
 /** 鴨子拒絕的原因（duck-link ack.reason）→ 給人與模型看的固定句。 */

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createServer } from "node:net";
 import { parseEnv } from "node:util";
 import { createApp } from "./app.ts";
+import { startDockPlug } from "./duck/dock-plug-service.ts";
 import { sendDuckPresence, sendDuckSpeechEmotion } from "./duck/exec.ts";
 import { DuckLinkHub } from "./duck/link.ts";
 import { DuckPlacesFile } from "./duck/places.ts";
@@ -375,13 +376,15 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     }
     if (duckLink.nousHello()?.wake_silence_s !== seconds) duckLink.resendHello();
   });
+  // ADR-0033：充電座插座監看（NOUS_DUCK_DOCK_PLUG=on 才建立）。只讀插座，不開關；設備 ID 在本機 duck/dock-plug.json。
+  const dockPlug = duckLink && config.duck.dockPlug ? startDockPlug({ configDir: config.configDir, link: duckLink, hub: { url: config.smarthomeUrl, token: config.smarthomeToken }, log: (line) => log(`鴨子：${line}`) }) : null;
   // DUCK-9：語音出發任務的結果。通話名冊只在 NOUS_DUCK 打開時建立並傳給兩條路徑；關閉時兩條路徑和之前一樣。
   const duckCalls = duckLink ? new CallDirectory() : null;
   const duckPlaces = duckLink ? new DuckPlacesFile(config.configDir, isMoveText, (line) => log(line)) : null;
   // 編輯頁（/duck-places）：完整網址（含這次啟動的鑰匙）只寫進設定目錄的 0600 檔。
   const duckPlacesEditor = duckLink ? new DuckPlacesEditor({ dir: config.configDir, isText: isMoveText, link: duckLink }) : null;
   const duckMissions = duckLink && duckCalls && duckPlaces ? new DuckMissionSpeech({ link: duckLink, calls: duckCalls, terminal: config.duck.terminal, placeName: (place) => duckPlaces.spokenName(place), log }) : null;
-  const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, ...(duckPlaces ? { duckPlaces } : {}), ...(duckMissions ? { duckMissions } : {}) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
+  const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, ...(duckPlaces ? { duckPlaces } : {}), ...(duckMissions ? { duckMissions } : {}), ...(dockPlug ? { duckPower: dockPlug } : {}) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
   // PRO-2：CAL-1 有註冊時，認出行程擁有者（George）才說今天的行程（核心自己讀，不經模型）。
   const calendarReader = calendarReaderFrom(ail?.registry);
   const proactive = new ProactiveBriefing({ settings: proactiveSettings, log: new ProactiveDailyLog({ dir: config.configDir, log }), weather, calendar: calendarReader, logLine: log });
@@ -756,6 +759,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
         terminals.dispose();
         duckBridge?.dispose();
         duckPresence?.stop();
+        dockPlug?.stop();
         void duckLink?.stop();
         alarms.dispose();
         // MEM-4c：結束 App 時丟棄解密內容與索引（只是放掉參照，不是安全抹除）。

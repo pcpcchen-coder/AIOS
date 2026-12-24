@@ -1,6 +1,7 @@
 import type { Config } from "../config.ts";
 import type { DuckPlacesFile } from "../duck/places.ts";
 import type { DuckMissionSpeech } from "../duck/mission-speech.ts";
+import type { DockPlugService } from "../duck/dock-plug-service.ts";
 import { MockAdapter } from "./adapters/mock.ts";
 import { SpotifySoloistAdapter } from "./adapters/spotify-soloist.ts";
 import { createVoiceRelayAdapter, VoiceRelayAdapter } from "./adapters/voice-relay.ts";
@@ -42,6 +43,8 @@ export interface AdapterDeps {
   duckPlaces?: DuckPlacesFile;
   /** DUCK-9：語音出發任務的結果與任務紀錄。 */
   duckMissions?: DuckMissionSpeech;
+  /** ADR-0033：充電座插座監看（NOUS_DUCK_DOCK_PLUG=on 才有）。 */
+  duckPower?: Pick<DockPlugService, "status" | "charging">;
 }
 
 /** 已審核的 Adapter（ID → 建立方式，只拿核心設定與既有模組）。回 null＝這次設定下不啟用（不註冊）。 */
@@ -55,7 +58,7 @@ export const KNOWN_ADAPTERS: Record<string, AdapterFactory> = {
       log("整合層：duck 需要 NOUS_DUCK=on（duck-link 端點），略過");
       return null;
     }
-    return new DuckAdapter(deps.duck, { log, ...(deps.duckTerminal ? { terminal: deps.duckTerminal } : {}), ...(deps.duckPlaces ? { places: deps.duckPlaces } : {}), ...(deps.duckMissions ? { missions: deps.duckMissions } : {}) });
+    return new DuckAdapter(deps.duck, { log, ...(deps.duckTerminal ? { terminal: deps.duckTerminal } : {}), ...(deps.duckPlaces ? { places: deps.duckPlaces } : {}), ...(deps.duckMissions ? { missions: deps.duckMissions } : {}), ...(deps.duckPower ? { power: deps.duckPower } : {}) });
   },
   // AIL-2：武陵居家電的 Facade（/api/home/* 改經整合層，行為不變）。中控沒設定時不註冊，/api/home/* 照原本的路徑回 409。
   home: (_config, log, deps) => {

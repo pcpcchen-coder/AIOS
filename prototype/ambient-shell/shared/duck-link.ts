@@ -11,7 +11,9 @@ export const DUCK_ACTIONS = [
   "where", "places", "mission_status",
   "settings_get", "settings_change",
   "go_to", "find_person", "return_home", "follow_me", "wait_here", "cancel_mission",
-  // ADR-0034（2026-12-24）：短距離移動。schema 另有 dock_power（ADR-0033），Nous 還沒有送它的程式，由那一批加。
+  // ADR-0033（2026-12-24，只新增、不升版號；protocol README「充電座插座與電量回報」）
+  "dock_power",
+  // ADR-0034（2026-12-24）：短距離移動。
   "move",
 ] as const;
 export type DuckAction = (typeof DUCK_ACTIONS)[number];
@@ -100,6 +102,8 @@ export interface HelloMessage extends Base {
    * 放進鴨子終端頁面的 settings.duck.wake_silence_s；改了鴨子重送 hello，下一通喚醒就用新值。不合法時不用、記一行。
    */
   wake_silence_s?: number;
+  /** ADR-0033：鴨子收 dock_power（充電座插座的讀值）。沒有這個欄位的鴨子不送（舊的 duckd 會回 rejected invalid）。 */
+  dock_power?: boolean;
   /** ADR-0034：沒有這個欄位的鴨子不收 move。 */
   move_limits?: MoveLimits;
   /** ADR-0034：沒有這個欄位的鴨子不收 look.relative。 */
@@ -138,6 +142,58 @@ export type DuckMode = "booting" | "limp" | "holding" | "standing" | "walking" |
 export type HeadJoint = "neck_pitch" | "head_pitch" | "head_yaw" | "head_roll";
 export const HEAD_JOINTS: readonly HeadJoint[] = ["neck_pitch", "head_pitch", "head_yaw", "head_roll"];
 
+// ADR-0033（2026-12-24）：充電座插座與電量回報。門檻暫定、未量測；schema 是唯一契約。
+export const DOCK_POWER_STATES = ["drawing", "idle", "plug_off", "foreign_load", "unknown"] as const;
+export type DockPowerState = (typeof DOCK_POWER_STATES)[number];
+export const DOCK_POWER_WHY = ["not_configured", "hub_unreachable", "hub_error", "plug_offline", "stale", "no_metering", "no_reading", "between_thresholds"] as const;
+export type DockPowerWhy = (typeof DOCK_POWER_WHY)[number];
+export type DockPath = "lan" | "cloud";
+
+/** command dock_power 的 params。不是動作指令：鴨子任何模式都收、不算控制權。 */
+export interface DockPowerParams {
+  state: DockPowerState;
+  watts?: number | null;
+  plug_on?: boolean | null;
+  /** 中控時鐘上「中控收到讀值」到「Nous 送出」的秒數；有分類時必帶數字。 */
+  reading_age_s?: number | null;
+  source?: DockPath | null;
+  /** 讀值從中控收到起算，幾秒內還算「現在」（10～900）；有分類時必帶。 */
+  valid_s?: number;
+  /** 這次分類所依據的讀值裡最舊一筆的年齡（≥ reading_age_s）；unknown 不能帶。回充只認停下之後的讀值（ADR-0033 §6.3）。 */
+  evidence_age_s?: number;
+  /** state 是 unknown 時必帶。 */
+  why?: DockPowerWhy;
+}
+
+export interface BatteryState {
+  voltage_v?: number;
+  source?: "servo_bus" | "sensor" | "none";
+  charging?: boolean | null;
+  reading_age_s?: number | null;
+  alert_level?: "ok" | "warn" | "critical" | null;
+  warn_v?: number | null;
+  refuse_v?: number | null;
+  charging_source?: "dock_plug" | "contacts" | null;
+  charging_age_s?: number | null;
+  /**
+   * charging 是 null 的原因。schema 是開放字串，不是列舉；已知值：not_supported、no_report、expired、plug_unknown、
+   * foreign_load、away_from_dock、in_mission、await_reading。不認得的值當成原因不明。
+   */
+  charging_why?: string | null;
+  dock_power?: (Omit<DockPowerParams, "reading_age_s"> & { received_age_s?: number | null }) | null;
+}
+
+export interface PiPower {
+  undervoltage_now?: boolean | null;
+  undervoltage_since_boot?: boolean | null;
+  throttled_now?: boolean | null;
+  throttled_since_boot?: boolean | null;
+  raw?: string | null;
+  source?: "sysfs" | "vcgencmd" | "hwmon" | "none";
+  age_s?: number | null;
+  supply?: "shared_servo_battery" | "separate_unmetered" | "unknown";
+}
+
 export interface StateMessage extends Base {
   type: "state";
   mock?: boolean;
@@ -150,7 +206,9 @@ export interface StateMessage extends Base {
   tracking?: "none" | "face" | "sound";
   head?: Partial<Record<HeadJoint, number>> & { age_ms?: number };
   velocity_cmd?: { vx?: number; vy?: number; yaw_rate?: number; remaining_s?: number };
-  battery?: { voltage_v?: number; source?: "servo_bus" | "sensor" | "none"; charging?: boolean | null };
+  battery?: BatteryState;
+  /** ADR-0033：Pi 的供電旗標。刻意沒有電壓欄位（Pi 4 量不到 5 V 輸入）。 */
+  pi_power?: PiPower;
   temperature_c?: { servo_max?: number; cpu?: number };
   tilt_deg?: number | null;
   mission?: { mission_id?: string; kind?: "go_to" | "find_person" | "return_home" | "follow_me"; phase?: string; progress?: number } | null;

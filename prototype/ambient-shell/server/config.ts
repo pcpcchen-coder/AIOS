@@ -104,7 +104,7 @@ export interface Config {
    * DUCK-1：鴨子（Nous Duck，會動的終端）的 duck-link 端點（NOUS_DUCK=on，預設關閉）。關閉時不建立 hub、不掛 WebSocket 升級，
    * duck adapter 不註冊（就算列在 NOUS_AIL_SERVICES），工作階段的觀察點不接：行為和加入之前相同。
    */
-  duck: { enabled: boolean; /** DUCK-2：鴨子終端頁面的終端 ID（NOUS_DUCK_TERMINAL，預設 duck）。 */ terminal: string; /** 鴨子喚醒後等使用者開口幾秒（NOUS_DUCK_WAKE_SILENCE_S，預設 10）。 */ wakeSilenceS: number };
+  duck: { enabled: boolean; /** DUCK-2：鴨子終端頁面的終端 ID（NOUS_DUCK_TERMINAL，預設 duck）。 */ terminal: string; /** 鴨子喚醒後等使用者開口幾秒（NOUS_DUCK_WAKE_SILENCE_S，預設 10）。 */ wakeSilenceS: number; /** ADR-0033：讀充電座智慧插座的功率、告訴鴨子有沒有在充電（NOUS_DUCK_DOCK_PLUG=on，預設關；NOUS_DUCK 沒開時沒有作用）。 */ dockPlug: boolean };
 }
 
 /** OpenAI Realtime 的 mcp 工具設定；require_approval 預設 always，外部動作要在畫面上確認。 */
@@ -163,7 +163,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     smarthomeToken: env.SMARTHOME_TOKEN?.trim() || null,
     wake: (env.NOUS_WAKE ?? "off").trim().toLowerCase() === "on",
     ail: parseAil(env.NOUS_AIL, env.NOUS_AIL_SERVICES, env.NOUS_SPOTIFY_SOLOIST_PORT, env.NOUS_VCR, env.NOUS_CONFIG_DIR?.trim() || join(homedir(), ".config", "nous"), { self: env.NOUS_MAIL_SELF, gog: env.NOUS_GOG_PATH, account: env.NOUS_GOG_ACCOUNT, calendarTz: env.NOUS_CALENDAR_TZ }, { host: env.NOUS_LGTV_HOST, mac: env.NOUS_LGTV_MAC, broadcast: env.NOUS_LGTV_BROADCAST, youtubeKey: env.NOUS_YOUTUBE_API_KEY }),
-    duck: { enabled: (env.NOUS_DUCK ?? "off").trim().toLowerCase() === "on", terminal: parseDuckTerminal(env.NOUS_DUCK_TERMINAL), wakeSilenceS: parseDuckWakeSilence(env.NOUS_DUCK_WAKE_SILENCE_S) },
+    duck: { enabled: (env.NOUS_DUCK ?? "off").trim().toLowerCase() === "on", terminal: parseDuckTerminal(env.NOUS_DUCK_TERMINAL), wakeSilenceS: parseDuckWakeSilence(env.NOUS_DUCK_WAKE_SILENCE_S), dockPlug: (env.NOUS_DUCK_DOCK_PLUG ?? "off").trim().toLowerCase() === "on" },
     camera: {
       enabled: (env.NOUS_CAMERA ?? "off").trim().toLowerCase() === "on",
       label: env.NOUS_CAMERA_LABEL?.trim() || "CCB Camera",
