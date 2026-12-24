@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DUCK_PLACES_PATH, type DuckPlaceName, type DuckPlacesPageView, type DuckPlacesSaveResult, type DuckReportedPlaces, PLACE_ID } from "../../shared/duck-places.ts";
 import { writeAtomic } from "../fs-atomic.ts";
+import type { AckMessage } from "../../shared/duck-link.ts";
 import type { DuckLink } from "./link.ts";
 import { checkDuckPlaces, DUCK_PLACES_FILE } from "./places.ts";
 
@@ -75,17 +76,24 @@ export class DuckPlacesEditor {
   }
 
   private async reported(): Promise<DuckReportedPlaces> {
-    const outcome = await this.options.link.sendCommand("places", undefined, { ttlMs: 2_000, ackTimeoutMs: this.options.ackTimeoutMs ?? 1_500 });
-    if (outcome.kind === "not_sent") return { status: outcome.why === "not_connected" ? "disconnected" : "no_answer" };
+    // 平常很快；鴨子剛換地圖後的第一次要等它在背景讀完，所以比一般指令等得久。
+    const outcome = await this.options.link.sendCommand("places", undefined, { ttlMs: 5_000, ackTimeoutMs: this.options.ackTimeoutMs ?? 6_000 });
+    if (outcome.kind === "not_sent") return { status: outcome.why === "not_connected" ? "disconnected" : "failed" };
     if (outcome.kind === "link_lost") return { status: "disconnected" };
-    if (outcome.kind !== "ack") return { status: "no_answer" };
-    if (outcome.ack.status !== "accepted") return { status: outcome.ack.reason === "unsupported" ? "unsupported" : "no_answer" };
+    if (outcome.kind !== "ack") return { status: "slow" };
+    if (outcome.ack.status !== "accepted") {
+      const cause = (outcome.ack as AckMessage & { cause?: unknown }).cause;
+      if (cause === "places_off" || cause === "navigation_off") return { status: "off" };
+      if (cause === "map_unreadable") return { status: "map_unreadable" };
+      if (cause === "places_timeout") return { status: "slow" };
+      return { status: outcome.ack.reason === "unsupported" ? "unsupported" : "failed" };
+    }
     const list = (outcome.ack.data as { places?: unknown } | undefined)?.places;
     if (!Array.isArray(list)) return { status: "bad_answer" };
-    // 協定沒有固定每一筆的形狀：導航端是 { place, room }，範例是 { id }。只取合格的 ID。
-    const ids = list.map((p: unknown) => (p && typeof p === "object" ? ((p as { id?: unknown }).id ?? (p as { place?: unknown }).place) : p));
+    // duckd 回 { id }（Open_Duck_Mini #342）；其他欄位不看。有一筆不合格就整份不用，不挑著列。
+    const ids = list.map((p: unknown) => (p && typeof p === "object" ? (p as { id?: unknown }).id : null));
     if (!ids.every((id): id is string => typeof id === "string" && PLACE_ID.test(id))) return { status: "bad_answer" };
-    return { status: "ok", ids: [...new Set(ids)] };
+    return { status: "ok", ids: [...new Set(ids)], mock: (outcome.ack.data as { mock?: unknown }).mock === true };
   }
 }
 

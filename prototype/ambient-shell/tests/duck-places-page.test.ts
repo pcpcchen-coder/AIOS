@@ -110,29 +110,45 @@ describe("鴨子回報的地點", () => {
   it("拿不到清單時說是哪一種，不當成「沒有地點」", async () => {
     expect(await status({ kind: "not_sent", why: "not_connected" })).toEqual({ status: "disconnected" });
     expect(await status({ kind: "link_lost" })).toEqual({ status: "disconnected" });
-    expect(await status({ kind: "no_ack" })).toEqual({ status: "no_answer" });
-    expect(await status({ kind: "ack", ack: { status: "rejected", reason: "unsupported" } })).toEqual({ status: "unsupported" });
+    expect(await status({ kind: "no_ack" })).toEqual({ status: "slow" });
+    const rejected = (reason: string, cause?: string) => status({ kind: "ack", ack: { status: "rejected", reason, ...(cause ? { cause } : {}) } });
+    // duckd 的原因（Open_Duck_Mini #342、#343）。
+    expect(await rejected("unsupported", "places_off")).toEqual({ status: "off" });
+    expect(await rejected("unsupported")).toEqual({ status: "unsupported" });
+    expect(await rejected("internal", "map_unreadable")).toEqual({ status: "map_unreadable" });
+    expect(await rejected("internal", "places_timeout")).toEqual({ status: "slow" });
+    expect(await rejected("internal", "places_failed")).toEqual({ status: "failed" });
     expect(await status(accepted({ nope: 1 }))).toEqual({ status: "bad_answer" });
     expect(await status(accepted({ places: [{ id: "Bad ID" }] }))).toEqual({ status: "bad_answer" });
-    expect(await status(accepted({ places: [] }))).toEqual({ status: "ok", ids: [] });
+    expect(await status(accepted({ places: [] }))).toEqual({ status: "ok", ids: [], mock: false });
   });
 
-  it("導航端的 { place, room } 和範例的 { id } 都收，重複的合成一個", async () => {
-    expect(await status(accepted({ places: [{ place: "kitchen", room: "kitchen" }, { id: "dock" }, { id: "dock" }] }))).toEqual({ status: "ok", ids: ["kitchen", "dock"] });
+  it("只看 id；重複的合成一個；合成地圖標出來", async () => {
+    expect(await status(accepted({ places: [{ id: "kitchen" }, { id: "dock" }, { id: "dock" }], mock: true }))).toEqual({ status: "ok", ids: ["kitchen", "dock"], mock: true });
+    expect(await status(accepted({ places: [{ id: "kitchen" }, { place: "hall" }] }))).toEqual({ status: "bad_answer" });
+  });
+
+  it("navigation 是 degraded（只開清單）或 unsupported 時照樣去問，不先看能力清單", async () => {
+    for (const s of ["degraded", "unsupported"] as const) {
+      const r = await rig({ duck: { capabilities: { navigation: { status: s, reason: "place list only" } } } });
+      cleanups.push(() => r.close());
+      await new DuckPlacesEditor({ dir: configDir(), isText: isMoveText, link: r.hub }).view();
+      expect(r.duck.received.map((c) => c.action), s).toEqual(["places"]);
+    }
   });
 
   it("對 mock 鴨子：經真的 duck-link 拿到清單，而且只送出 places、沒有帶任何叫法", async () => {
     const r = await rig();
     cleanups.push(() => r.close());
     const view = await new DuckPlacesEditor({ dir: configDir(SAMPLE), isText: isMoveText, link: r.hub }).view();
-    expect(view.duck).toEqual({ status: "ok", ids: ["living_room", "brother_room", "dock"] });
+    expect(view.duck).toEqual({ status: "ok", ids: ["living_room", "brother_room", "dock"], mock: true });
     expect(r.duck.received.map((c) => c.action)).toEqual(["places"]);
     expect(JSON.stringify(r.duck.received)).not.toContain("客廳");
   });
 });
 
 describe("頁面的資料整理", () => {
-  const view = (over: Partial<DuckPlacesPageView> = {}): DuckPlacesPageView => ({ file: "ok", revision: "r", places: SAMPLE.places, problems: [], duck: { status: "ok", ids: ["kitchen", "study"] }, ...over });
+  const view = (over: Partial<DuckPlacesPageView> = {}): DuckPlacesPageView => ({ file: "ok", revision: "r", places: SAMPLE.places, problems: [], duck: { status: "ok", ids: ["kitchen", "study"], mock: false }, ...over });
 
   it("檔案裡的在前，再接鴨子有回報、還沒設定的；鴨子地圖上沒有的標出來", () => {
     expect(rowsOf(view()).map((r) => [r.id, r.from, r.onDuck])).toEqual([["living_room", "saved", false], ["kitchen", "saved", true], ["study", "duck", true]]);
@@ -195,6 +211,13 @@ describe("HTTP：鑰匙與旗標", () => {
       expect(post.status).toBe(403);
     }
     expect(fileText(dir)).toBe(before);
+    // 沒帶、帶錯、設定檔不存在：拒絕的回應一模一樣，看不出有沒有這個檔。
+    const refusal = async (at: string, headers: Record<string, string>) => { const res = await fetch(at + DUCK_PLACES_API, { headers }); return [res.status, await res.text(), [...res.headers.keys()].sort()]; };
+    const missing = await serve(editor(configDir()));
+    const expected = await refusal(base, {});
+    expect(await refusal(base, { [DUCK_PLACES_KEY_HEADER]: "wrong" })).toEqual(expected);
+    expect(await refusal(missing, {})).toEqual(expected);
+    expect(await refusal(missing, { [DUCK_PLACES_KEY_HEADER]: "wrong" })).toEqual(expected);
     const page = await fetch(base + DUCK_PLACES_PATH);
     expect(page.status).toBe(200);
     expect(page.headers.get("content-security-policy")).toContain("form-action 'none'");
@@ -252,7 +275,9 @@ describe("HTTP：鑰匙與旗標", () => {
     vi.spyOn(e2, "save").mockImplementation(() => { throw new Error("EACCES"); });
     const res = await fetch(base + DUCK_PLACES_API, { method: "POST", headers, body: JSON.stringify({ revision: "missing", places: SAMPLE.places }) });
     expect(res.status).toBe(500);
-    expect((await res.text()) + lines.join("\n")).not.toContain("客廳");
+    const seen = (await res.text()) + lines.join("\n");
+    expect(seen).not.toContain("客廳");
+    expect(seen).not.toContain(keyOf(ok));
     expect(existsSync(join(ok, DUCK_PLACES_FILE))).toBe(false);
   });
 });

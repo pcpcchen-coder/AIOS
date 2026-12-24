@@ -47,10 +47,13 @@ export function problemText(p: DuckPlaceProblem): string {
 
 export function duckText(view: DuckPlacesPageView): string {
   switch (view.duck.status) {
-    case "ok": return view.duck.ids.length ? t("鴨子連著，回報了 {0} 個地點。", view.duck.ids.length) : t("鴨子連著，但它的地圖上沒有任何地點。");
+    case "ok": return (view.duck.ids.length ? t("鴨子連著，回報了 {0} 個地點。", view.duck.ids.length) : t("鴨子連著，但它的地圖上沒有任何地點。")) + (view.duck.mock ? t("（這是合成的測試地圖，不是你家的。）") : "");
     case "disconnected": return t("鴨子沒有連線，看不到它地圖上有哪些地點。下面只有這台 Mac 存過的。");
+    case "off": return t("鴨子連著，但它還沒打開回報地點的功能。下面只有這台 Mac 存過的；要加別的，請自己填地點 ID。");
     case "unsupported": return t("鴨子連著，但它現在的程式還不會回報地點。下面只有這台 Mac 存過的；要加別的，請自己填地點 ID。");
-    case "no_answer": return t("鴨子連著，但沒有回答有哪些地點。請稍後按「重新讀取」。");
+    case "map_unreadable": return t("鴨子連著，但讀不了它自己的地圖，所以不知道有哪些地點。");
+    case "slow": return t("鴨子連著，但還沒回答有哪些地點，可能還在讀地圖。請稍後按「重新讀取」。");
+    case "failed": return t("鴨子連著，但讀地點清單失敗，所以不知道有哪些地點。可以按「重新讀取」再試一次。");
     case "bad_answer": return t("鴨子回報的地點清單看不懂，沒有使用。");
   }
 }

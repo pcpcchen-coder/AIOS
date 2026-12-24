@@ -1196,7 +1196,6 @@
   "鴨子連著，但它的地圖上沒有任何地點。": "The duck is connected, but there are no places on its map.",
   "鴨子沒有連線，看不到它地圖上有哪些地點。下面只有這台 Mac 存過的。": "The duck is not connected, so the places on its map are not available. Only what was saved on this Mac is shown below.",
   "鴨子連著，但它現在的程式還不會回報地點。下面只有這台 Mac 存過的；要加別的，請自己填地點 ID。": "The duck is connected, but its current software cannot report places yet. Only what was saved on this Mac is shown below; to add others, enter the place ID yourself.",
-  "鴨子連著，但沒有回答有哪些地點。請稍後按「重新讀取」。": "The duck is connected but did not answer with its places. Press \"Reload\" in a moment.",
   "鴨子回報的地點清單看不懂，沒有使用。": "The duck's list of places could not be understood and was not used.",
   "連不到 Nous，請確認它開著。": "Cannot reach Nous. Please check that it is running.",
   "這個網址的鑰匙不對，或 Nous 重新啟動過。請重新打開最新的網址。": "The key in this address is wrong, or Nous has restarted. Please open the latest address again.",
@@ -1228,5 +1227,11 @@
   "現在的設定檔有這些問題，有問題的叫法或地點沒有在用：": "The current settings file has these problems; the affected names or places are not in use:",
   "鴨子的地點叫法": "Duck place names",
   "填上你們家平常怎麼叫每個地方，說「去客廳」時鴨子才知道是哪裡。": "Enter what your family calls each place, so that when you say \"go to the living room\" the duck knows where that is.",
-  "叫法只存在這台 Mac，不會傳給鴨子。和鴨子說話時，叫法會跟著說明送到雲端的語音模型，它才聽得懂。": "The names are stored only on this Mac and are not sent to the duck. When you talk to the duck, they are sent with the instructions to the cloud voice model so that it can understand them."
+  "叫法只存在這台 Mac，不會傳給鴨子。和鴨子說話時，叫法會跟著說明送到雲端的語音模型，它才聽得懂。": "The names are stored only on this Mac and are not sent to the duck. When you talk to the duck, they are sent with the instructions to the cloud voice model so that it can understand them.",
+  "（這是合成的測試地圖，不是你家的。）": " (This is a made-up test map, not your home.)",
+  "鴨子連著，但它還沒打開回報地點的功能。下面只有這台 Mac 存過的；要加別的，請自己填地點 ID。": "The duck is connected, but reporting places is not turned on there yet. Only what was saved on this Mac is shown below; to add others, enter the place ID yourself.",
+  "鴨子連著，但讀不了它自己的地圖，所以不知道有哪些地點。": "The duck is connected but cannot read its own map, so its places are not known.",
+  "鴨子連著，但還沒回答有哪些地點，可能還在讀地圖。請稍後按「重新讀取」。": "The duck is connected but has not answered with its places yet; it may still be reading the map. Press \"Reload\" in a moment.",
+  "鴨子連著，但讀地點清單失敗，所以不知道有哪些地點。可以按「重新讀取」再試一次。": "The duck is connected but could not read its list of places, so they are not known. Press \"Reload\" to try again.",
+  "如果開了家人記憶，和鴨子說話時用到的記憶（包括人的稱呼）也會送到同一個模型。": "If family memory is on, the memories used when talking to the duck (including what people are called) are sent to the same model."
 }

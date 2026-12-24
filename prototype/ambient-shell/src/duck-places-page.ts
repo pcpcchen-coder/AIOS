@@ -177,7 +177,7 @@ function render(): void {
   surface.replaceChildren(...[
     h("header", { class: "surface-header" }, h("p", { class: "eyebrow" }, t("鴨子")), h("h2", {}, t("地點叫法")), languageSelector({ persist: false, hint: false })),
     h("p", {}, t("填上你們家平常怎麼叫每個地方，說「去客廳」時鴨子才知道是哪裡。")),
-    h("p", { class: "muted small" }, t("叫法只存在這台 Mac，不會傳給鴨子。和鴨子說話時，叫法會跟著說明送到雲端的語音模型，它才聽得懂。")),
+    h("p", { class: "muted small" }, t("叫法只存在這台 Mac，不會傳給鴨子。和鴨子說話時，叫法會跟著說明送到雲端的語音模型，它才聽得懂。"), t("如果開了家人記憶，和鴨子說話時用到的記憶（包括人的稱呼）也會送到同一個模型。")),
     ...content(),
   ].filter((c): c is HTMLElement => c instanceof HTMLElement));
 }
