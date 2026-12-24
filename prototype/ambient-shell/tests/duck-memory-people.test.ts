@@ -101,6 +101,30 @@ describe("DUCK-MEM-2 sentences the duck also understands", () => {
     expect(brief("我不喝咖啡。你呢？把這件事記起來").at(-1)).toMatch(/^unclear:question=/);
   });
 
+  it("without a comma, 鴨子 is only called when a command or a whole 「我是 X」 follows", () => {
+    expect(brief("鴨子我是很喜歡的，記住")).toEqual(["remember=鴨子我是很喜歡的"]);
+    expect(brief("鴨子我是很喜歡的\n記住")).toEqual(["chat", "remember=鴨子我是很喜歡的"]);
+    // 原本會被當成「要求忘記『吃飯』」。
+    expect(brief("鴨子忘記吃飯\n記住")).toEqual(["chat", "remember=鴨子忘記吃飯"]);
+    expect(brief("鴨子忘記吃飯")).toEqual(["chat"]);
+    for (const [text, op] of [["鴨子我是Amy", "self_id"], ["鴨子我叫阿哲", "self_id"], ["鴨子忘記我不喝咖啡", "forget"], ["鴨子忘記我不喝咖啡這件事", "forget"]] as const) expect(parseDuckMemoryText(text).map(s => s.op), text).toEqual([op]);
+  });
+
+  it("known limit: after 「鴨子，」 the duck counts as being called even when it is the topic (the question still reads the content)", () => {
+    expect(brief("鴨子，我養了兩年，記住")).toEqual(["remember=養了兩年"]);
+  });
+
+  it("question words speech often has: 啥、是否、何時、幾位、多重、…吧; statements that look alike are still stored", () => {
+    for (const text of ["晚餐吃啥", "明天是否要開會", "何時出發", "等一下幾位客人要來", "這個多重", "明天會下雨吧", "你吃飽沒", "明天要多早起床"]) expect(brief(`${text}\n把這件事記起來`).at(-1), text).toMatch(/^unclear:question=/);
+    for (const text of ["我任何時候都不喝茶", "我養了好幾隻貓", "過幾天阿姨要來", "我幾乎不喝茶", "我和他差不多高", "我週末多睡一點", "我有十幾本書", "我喜歡去酒吧", "冰箱裡沒有牛奶"]) expect(brief(`${text}\n把這件事記起來`).at(-1), text).toMatch(/^remember=/);
+    // 已知限制：沒有疑問詞的問句擋不到，靠確認問句。
+    expect(brief("要喝茶還是咖啡\n記住").at(-1)).toMatch(/^remember=/);
+  });
+
+  it("asking twice in one sentence does not put the second request into the content", () => {
+    for (const text of ["我不喝茶，記住，把這件事記起來", "我不喝茶，把這件事記起來，記住", "記住，我不喝茶，把這件事記起來", "把這件事記起來，我不喝茶，記住", "我不喝茶，記住，記住"]) expect(brief(text), text).toEqual(["remember=不喝茶"]);
+  });
+
   it("a bare 「記住」「記一下」「幫我記下來」 also means the previous sentence (on purpose)", () => {
     for (const text of ["記住", "記一下", "幫我記下來", "鴨子記住"]) {
       expect(refersToPrevious(text), text).toBe(true);
@@ -277,6 +301,21 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-2 the Mac and the duck at the same
     await confirm(duck, h);
     expect(duck.call.spoken().at(-1)).toBe(line("已記住。"));
     expect((await facts(h, null)).map(f => f.text).sort()).toEqual(["不吃香菜", "不喝咖啡"].sort());
+  });
+
+  it("the duck call is rebuilt while the Mac's call is open: after both duck calls end, the Mac still gets its answers", async () => {
+    const h = make({ apiKey: OPENAI_RT, release: { api_key: true } });
+    await enable(h, null, [CLAUDE, OPENAI_RT]);
+    const mac = await startCall(h, { page: "main" });
+    const first = await startCall(h, { route: "api_key" });
+    // 重建：新的 binding 先建立，舊的才結束。
+    const second = h.service.openVoice("api_key", { lookToTalk: false, rebuild: true, now: () => h.clock.now, page: DUCK, screenless: true });
+    first.binding.close();
+    await second.connect(async () => ({ closed: Promise.resolve() }));
+    second.close();
+    await say(mac.binding, "記住，我不吃香菜", h);
+    await h.call({ op: "card_answer", card: mac.call.openCards()[0], choice: "confirm" });
+    expect(mac.call.events).toContainEqual(expect.objectContaining({ kind: "memory_notice", message: "已記住。" }));
   });
 
   it("says how to give a name when it hears 「我兒子是 X」", async () => {

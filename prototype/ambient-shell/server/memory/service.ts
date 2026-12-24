@@ -1993,7 +1993,9 @@ export class MemoryService implements LiveMemoryService {
   clearLive(binding: LiveMemoryBinding): void {
     if (this.live !== binding) return;
     // 因為 busy 而沒有用記憶的那通結束：交還給還在帶著記憶的上一通。
-    const previous = this.previousVoice.get(binding);
+    let previous = this.previousVoice.get(binding) ?? null;
+    // DUCK-MEM-2：鴨子的通話重建時，中間那一通可能已經先結束；再往回找，Mac 上還開著的那通才不會收不到回條。
+    if (this.duckSlot) while (previous?.finished) previous = this.previousVoice.get(previous) ?? null;
     this.live = previous && !previous.finished ? previous : null;
   }
 

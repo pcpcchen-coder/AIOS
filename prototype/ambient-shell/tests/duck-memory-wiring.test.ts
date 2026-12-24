@@ -6,11 +6,12 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryService } from "../server/memory/service.ts";
 import { startNous, type NousHandle } from "../server/nous.ts";
+import { writeCredentials } from "./fixtures/fake-chatgpt.ts";
 import { realLockAvailable, testLockProvider } from "./fixtures/memory-lock.ts";
 import { fakeBox } from "./fixtures/memory-service.ts";
 
 // DUCK-MEM-2：startNous 的接線。通話所在的頁面（鴨子終端）要一路傳到真的 MemoryService，任務標題才會看鴨子那一份本次人物。
-// 驗證層級：真的 startNous 與 HTTP；OpenAI 的連線用假的 fetch 擋掉（一律失敗），沒有語音模型、沒有鴨子。
+// 驗證層級：真的 startNous 與 HTTP；兩條語音路徑（API key、ChatGPT 方案）都測；登入是假的，對外連線用假的 fetch 擋掉（一律失敗），沒有語音模型、沒有鴨子。
 
 let core: NousHandle | null = null;
 let root: string | null = null;
@@ -32,7 +33,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-async function boot(routes: string) {
+async function boot(routes: string, route: "api_key" | "live" = "api_key") {
   const real = globalThis.fetch;
   const outside: string[] = [];
   vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -44,9 +45,10 @@ async function boot(routes: string) {
   const titles = vi.spyOn(MemoryService.prototype, "taskTitleFilter");
   const voices = vi.spyOn(MemoryService.prototype, "openVoice");
   root = mkdtempSync(join(tmpdir(), "nous-duck-wiring-"));
+  if (route === "live") writeCredentials(join(root, "config"));
   core = await startNous({
     envFile: null, dataDir: join(root, "data"), distDir: join(root, "no-dist"), fallbackPort: true, log: () => {},
-    overrides: { NOUS_CONFIG_DIR: join(root, "config"), NOUS_PROVIDER: "mock", PORT: String(await freePort()), NOUS_CAMERA: "off", NOUS_WAKE: "off", OPENAI_API_KEY: "fixture-not-a-real-key", NOUS_REALTIME_ROUTE: "api_key", NOUS_DUCK: "on", NOUS_MEMORY_ROUTES: routes },
+    overrides: { NOUS_CONFIG_DIR: join(root, "config"), NOUS_PROVIDER: "mock", PORT: String(await freePort()), NOUS_CAMERA: "off", NOUS_WAKE: "off", OPENAI_API_KEY: route === "api_key" ? "fixture-not-a-real-key" : "", NOUS_REALTIME_ROUTE: route, NOUS_DUCK: "on", NOUS_MEMORY_ROUTES: routes },
     memory: { dir: join(root, "memory"), secretBox: fakeBox(randomBytes(32)), confirm: async () => false },
     tasks: { secretBox: fakeBox(randomBytes(32)), confirmDeleteBackups: async () => false, lockProvider: testLockProvider },
   });
@@ -65,7 +67,7 @@ async function boot(routes: string) {
     const start = await (await post("/api/realtime/start", page, { source: "user", client_id })).json() as { ok: boolean; session_id: string; owner: string };
     expect(start.ok).toBe(true);
     await post("/api/realtime/call", page, { sdp: "v=0 offer", session_id: start.session_id, owner: start.owner });
-    return { pages: titles.mock.calls.map(([, page]) => page), screenless: voices.mock.calls.map(([, o]) => o.screenless === true) };
+    return { route: voices.mock.calls.map(([r]) => r), pages: titles.mock.calls.map(([, page]) => page), screenless: voices.mock.calls.map(([, o]) => o.screenless === true) };
   };
   return { callFrom, outside };
 }
@@ -81,6 +83,18 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-2 startNous passes the page of the
     expect(new Set(other.pages)).toEqual(new Set(["rpi4"]));
     expect(other.screenless).toEqual([false]);
     expect(outside.every((url) => url.startsWith("https://api.openai.com/"))).toBe(true);
+  });
+
+  it("same for the ChatGPT plan route (openLive)", async () => {
+    const { callFrom, outside } = await boot("duck", "live");
+    const duck = await callFrom("duck");
+    expect(duck).toMatchObject({ route: ["live"], screenless: [true] });
+    expect(duck.pages.length).toBeGreaterThan(0);
+    expect(new Set(duck.pages)).toEqual(new Set(["duck"]));
+    const other = await callFrom("rpi4");
+    expect(other).toMatchObject({ route: ["live"], screenless: [false] });
+    expect(new Set(other.pages)).toEqual(new Set(["rpi4"]));
+    expect(outside.length).toBeGreaterThan(0);
   });
 
   it("with duck not listed in NOUS_MEMORY_ROUTES the duck page's call is an ordinary call", async () => {

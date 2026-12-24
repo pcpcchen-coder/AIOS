@@ -37,12 +37,12 @@ Night mode also blocks memory, like guest mode. This was **not decided by the us
 | 記住，我兒子是阿哲 (remember, my son is A-Zhe) | Refused as third-party talk, without saying what to change | Still not saved, and the duck says to use 「叫」 ("is named") for a name (see "Names of family members" below) |
 | 記住，我是阿哲的爸爸 (remember, I am A-Zhe's dad) | Saved the fragment 「是阿哲的爸爸」 | Saves 「我是阿哲的爸爸」 |
 | 鴨子，記住…／鴨子記住… (Duck, remember…) | Treated as ordinary talk | Handled |
-| 鴨子的充電座在客廳，記住 (the duck's dock is in the living room, remember) | Saves the sentence as said | Saves the sentence as said (the duck is the subject, not someone being called) |
+| 鴨子的充電座在客廳，記住 (the duck's dock is in the living room, remember) | Saves the sentence as said | Saves the sentence as said (the duck is the subject, not someone being called). Same for 「鴨子我是很喜歡的」 (the duck, I do like it) and 「鴨子忘記吃飯」 (the duck forgot to eat) |
 | 記起來，…／把這件事記下來：…／你要記得我… | Treated as ordinary talk | Handled |
 | 記住這件事 (remember this thing) | Took the words "this thing" as the content | Means the previous sentence |
 | 「記住」, 「記一下」 or 「幫我記下來」 alone (remember / note it / note it down for me) | Not saved; 「幫我記下來」 was saved as the fragment 「幫我」 | Means the previous sentence (**on purpose**: same meaning as "remember this", also read back before confirming) |
-| (previous sentence is a question, such as 「晚餐吃什麼」, what's for dinner) 把這件事記起來 | — | Not saved; the user is asked to say the content directly. Question words count even without a question mark |
-| 我不喝茶，記住。把這件事記起來 (I don't drink tea, remember. Remember this) | — | Saves 「不喝茶」 and ignores the extra sentence; same in the other order |
+| (previous sentence is a question, such as 「晚餐吃什麼」, what's for dinner) 把這件事記起來 | — | Not saved; the user is asked to say the content directly. Question words and sentence endings count even without a question mark (什麼, 啥, 是否, 何時, 幾位, 多重, …吧 and so on) |
+| 我不喝茶，記住。把這件事記起來 (I don't drink tea, remember. Remember this) | — | Saves 「不喝茶」 and ignores the extra sentence; same in the other order, or joined with commas into one sentence |
 | 記住我兒子不喝牛奶 (remember my son doesn't drink milk) | Refused | Still refused (talk about someone else) |
 
 **Names of family members: what is accepted and what is blocked**
@@ -54,7 +54,7 @@ Night mode also blocks memory, like guest mode. This was **not decided by the us
 
 ## Tests
 
-`tests/duck-memory-people.test.ts` 41 tests, `tests/duck-memory-honest.test.ts` 18 tests and `tests/duck-memory-wiring.test.ts` 2 tests, all passing.
+`tests/duck-memory-people.test.ts` 46 tests, `tests/duck-memory-honest.test.ts` 18 tests and `tests/duck-memory-wiring.test.ts` 3 tests, all passing.
 
 | Item | Result |
 |---|---|
@@ -67,14 +67,15 @@ Night mode also blocks memory, like guest mode. This was **not decided by the us
 | Privacy mode unknown (no link, no `state` yet, or only a `state` from the previous connection): memory stays off and the reason is spoken, without ending the call. "Usable once received, not after disconnecting" is checked with the real hub and a mock duck | Pass |
 | Typing on the Mac interleaved with a duck call (the next one is sent before the previous one finishes): each saves under its own person and gets its own answer | Pass |
 | One call on the Mac and one on the duck: clicking a card on the Mac answers only the Mac's call and the duck stays silent; the duck's own card is unaffected | Pass |
-| With the real `startNous`: for a call started from the duck page, the page reaches `MemoryService` (task titles and memory binding); another page, or `duck` not listed, is not treated as the duck | Pass |
+| With the Mac's call still open, the duck call is rebuilt and both duck calls end: the Mac's call still gets its results | Pass |
+| With the real `startNous`, on both the API key and the ChatGPT plan routes (fake sign-in, outgoing connections blocked): for a call started from the duck page, the page reaches `MemoryService` (task titles and memory binding); another page, or `duck` not listed, is not treated as the duck | Pass |
 | Voice comparison: a voice is compared with the current person of the page that heard it (`IdentityService`, fake memory layer) | Pass |
 | Sentence forms: every row above, secrets and third-party talk still refused, ordinary talk parsed exactly as before | Pass |
 | Without `duckTerminal` (flag off): one current person for the whole of Nous, as before | Pass |
 
 `duck-memory-honest.test.ts` now runs with the new person rule, so the expected question changed from "under Amy" to "for the household".
 
-Full suite (Mac, `TZ=UTC`): `npm run typecheck` passes; `npx vitest run` after merging `main` `cab8efa` and the changes from the independent review has 4025 tests passed, 4 skipped, no failures (run as three parallel shards). While another full test run was going on this Mac, the same version had 7 timeouts; one of them also timed out with the unmodified `cab8efa` run side by side, and everything passed once the other run had finished. Before the privacy mode rules reached their current form there were two earlier runs with scattered failures: 1 in the first (`live-route.test.ts`, message arrival order) and 3 timeouts in the second (`memory-store.test.ts`, `memory-work-summary.test.ts`). All 4 passed when run on their own; the two files that timed out took the same time as the version before the change (`ffd825a`) when run side by side, so the likely cause is other work on this Mac at the time. The existing `task-redaction.test.ts` was also updated: it compares the wiring in `app.ts` word for word, which now has a `page` argument; it also gained a check that a duck call does not see task titles of the person picked on the Mac.
+Full suite (Mac, `TZ=UTC`): `npm run typecheck` passes; `npx vitest run` after merging `main` `cab8efa` and the changes from the independent review has 4031 tests passed, 4 skipped, no failures (run as three parallel shards). While another full test run was going on this Mac, the same version had 7 timeouts; one of them also timed out with the unmodified `cab8efa` run side by side, and everything passed once the other run had finished. Before the privacy mode rules reached their current form there were two earlier runs with scattered failures: 1 in the first (`live-route.test.ts`, message arrival order) and 3 timeouts in the second (`memory-store.test.ts`, `memory-work-summary.test.ts`). All 4 passed when run on their own; the two files that timed out took the same time as the version before the change (`ffd825a`) when run side by side, so the likely cause is other work on this Mac at the time. The existing `task-redaction.test.ts` was also updated: it compares the wiring in `app.ts` word for word, which now has a `page` argument; it also gained a check that a duck call does not see task titles of the person picked on the Mac.
 
 ## Known limits and what was not done
 
@@ -84,6 +85,8 @@ Full suite (Mac, `TZ=UTC`): `npm run typecheck` passes; `npx vitest run` after m
 - While the duck is disconnected, conversations next to it cannot use memory; this returns once it reconnects and a `state` arrives.
 - The other effects of guest mode (no identity recognition, no looking for people, not entering bedrooms) are not part of this batch, so the fixed sentence only says that this conversation can't use memory.
 - Sentences such as 「我兒子叫計程車」 (my son is calling a taxi) are not about a name but are accepted (`parse.ts` already did). The question reads the whole sentence, and the user decides whether to confirm.
+- Questions without a question word are not caught, such as 「要喝茶還是咖啡」 (tea or coffee) and 「你要喝茶」 (you want tea): the content is read back for the user to confirm.
+- Anything after 「鴨子，」 ("duck," with a comma) counts as calling the duck. In 「鴨子，我養了兩年，記住」 (the duck, I have kept it for two years, remember) the duck is really the topic, and 「養了兩年」 is what gets saved. The question reads the content, and the user decides whether to confirm.
 - Question words err on the side of blocking: something like 「誰來都可以」 (anyone may come) is not a question, but the user is still asked to say the content directly.
 - 「記住。我不喝茶」 (remember, a pause, then the content) does not take the following sentence as the content; the duck says it does not know which thing to remember.
 - Things with a date ("dentist at three tomorrow afternoon") are stored as ordinary content and are not deleted once they have passed.
