@@ -66,6 +66,16 @@ function setup(options: { deviceId?: string | null; supports?: boolean; maxRefre
 }
 
 describe("dockPlugHubClient：只准兩個端點", () => {
+  it("設備 ID 是 . 或 .. 這種會改變路徑的字：不送出任何請求", async () => {
+    const seen: string[] = [];
+    const client = dockPlugHubClient({ url: "http://hub.test", token: "test-token", fetch: (async (url: string | URL) => (seen.push(String(url)), new Response("{}"))) as typeof fetch });
+    for (const id of [".", "..", "...", "", "a/b", "../refresh"]) {
+      expect(await client.getDevice(id)).toEqual({ kind: "unreachable" });
+      expect(await client.refresh(id)).toEqual({ kind: "unreachable" });
+    }
+    expect(seen).toEqual([]);
+  });
+
   it("只會打 GET /api/v1/devices/{id} 與 POST /api/v1/devices/{id}/refresh，帶 Bearer 權杖", async () => {
     const seen: { url: string; method: string; auth: string | null }[] = [];
     const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
@@ -76,11 +86,9 @@ describe("dockPlugHubClient：只准兩個端點", () => {
     expect(Object.keys(client).sort()).toEqual(["getDevice", "refresh"]);
     await client.getDevice("dock_plug");
     await client.refresh("dock_plug");
-    await client.getDevice("a/b");
     expect(seen).toEqual([
       { url: "http://hub.test/api/v1/devices/dock_plug", method: "GET", auth: "Bearer test-token" },
       { url: "http://hub.test/api/v1/devices/dock_plug/refresh", method: "POST", auth: "Bearer test-token" },
-      { url: "http://hub.test/api/v1/devices/a%2Fb", method: "GET", auth: "Bearer test-token" },
     ]);
   });
 
@@ -219,10 +227,9 @@ describe("DockPlugMonitor", () => {
     monitor.beginConfirmWindow();
     await advance(10);
     expect(hub.calls.map((c) => c.method)).toEqual(["POST", "GET"]);
-    expect(monitor.status().sparse).toBe(true);
   });
 
-  it("Tuya 拒絕：停 30 分鐘不補讀，讀值標稀疏", async () => {
+  it("Tuya 拒絕：停 30 分鐘不補讀", async () => {
     const { hub, monitor, advance } = setup();
     hub.source = "tuya-cloud-control";
     hub.refreshAnswer = () => ({ kind: "ok", body: { ...fakePlugDevice({ source: "tuya-cloud-control", available: false }), state: { available: false, error: { code: "tuya_cloud_rejected" } } } });
@@ -230,7 +237,6 @@ describe("DockPlugMonitor", () => {
     await advance(10);
     const status = monitor.status();
     expect(status.suspendedUntilMs).not.toBeNull();
-    expect(status.sparse).toBe(true);
     const n = hub.refreshes;
     await advance(600);
     monitor.beginConfirmWindow();
@@ -247,7 +253,104 @@ describe("DockPlugMonitor", () => {
     }
     expect(hub.refreshes).toBe(2);
     expect(monitor.status().refreshesToday).toBe(2);
-    expect(monitor.status().sparse).toBe(true);
+  });
+
+  it("沒設定好（沒有設備 ID）時收到 dock_confirm：不開窗，照平常 10 s 一次，不連續送", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const sent: DockPowerParams[] = [];
+    const never = async (): Promise<HubResult> => { throw new Error("不該連中控"); };
+    const monitor = new DockPlugMonitor({ client: { getDevice: never, refresh: never }, deviceId: null, send: async (r) => void sent.push(r), duckSupports: () => true });
+    monitor.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    sent.length = 0;
+    monitor.onDuckEvent("mission_progress", { phase: "dock_confirm", attempt: 1, window_s: 60 });
+    expect(monitor.status().confirming).toBe(false);
+    await vi.advanceTimersByTimeAsync(120_000);
+    monitor.stop();
+    expect(sent.length).toBeGreaterThanOrEqual(11);
+    expect(sent.length).toBeLessThanOrEqual(12);
+    expect(sent.every((r) => r.state === "unknown" && r.why === "not_configured")).toBe(true);
+  });
+
+  it("過期的確認窗不會讓輪詢變密（最後一次補讀剛好落在窗尾之後）", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    let gets = 0;
+    const down = async (): Promise<HubResult> => (gets++, { kind: "unreachable" });
+    const monitor = new DockPlugMonitor({ client: { getDevice: down, refresh: async () => ({ kind: "http", status: 429, body: {} }) }, deviceId: "dock_plug", send: async () => {}, duckSupports: () => true });
+    monitor.start();
+    monitor.onDuckEvent("mission_progress", { phase: "dock_confirm", attempt: 1, window_s: 10 });
+    await vi.advanceTimersByTimeAsync(20_000);
+    gets = 0;
+    await vi.advanceTimersByTimeAsync(100_000);
+    monitor.stop();
+    expect(gets).toBeLessThanOrEqual(10);
+  });
+
+  it("同一次嘗試重送 dock_confirm 不重開窗；新的嘗試或新的任務才開", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const clock = { get now() { return Date.now(); } };
+    const hub = new FakeHub(clock);
+    hub.lastReadMs = clock.now - 5_000;
+    const posts: number[] = [];
+    const realRefresh = hub.refresh.bind(hub);
+    let openedAt = clock.now;
+    hub.refresh = async (id) => (posts.push((clock.now - openedAt) / 1000), realRefresh(id));
+    const monitor = new DockPlugMonitor({ client: hub, deviceId: "dock_plug", send: async () => {}, duckSupports: () => true, day: () => "2026-12-24" });
+    const confirm = (attempt?: number) => monitor.onDuckEvent("mission_progress", { phase: "dock_confirm", window_s: 60, ...(attempt === undefined ? {} : { attempt }) });
+    monitor.start();
+    confirm(1);
+    for (let i = 0; i < 20; i++) {
+      await vi.advanceTimersByTimeAsync(3_000);
+      confirm(1); // 每 3 s 重送一次
+    }
+    expect(posts).toEqual([5, 20, 35, 50]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    confirm(1); // 窗已經過期，同一次嘗試也不重開
+    expect(monitor.status().confirming).toBe(false);
+    confirm(2);
+    expect(monitor.status().confirming).toBe(true);
+    monitor.onDuckEvent("mission_done", {});
+    confirm(1); // 下一次任務又從 1 開始
+    expect(monitor.status().confirming).toBe(true);
+    monitor.onDuckEvent("mission_done", {});
+    // 沒帶 attempt：窗開著時當成重送。
+    posts.length = 0;
+    openedAt = clock.now;
+    confirm();
+    await vi.advanceTimersByTimeAsync(3_000);
+    confirm();
+    await vi.advanceTimersByTimeAsync(20_000);
+    monitor.stop();
+    expect(posts[0]).toBeLessThanOrEqual(15); // 重開的話第一次會再往後延
+  });
+
+  it("每日上限 0：一次都不補讀，換日之後也不會", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const clock = { get now() { return Date.now(); } };
+    const hub = new FakeHub(clock);
+    let today = "2026-12-24";
+    const monitor = new DockPlugMonitor({ client: hub, deviceId: "dock_plug", send: async () => {}, duckSupports: () => true, day: () => today, refresh: { maxRefreshPerDay: 0 } });
+    monitor.start();
+    for (const d of ["2026-12-24", "2026-12-25"]) {
+      today = d;
+      monitor.beginConfirmWindow(60);
+      await vi.advanceTimersByTimeAsync(70_000);
+    }
+    monitor.stop();
+    expect(hub.refreshes).toBe(0);
+  });
+
+  it("refresh 的回應不是完整的設備物件：不用它，補一次 GET", async () => {
+    for (const body of [{}, { status: "started" }, null, { ...fakePlugDevice({ watts: 13 }), telemetry: null }]) {
+      const { hub, monitor, sent, advance } = setup();
+      hub.watts = 0;
+      hub.refreshAnswer = () => ({ kind: "ok", body });
+      monitor.beginConfirmWindow();
+      await advance(10);
+      expect(hub.calls.map((c) => c.method)).toEqual(["POST", "GET"]);
+      expect(sent.at(-1)).toMatchObject({ watts: 0, source: "lan" });
+      expect(monitor.status().suspendedUntilMs).toBeNull();
+    }
   });
 
   it("中控連不到：送 unknown／hub_unreachable，不是 idle", async () => {
