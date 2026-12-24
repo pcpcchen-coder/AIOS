@@ -4,7 +4,7 @@
 
 # DUCK-MEM-2 驗證：鴨子旁邊的人物、句型、「把這件事記起來」與隱私模式
 
-日期：2026-12-24，Asia/Taipei。分支：`claude/duck-memory-people`（疊在 `claude/duck-memory-honest` `ffd825a` 上）。旗標：和 DUCK-MEM-1 相同，`NOUS_MEMORY_ROUTES` 列出 `duck` 而且 `NOUS_DUCK=on`，**預設關閉**。
+日期：2026-12-24，Asia/Taipei。分支：`claude/duck-memory-people`（已併入 `main` `cab8efa`，含 AIOS#172、#173）。旗標：和 DUCK-MEM-1 相同，`NOUS_MEMORY_ROUTES` 列出 `duck` 而且 `NOUS_DUCK=on`，**預設關閉**。
 
 **驗證層級：fixture／單元測試（Mac 上跑）。** 沒有真的語音模型、語音辨識、麥克風或喇叭，沒有用真的 Nous.app 跑過，也沒有在鴨子上跑過。`server/nous.ts` 的接線只通過型別檢查，沒有專門的測試。人物與內容全部虛構。
 
@@ -16,7 +16,7 @@
 4. 支援「把這件事記起來」：只取使用者自己 30 秒內說的上一句，一定先念出內容再確認。
 5. 訪客模式下不取用也不寫入記憶，並照實說。
 
-夜間模式也比照訪客模式不用記憶，這一點**不是使用者決定的**，是先照嚴的做：鴨子的收緊順序是 `normal` → `guest` → `night` → `full`，用說的就能從訪客切到夜間，如果夜間能用記憶，訪客一句話就能打開。Open_Duck_Mini ADR-0011 §3.2 原本寫夜間可以寫入，要不要放寬等使用者決定。
+夜間模式也比照訪客模式不用記憶，這一點**不是使用者決定的**，是先照嚴的做：鴨子的收緊順序是 `normal` → `guest` → `night` → `full`，用說的就能從訪客切到夜間，如果夜間能用記憶，訪客一句話就能打開。Open_Duck_Mini ADR-0011 §3.2 原本寫夜間可以寫入，要不要放寬等使用者決定。這裡的「夜間」是鴨子的隱私模式，不是 23:00–06:00 的休息時段；鴨子目前不回報隱私模式，所以休息時段不會因此用不了記憶。
 
 ## 做了什麼（旗標關閉時都不生效）
 
@@ -58,7 +58,7 @@
 
 `duck-memory-honest.test.ts` 改用新的人物規則，所以問句的期望值從「記在 Amy 名下」改成「記在全家共用」。
 
-全套（Mac，`TZ=UTC`）：`npm run typecheck` 通過；`npx vitest run` 共 201 檔、3988 項通過、5 項略過，沒有失敗（分三份同時跑）。隱私模式改成現在的規則之前，曾跑過兩輪，各有零星失敗：第一輪 1 項（`live-route.test.ts`，收訊順序），第二輪 3 項逾時（`memory-store.test.ts`、`memory-work-summary.test.ts`）。這 4 項單獨重跑都通過；逾時的兩檔和改動前的 `ffd825a` 同時跑，時間相同，判斷是當時這台 Mac 還有其他工作。既有的 `task-redaction.test.ts` 也更新了：它逐字比對 `app.ts` 的接線，現在多了 `page` 參數；同時加上「鴨子通話看不到 Mac 選的人的任務標題」。
+全套（Mac，`TZ=UTC`）：`npm run typecheck` 通過；`npx vitest run` 併入 `main` `cab8efa` 後 4011 項通過、4 項略過，沒有失敗（分三份同時跑）；併入前是 3988 項通過、5 項略過。隱私模式改成現在的規則之前，曾跑過兩輪，各有零星失敗：第一輪 1 項（`live-route.test.ts`，收訊順序），第二輪 3 項逾時（`memory-store.test.ts`、`memory-work-summary.test.ts`）。這 4 項單獨重跑都通過；逾時的兩檔和改動前的 `ffd825a` 同時跑，時間相同，判斷是當時這台 Mac 還有其他工作。既有的 `task-redaction.test.ts` 也更新了：它逐字比對 `app.ts` 的接線，現在多了 `page` 參數；同時加上「鴨子通話看不到 Mac 選的人的任務標題」。
 
 ## 已知限制與沒做的
 
@@ -75,5 +75,5 @@
 
 除了 [DUCK-MEM-1](duck-memory-honest-2026-12-24.md) 列的步驟，還需要：
 
-1. 協定加上 `privacy_mode`（Open_Duck_Mini 的 `nous_duck/protocol/`），鴨子端真的做到各模式的限制後再回報。
+1. 協定已加上 `privacy_mode`（Open_Duck_Mini#336，2026-12-24 合併）；鴨子端還沒做，要真的做到各模式的限制後再回報。
 2. 實機量測遠場的誤存率與漏存率。

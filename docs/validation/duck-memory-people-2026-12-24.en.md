@@ -4,7 +4,7 @@
 
 # DUCK-MEM-2 validation: who is speaking next to the duck, sentence forms, "remember this", and privacy mode
 
-Date: 2026-12-24, Asia/Taipei. Branch: `claude/duck-memory-people` (stacked on `claude/duck-memory-honest` `ffd825a`). Flag: same as DUCK-MEM-1, `duck` listed in `NOUS_MEMORY_ROUTES` together with `NOUS_DUCK=on`, **off by default**.
+Date: 2026-12-24, Asia/Taipei. Branch: `claude/duck-memory-people` (merged with `main` `cab8efa`, which includes AIOS#172 and #173). Flag: same as DUCK-MEM-1, `duck` listed in `NOUS_MEMORY_ROUTES` together with `NOUS_DUCK=on`, **off by default**.
 
 **Verification level: fixtures / unit tests (run on a Mac).** No real voice model, speech recognition, microphone or speaker; never run with the real Nous.app and never run on the duck. The wiring in `server/nous.ts` is only type-checked and has no dedicated test. All people and content are fictional.
 
@@ -16,7 +16,7 @@ Date: 2026-12-24, Asia/Taipei. Branch: `claude/duck-memory-people` (stacked on `
 4. "把這件事記起來" (remember this) is supported: only the user's own previous sentence from the last 30 seconds, always read back before confirming.
 5. In guest mode memory is neither used nor written, and the duck says so.
 
-Night mode also blocks memory, like guest mode. This was **not decided by the user**; it is the strict choice for now. The duck's tightening order is `normal` → `guest` → `night` → `full`, and speech alone can switch from guest to night, so if night allowed memory, one sentence from a guest would open it. Open_Duck_Mini ADR-0011 §3.2 originally allowed writing at night; whether to loosen this waits for the user.
+Night mode also blocks memory, like guest mode. This was **not decided by the user**; it is the strict choice for now. The duck's tightening order is `normal` → `guest` → `night` → `full`, and speech alone can switch from guest to night, so if night allowed memory, one sentence from a guest would open it. Open_Duck_Mini ADR-0011 §3.2 originally allowed writing at night; whether to loosen this waits for the user. "Night" here is the duck's privacy mode, not the 23:00–06:00 rest period; the duck does not report a privacy mode today, so the rest period does not block memory.
 
 ## What was done (none of it takes effect with the flag off)
 
@@ -58,7 +58,7 @@ Night mode also blocks memory, like guest mode. This was **not decided by the us
 
 `duck-memory-honest.test.ts` now runs with the new person rule, so the expected question changed from "under Amy" to "for the household".
 
-Full suite (Mac, `TZ=UTC`): `npm run typecheck` passes; `npx vitest run` has 201 files, 3988 tests passed, 5 skipped, no failures (run as three parallel shards). Before the privacy mode rules reached their current form there were two earlier runs with scattered failures: 1 in the first (`live-route.test.ts`, message arrival order) and 3 timeouts in the second (`memory-store.test.ts`, `memory-work-summary.test.ts`). All 4 passed when run on their own; the two files that timed out took the same time as the version before the change (`ffd825a`) when run side by side, so the likely cause is other work on this Mac at the time. The existing `task-redaction.test.ts` was also updated: it compares the wiring in `app.ts` word for word, which now has a `page` argument; it also gained a check that a duck call does not see task titles of the person picked on the Mac.
+Full suite (Mac, `TZ=UTC`): `npm run typecheck` passes; `npx vitest run` after merging `main` `cab8efa` has 4011 tests passed, 4 skipped, no failures (run as three parallel shards); before the merge it was 3988 passed, 5 skipped. Before the privacy mode rules reached their current form there were two earlier runs with scattered failures: 1 in the first (`live-route.test.ts`, message arrival order) and 3 timeouts in the second (`memory-store.test.ts`, `memory-work-summary.test.ts`). All 4 passed when run on their own; the two files that timed out took the same time as the version before the change (`ffd825a`) when run side by side, so the likely cause is other work on this Mac at the time. The existing `task-redaction.test.ts` was also updated: it compares the wiring in `app.ts` word for word, which now has a `page` argument; it also gained a check that a duck call does not see task titles of the person picked on the Mac.
 
 ## Known limits and what was not done
 
@@ -75,5 +75,5 @@ Full suite (Mac, `TZ=UTC`): `npm run typecheck` passes; `npx vitest run` has 201
 
 Besides the steps in [DUCK-MEM-1](duck-memory-honest-2026-12-24.en.md):
 
-1. The protocol gains `privacy_mode` (`nous_duck/protocol/` in Open_Duck_Mini), and the duck reports it once it really enforces each mode.
+1. The protocol now has `privacy_mode` (Open_Duck_Mini#336, merged 2026-12-24); the duck side is not done and must report a mode only once it really enforces it.
 2. Measure far-field false-save and missed-save rates on the real device.
