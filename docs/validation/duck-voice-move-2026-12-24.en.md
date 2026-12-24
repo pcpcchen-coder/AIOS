@@ -9,12 +9,13 @@ Date: 2026-12-24, Asia/Taipei. Branch: `claude/duck-voice-move` (stacked on `cla
 ## What was done
 
 - **Protocol**: `shared/duck-link.v0.schema.json` and the examples are copied as they are from Open_Duck_Mini v2 `0ff49076` (with `move`, `look.relative` and `ack.cause`, and also ADR-0033's `dock_power`; Nous has no code that sends `dock_power` yet).
+  - In this version of the schema the `description` of `hello.move_limits` and `hello.look_relative` is still the text from before Open_Duck_Mini #337, which says `move` is sent only to a duck that lists `move_limits`. The code follows the new rule in #337; the validation rules are the same in both.
 - **New tool `app.duck.move`** (`server/duck/move.ts`, new file): forward or back (centimetres), or turn in place to the left or right (degrees). Left and right are the duck's own.
   - **Offered only in conversations started at the duck terminal**. The real presence check runs on the duck, which answers `not_present` when nobody is there.
   - **The caps are the duck's own `hello.move_limits`**: beyond them the move is refused and the cap is said, never shrunk.
-  - **The duck's switch `features.voice_move` is off by default**: the duck then lists no caps but still lists `look_relative` (which means this version knows `move`), so Nous sends the command and lets the duck answer; that is how it can say "not turned on yet, turn it on in the settings page". To an older duck that lists neither, nothing is sent and Nous says it is not supported yet.
+  - **The duck's settings page has a switch, `features.voice_move`** (the user decided on 2026-12-24 that it is on by default; when this was written the duck software still defaulted to off, to be changed separately). When it is off, the duck lists no caps but still lists `look_relative` (which means this version knows `move`), so Nous sends the command and lets the duck answer; that is how it can say "not turned on yet, turn it on in the settings page". To an older duck that lists neither, nothing is sent and Nous says it is not supported yet.
   - **No announcement, it moves directly** (the user's decision of 2026-12-24).
-  - With no number said: 10 cm forward or back, 45 degrees for a turn. These defaults were set by line B; the user has not decided them separately, and they are not calibrated on hardware.
+  - With no number said: 10 cm forward or back, 45 degrees for a turn, and 15 degrees for "a bit more to the right" (agreed by the user on 2026-12-24). Not calibrated on hardware.
 - **Only finished is `confirmed`**: it looks only at the `walk_done` with the same `request_id` (`kind: move`, `result: done`).
   - It carries the amount the duck reports; when that is more than 20 % off the request (and more than 2 cm or 5 degrees), the message asks to say the real amount.
   - Stopped or failed is `failed`, with one sentence per reason. No report is `unconfirmed`; a link lost during the move is `unknown`.

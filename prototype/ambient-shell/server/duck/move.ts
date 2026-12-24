@@ -11,7 +11,7 @@ import { DUCK_TEXT } from "./text.ts";
 export const MOVE_DIRECTIONS = ["forward", "backward", "turn_left", "turn_right"] as const;
 export type MoveDirection = (typeof MOVE_DIRECTIONS)[number];
 
-/** 使用者沒說數字時的量（B 線定的預設值，使用者沒有另外決定；未在實機校準）。 */
+/** 使用者沒說數字時的量（使用者 2026-12-24 同意，整合線轉述；未在實機校準）。 */
 export const MOVE_DEFAULT_CM = 10;
 export const MOVE_DEFAULT_TURN_DEG = 45;
 /** 指令在鴨子開始處理前的有效時間；不是移動的長度（移動多久由鴨子決定）。 */

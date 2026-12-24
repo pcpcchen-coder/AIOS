@@ -41,7 +41,7 @@ export function planLook(args: Record<string, unknown>, snapshot?: LinkSnapshot)
   if (args.more !== true) return planAbsolute(args);
   const direction = args.direction as LookDirection | undefined;
   if (direction === undefined || direction === "center") return { refuse: DUCK_TEXT.lookMoreNeedsDirection };
-  // 「再往右」沒說多少時當成一點（B 線定的預設值）。
+  // 「再往右」沒說多少時當成一點（左右 15 度：使用者 2026-12-24 同意，整合線轉述）。
   const plan = planAbsolute({ ...args, amount: args.amount ?? "a_little" });
   if ("refuse" in plan) return plan;
   if (snapshot?.hello?.look_relative === true) return { ...plan, relative: true };
