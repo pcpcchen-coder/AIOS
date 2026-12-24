@@ -1,5 +1,6 @@
 import { translate } from "../shared/i18n.mjs";
 import { SCHEDULE_MARKER, type CallFollowUp } from "./proactive-calendar.ts";
+import type { CallDirectory } from "./call-directory.ts";
 import { parseGaEvent, type GaEvent } from "../shared/realtime-ga.ts";
 import { CORE_TOOLS, LIVE_STOP_REPORT_MS, type CoreToolName, type LiveCoreEvent, type LiveMemoryReason, type StopReplyTurn } from "../shared/realtime-route.ts";
 import { delegatePolicy, MAX_RECALLS, type LiveCallPort, type LiveMemoryPort, type RevokeWhy } from "./memory/live.ts";
@@ -623,6 +624,8 @@ const lostError = () => new RouteStartError("api_key_rejected", 502, "與 OpenAI
 export interface ConnectApiKeyOptions {
   log?: (line: string) => void;
   followUp?: (sessionId: string) => CallFollowUp | null;
+  /** DUCK-9：進行中的通話名冊（只有 NOUS_DUCK 打開時才傳；只登記有旁路的通話）。 */
+  calls?: CallDirectory;
   /** 等 session.updated 的時限（預設 APIKEY_TIMEOUTS_MS.updateAck；測試用）。 */
   updateAckMs?: number;
 }
@@ -691,6 +694,7 @@ export async function connectApiKey(bridge: ApiKeyBridge, offerSdp: string, ctx:
       }
       log?.(`即時語音（API key）：旁路已接上，記憶規則已確認${block ? "（含釘選記憶）" : ""}`);
       call.markStarted();
+      options.calls?.add({ sessionId: ctx.sessionId, page: ctx.page ?? "main", locale: ctx.locale ?? "zh-TW", call });
       return call;
     });
   } catch (err) {

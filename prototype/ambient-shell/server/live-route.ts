@@ -9,6 +9,7 @@ import { redact } from "./codex-responses.ts";
 import type { DelegationRequest, DelegationResult, LiveCallerMemory, TranscriptTurn } from "./live-tool-caller.ts";
 import { confirmLine, type LiveCallPort, type LiveMemoryPort, type RevokeWhy, type VoiceDelegatePort } from "./memory/live.ts";
 import type { CallFollowUp } from "./proactive-calendar.ts";
+import type { CallDirectory } from "./call-directory.ts";
 import { taiwanTranscript, warmTaiwan } from "../shared/zh-tw-opencc.ts";
 import { convertsLocale } from "../shared/zh-tw.ts";
 import { RouteStartError, type ApprovalSnapshot, type CallCloseReason, type LiveControl, type Readiness, type RealtimeRoute, type RouteCall, type SessionContext } from "./realtime-contracts.ts";
@@ -91,6 +92,8 @@ export interface LiveRouteOptions {
   greeting?: (interaction: string, sessionId: string, locale?: Locale, use?: boolean) => LiveGreeting | null;
   /** PRO-2：這通還在等回答的主動提醒問句（行程）；語音事件照順序交給它，它回傳的內容以 speakable 送出。 */
   followUp?: (sessionId: string) => CallFollowUp | null;
+  /** DUCK-9：進行中的通話名冊（只有 NOUS_DUCK 打開時才傳；沒有傳時行為不變）。 */
+  calls?: CallDirectory;
   /** MEM-2：每通通話的記憶（MemoryService.openLive）；沒有記憶層（瀏覽器版）時不提供。 */
   memory?: (ctx: SessionContext) => LiveMemoryPort | null;
   /**
@@ -277,6 +280,7 @@ export class LiveRoute implements RealtimeRoute {
     }
     const call = new LiveCall(created.answer, this.options.model.display, socket, ctx, this.options.caller, memory, this.options.log, this.options.greeting, this.options.palmQuietDelegation === true, this.options.followUp);
     memory?.bind(call);
+    this.options.calls?.add({ sessionId: ctx.sessionId, page: ctx.page ?? "main", locale: ctx.locale ?? "zh-TW", call });
     return call;
   }
 

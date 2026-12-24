@@ -223,3 +223,43 @@ export const DUCK_REJECT_TEXT_EN: Record<AckReason, string> = {
   already_there: "The duck is already there.",
   cancelled: "You just said stop, so it won't set off this time.",
 };
+
+/**
+ * DUCK-9：語音出發任務（go_to／return_home）結束時核心組的一句話（不經模型、不帶座標）。
+ * {0} 是地點的名稱（使用者在 Nous 本機設定的第一個叫法）；沒有名稱時用不帶 {0} 的那句。
+ * 使用者決定（2026-12-23）：通話還開著才講；通話已結束不主動開口，只記在任務紀錄、問了才說；
+ * 休息時段（23:00–06:00）跟白天一樣講；使用者自己說「停」取消時講一句「好，我停了」。
+ */
+export const DUCK_MISSION_SPEECH = {
+  arrivedAt: "我到{0}了。",
+  arrived: "我到了。",
+  docked: "我回到充電座了。",
+  returnedUnconfirmed: "我回來了，但沒有確認接上充電座。",
+  userStopped: "好，我停了。",
+  voiceNotListening: "我聽不到停止的指令，所以先停下來了，這次沒有走完。",
+  notStarted: "這次沒有出發。",
+  cancelledOther: "任務被取消了，我停下來了。",
+  dockFailed: "我沒有接上充電座。",
+  blocked: "路被擋住了，我過不去，先停下來了。",
+  lost: "我不確定自己在哪裡，先停下來了。",
+  timeout: "走太久還沒到，我先停下來了。",
+  failedAt: "這次沒有走到{0}，我先停下來了。",
+  failed: "這次沒有走到，我先停下來了。",
+} as const;
+
+export const DUCK_MISSION_SPEECH_EN: Record<keyof typeof DUCK_MISSION_SPEECH, string> = {
+  arrivedAt: "I'm at {0} now.",
+  arrived: "I'm there now.",
+  docked: "I'm back at my dock.",
+  returnedUnconfirmed: "I'm back, but I couldn't confirm I'm connected to the dock.",
+  userStopped: "OK, I've stopped.",
+  voiceNotListening: "I couldn't hear the stop command, so I stopped and didn't finish this time.",
+  notStarted: "I didn't set off this time.",
+  cancelledOther: "The mission was cancelled, and I've stopped.",
+  dockFailed: "I didn't manage to connect to the dock.",
+  blocked: "The way was blocked, so I couldn't get through and stopped.",
+  lost: "I'm not sure where I am, so I stopped.",
+  timeout: "It was taking too long to get there, so I stopped.",
+  failedAt: "I didn't make it to {0} this time, so I stopped.",
+  failed: "I didn't make it this time, so I stopped.",
+};

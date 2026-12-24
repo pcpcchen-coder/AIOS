@@ -9,6 +9,8 @@ import { createApp } from "./app.ts";
 import { sendDuckPresence, sendDuckSpeechEmotion } from "./duck/exec.ts";
 import { DuckLinkHub } from "./duck/link.ts";
 import { DuckPlacesFile } from "./duck/places.ts";
+import { DuckMissionSpeech } from "./duck/mission-speech.ts";
+import { CallDirectory } from "./call-directory.ts";
 import { isMoveText } from "./integrations/adapters/duck.ts";
 import { PresenceDriver } from "./duck/presence.ts";
 import { createPresenceBridge } from "./duck/session-bridge.ts";
@@ -369,7 +371,11 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     }
     if (duckLink.nousHello()?.wake_silence_s !== seconds) duckLink.resendHello();
   });
-  const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, duckPlaces: new DuckPlacesFile(config.configDir, isMoveText, (line) => log(line)) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
+  // DUCK-9：語音出發任務的結果。通話名冊只在 NOUS_DUCK 打開時建立並傳給兩條路徑；關閉時兩條路徑和之前一樣。
+  const duckCalls = duckLink ? new CallDirectory() : null;
+  const duckPlaces = duckLink ? new DuckPlacesFile(config.configDir, isMoveText, (line) => log(line)) : null;
+  const duckMissions = duckLink && duckCalls && duckPlaces ? new DuckMissionSpeech({ link: duckLink, calls: duckCalls, terminal: config.duck.terminal, placeName: (place) => duckPlaces.spokenName(place), log }) : null;
+  const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, ...(duckPlaces ? { duckPlaces } : {}), ...(duckMissions ? { duckMissions } : {}) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
   // PRO-2：CAL-1 有註冊時，認出行程擁有者（George）才說今天的行程（核心自己讀，不經模型）。
   const calendarReader = calendarReaderFrom(ail?.registry);
   const proactive = new ProactiveBriefing({ settings: proactiveSettings, log: new ProactiveDailyLog({ dir: config.configDir, log }), weather, calendar: calendarReader, logLine: log });
@@ -415,6 +421,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     // 看著說話的問候（ID-02）：頁面只帶互動 ID，短句由家人辨識的核心決策組成；瀏覽器版（沒有 identity）一律「我在」。
     greeting: liveGreetingSource(() => identity, greetings, proactive),
     palmQuietDelegation: config.palmQuietDelegation,
+    ...(duckCalls ? { calls: duckCalls } : {}),
     log,
   });
   // MEM-3：API key 即時語音的記憶（核心旁路，server/apikey-call.ts）。放行旗標（NOUS_MEMORY_ROUTES）沒開時 binding 一律 route_off，
@@ -425,6 +432,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     ...(options.memory ? { memory: (ctx: SessionContext) => memory?.openVoice("api_key", { lookToTalk: !!ctx.lookToTalk, rebuild: !!ctx.rebuild, now: ctx.now, locale: ctx.locale, approvalOpen: () => ctx.approval().open, page: ctx.page }) ?? null } : {}),
     log,
     followUp: (sessionId: string) => proactive.followUp(sessionId),
+    ...(duckCalls ? { calls: duckCalls } : {}),
   });
   const camera = new CameraSettingsStore({ base: config.camera, dir: config.configDir, onChange: () => notify(), log });
   const voice = new VoiceSettingsStore({ dir: config.configDir, onChange: () => notify(), log });
