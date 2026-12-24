@@ -1,7 +1,7 @@
 import type { DuckMode, StateMessage } from "../../../shared/duck-link.ts";
 import type { AutonomyTrigger } from "./gate.ts";
 
-// 給模型看的狀態摘要。這就是會送到 Anthropic 的全部內容（加上固定的說明文字）：逐欄挑，不展開 state。
+// 給模型看的狀態摘要。這就是會送到 OpenAI（ChatGPT 方案）的全部內容（加上固定的說明文字）：逐欄挑，不展開 state。
 // 沒有：人名、地點與座標、任務 ID、記憶、對話內容、錯誤文字、設備 ID。要加欄位先改 SUMMARY_KEYS 與驗證紀錄。
 
 /** 主動說話的固定句型代號；句子由程式組成。 */

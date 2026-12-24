@@ -22,6 +22,7 @@ export type GateBlock =
   | "cooldown"
   | "hourly_limit"
   | "daily_limit"
+  | "quota"
   | "busy";
 
 export interface GateInput {
@@ -37,6 +38,8 @@ export interface GateInput {
   inCall: boolean;
   /** 正在想上一輪。 */
   busy: boolean;
+  /** 方案額度快用完或剛被拒絕：先讓給語音對話。 */
+  quotaLow: boolean;
   /** 今天已經想過幾輪。 */
   roundsToday: number;
   /** 最近想過的每一輪：時間與觸發。 */
@@ -50,12 +53,16 @@ export const AWAKE_FROM_H = 6;
 export const AWAKE_TO_H = 23;
 /** state 超過這麼久沒更新就不算數（鴨子每秒約送一次）。 */
 export const STATE_STALE_MS = 3_000;
-/** 定時檢查的間隔。只給影子模式蒐集資料用（整合線 2026-12-24 裁定）。 */
-export const TICK_MS = 15 * 60_000;
-/** 事件（不含定時檢查）一小時最多幾輪。和定時檢查分開算，不然每 15 分鐘一次的檢查會把額度占滿，事件永遠排不進去。 */
+/** 定時檢查的間隔。只給影子模式蒐集資料用（整合線 2026-12-24 裁定）。改走 ChatGPT 方案後和語音共用額度，所以是一小時一次。 */
+export const TICK_MS = 60 * 60_000;
+/** 事件（不含定時檢查）一小時最多幾輪。和定時檢查分開算，不讓檢查占掉事件的額度。 */
 export const EVENTS_PER_HOUR = 4;
-/** 一天最多幾輪，定時檢查與事件合計（17 小時 × 4）。費用的上限靠它，不靠間隔。 */
-export const ROUNDS_PER_DAY = 68;
+/** 一天最多幾輪，定時檢查（最多 17 次）與事件合計。和語音對話共用方案額度，用量的上限靠它。暫定。 */
+export const ROUNDS_PER_DAY = 34;
+/** 方案額度的任何一個窗用到這個百分比，就先不想，把剩下的留給語音對話。暫定。 */
+export const QUOTA_STOP_PCT = 50;
+/** 看到額度偏低或被拒絕之後停多久再試一次（百分比只有呼叫時才讀得到）。暫定。 */
+export const QUOTA_PAUSE_MS = 3 * 3_600_000;
 /** 同一類事件的冷卻：充電開始與停止可能反覆。 */
 export const COOLDOWN_MS = 10 * 60_000;
 const HOUR_MS = 3_600_000;
@@ -87,6 +94,7 @@ export function gate(i: GateInput): GateResult {
   if (i.privacy === "missing" && i.run !== "shadow") return no("privacy_unknown");
   if (i.inCall) return no("in_call");
   if (i.busy) return no("busy");
+  if (i.quotaLow) return no("quota");
   if (i.roundsToday >= ROUNDS_PER_DAY) return no("daily_limit");
   if (i.trigger !== "tick") {
     if (i.recent.some((r) => family(r.trigger) === family(i.trigger) && i.now - r.at < COOLDOWN_MS)) return no("cooldown");

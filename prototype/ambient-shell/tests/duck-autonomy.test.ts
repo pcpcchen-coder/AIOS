@@ -1,12 +1,13 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DuckEventName, EventMessage, HelloMessage, StateMessage } from "../shared/duck-link.ts";
+import type { CodexAuth } from "../server/codex-auth.ts";
+import { CodexError, CodexResponses, type CodexFailure, type CodexTurn } from "../server/codex-responses.ts";
 import { loadConfig } from "../server/config.ts";
-import { AUTONOMY_SYSTEM, anthropicClient, createDecide, errorKind, optionsFor, parseAction, requestFor, type Decide, type Decision, type MessagesClient } from "../server/duck/autonomy/decide.ts";
-import { COOLDOWN_MS, EVENTS_PER_HOUR, gate, privacyOf, ROUNDS_PER_DAY, STATE_STALE_MS, TICK_MS, type GateInput } from "../server/duck/autonomy/gate.ts";
+import { AUTONOMY_SYSTEM, createDecide, optionsFor, parseChoice, requestFor } from "../server/duck/autonomy/decide.ts";
+import { COOLDOWN_MS, EVENTS_PER_HOUR, gate, privacyOf, QUOTA_PAUSE_MS, QUOTA_STOP_PCT, ROUNDS_PER_DAY, STATE_STALE_MS, TICK_MS, type GateInput } from "../server/duck/autonomy/gate.ts";
 import { AUTONOMY_LOG_FILE, AutonomyLog, dailyStats, parseAutonomyLog, RECORD_KEYS, type AutonomyRecord } from "../server/duck/autonomy/log.ts";
 import { SAY_PER_DAY, startAutonomyShadow, type AutonomyLink, type AutonomyShadow } from "../server/duck/autonomy/service.ts";
 import { sayable, SUMMARY_KEYS, summarize } from "../server/duck/autonomy/snapshot.ts";
@@ -14,8 +15,8 @@ import type { LinkSnapshot } from "../server/duck/link.ts";
 import { startNous, type NousHandle } from "../server/nous.ts";
 import { MockDuck } from "./fixtures/mock-duck.ts";
 
-// 全部用假模型與假時鐘；沒有任何一個測試會連到 Anthropic。
-const KEY = "test-autonomy-key-DO-NOT-LOG";
+// 全部用假模型與假時鐘；沒有任何一個測試會連到 OpenAI。
+const SECRET = "test-token-DO-NOT-LOG";
 const NOON = new Date(2026, 11, 25, 12, 0, 0).getTime();
 const dirs: string[] = [];
 const tempDir = () => {
@@ -24,7 +25,7 @@ const tempDir = () => {
   return d;
 };
 const state = (extra: Partial<StateMessage> & Record<string, unknown> = {}): StateMessage => ({ protocol_version: 0, type: "state", sent_at_ms: 0, mode: "standing", control_source: "none", capabilities: {}, faults: [], ...extra }) as unknown as StateMessage;
-const pass: GateInput = { run: "shadow", trigger: "battery_warn", now: NOON, hour: 12, connected: true, stateAgeMs: 100, privacy: "normal", inCall: false, busy: false, roundsToday: 0, recent: [] };
+const pass: GateInput = { run: "shadow", trigger: "battery_warn", now: NOON, hour: 12, connected: true, stateAgeMs: 100, privacy: "normal", inCall: false, busy: false, quotaLow: false, roundsToday: 0, recent: [] };
 
 afterEach(() => {
   vi.useRealTimers();
@@ -43,6 +44,7 @@ describe("閘門", () => {
       [{ privacy: "private" }, "privacy"],
       [{ inCall: true }, "in_call"],
       [{ busy: true }, "busy"],
+      [{ quotaLow: true }, "quota"],
       [{ roundsToday: ROUNDS_PER_DAY }, "daily_limit"],
       [{ recent: [{ at: NOON - COOLDOWN_MS + 1, trigger: "battery_warn" }] }, "cooldown"],
       [{ recent: Array.from({ length: EVENTS_PER_HOUR }, () => ({ at: NOON - 30 * 60_000, trigger: "mission_done" as const })) }, "hourly_limit"],
@@ -84,17 +86,46 @@ const crowded = state({
 const hello = { gestures: ["nod", "tilt", "wave_to_ming"], expressions: ["happy", "王小明測試"] } as Pick<HelloMessage, "gestures" | "expressions">;
 const keysOf = (v: object, prefix = ""): string[] => Object.entries(v).flatMap(([k, x]) => [prefix + k, ...(x && typeof x === "object" && !Array.isArray(x) ? keysOf(x, `${prefix}${k}.`) : [])]);
 
-describe("送到 Anthropic 的內容", () => {
-  it("只有白名單欄位；地點、人、任務 ID、使用者取名的動作、錯誤文字都不在裡面", () => {
+/** 一則 Codex 串流回覆：呼叫 choose_action。 */
+const sse = (action: string, usage?: object) => [
+  { type: "response.output_item.done", item: { type: "function_call", name: "choose_action", call_id: "c1", arguments: JSON.stringify({ action }) } },
+  { type: "response.completed", response: { model: "fixture-model", ...(usage ? { usage } : {}) } },
+].map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
+/** 真的 CodexResponses，只換掉登入與網路。 */
+function codexWith(reply: () => Response): { codex: CodexResponses; sent: { url: string; init: RequestInit }[] } {
+  const sent: { url: string; init: RequestInit }[] = [];
+  const auth = { readiness: () => ({ ready: true }), withAuth: (fn: (a: { headers(): Record<string, string> }) => unknown) => fn({ headers: () => ({ Authorization: `Bearer ${SECRET}` }) }) } as unknown as CodexAuth;
+  const fetchFake = (async (url: string, init: RequestInit) => (sent.push({ url, init }), reply())) as unknown as typeof fetch;
+  return { codex: new CodexResponses(auth, { model: "fixture-model", clientVersion: "0", turnTimeoutMs: 1_000, fetch: fetchFake }), sent };
+}
+
+describe("送到 OpenAI 的內容", () => {
+  it("只有白名單欄位；地點、人、任務 ID、使用者取名的動作、錯誤文字都不在裡面", async () => {
     const summary = summarize(crowded, "battery_warn", { hour: 9, minute: 5 }, 1);
     expect(keysOf(summary).sort()).toEqual([...SUMMARY_KEYS].sort());
     expect(summary).toEqual({ trigger: "battery_warn", local_time: "09:05", mode: "standing", head: { yaw_deg: 30, pitch_deg: 0 }, battery: { alert_level: "warn", voltage_v: 7.12, reading_age_s: 2, charging: null }, mission: "go_to", said_today: 1, sayable: ["battery_low"] });
     const options = optionsFor(hello, summary);
     expect(options).toEqual(["none", "look:left", "look:right", "look:up", "look:front", "express:happy", "gesture:nod", "gesture:tilt", "say:battery_low"]);
-    const body = requestFor("claude-haiku-5-5", summary, options);
-    expect(Object.keys(body).sort()).toEqual(["max_tokens", "messages", "model", "output_config", "system"]);
-    expect(body.messages).toEqual([{ role: "user", content: JSON.stringify(summary) }]);
-    expect(body.system).toBe(AUTONOMY_SYSTEM);
+    const request = requestFor(summary, options);
+    expect(request.input).toEqual([{ role: "user", content: JSON.stringify(summary) }]);
+    // 真正送上網路的整個內容（經過 Codex 連線層）。
+    const { codex, sent } = codexWith(() => new Response(sse("none")));
+    await createDecide(codex)(summary, options, new AbortController().signal);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe("https://chatgpt.com/backend-api/codex/responses");
+    const body = JSON.parse(String(sent[0]!.init.body)) as Record<string, unknown>;
+    expect(body).toEqual({
+      model: "fixture-model",
+      instructions: AUTONOMY_SYSTEM,
+      input: [{ type: "message", role: "user", content: [{ type: "input_text", text: JSON.stringify(summary) }] }],
+      tools: request.tools,
+      tool_choice: "auto",
+      parallel_tool_calls: false,
+      store: false,
+      stream: true,
+      include: ["reasoning.encrypted_content"],
+    });
+    expect(request.tools).toEqual([expect.objectContaining({ name: "choose_action", parameters: { type: "object", properties: { action: { type: "string", enum: options } }, required: ["action"], additionalProperties: false } })]);
     for (const p of PRIVATE) expect(JSON.stringify(body)).not.toContain(p);
   });
 
@@ -114,41 +145,36 @@ describe("送到 Anthropic 的內容", () => {
 
 describe("模型的回覆", () => {
   const options = ["none", "look:left", "say:battery_low"];
-  const reply = (over: Record<string, unknown>) => ({ stop_reason: "end_turn", content: [{ type: "text", text: '{"action":"look:left"}' }], usage: { input_tokens: 800, output_tokens: 20 }, ...over });
-  const client = (result: () => unknown): MessagesClient => ({ messages: { create: (async () => result()) as never } });
+  const call = (args: string, name = "choose_action") => ({ call_id: "c", name, arguments: args });
   const summary = summarize(state(), "tick", { hour: 9, minute: 0 }, 0);
-  const ask = (result: () => unknown) => createDecide(client(result), "claude-haiku-5-5")(summary, options, new AbortController().signal);
 
-  it("只認這一輪給過的選項；move、go_to 與自由文字都是 invalid", () => {
-    expect(parseAction('{"action":"none"}', options)).toMatchObject({ decision: "none", error: null });
-    expect(parseAction('{"action":"look:left"}', options)).toMatchObject({ decision: "act", tool: "look", choice: "left" });
-    for (const t of ['{"action":"move:forward"}', '{"action":"go_to:x"}', '{"action":"return_home"}', '{"action":"look:right"}', '{"action":"say:hi there"}', "hello", "null", "{}", '{"action":3}']) expect(parseAction(t, options), t).toEqual({ decision: "error", tool: null, choice: null, error: "invalid" });
+  it("只認這一輪給過的選項；move、go_to、別的工具、多次呼叫與自由文字都是 invalid", () => {
+    expect(parseChoice([call('{"action":"none"}')], options)).toMatchObject({ decision: "none", error: null });
+    expect(parseChoice([call('{"action":"look:left"}')], options)).toMatchObject({ decision: "act", tool: "look", choice: "left" });
+    const bad = [[], [call('{"action":"none"}'), call('{"action":"none"}')], [call('{"action":"none"}', "app_duck_move")], ...['{"action":"move:forward"}', '{"action":"go_to:x"}', '{"action":"return_home"}', '{"action":"look:right"}', '{"action":"say:hi there"}', "hello", "null", "{}", '{"action":3}'].map((a) => [call(a)])];
+    for (const calls of bad) expect(parseChoice(calls, options), JSON.stringify(calls)).toEqual({ decision: "error", tool: null, choice: null, error: "invalid" });
   });
 
-  it("只有正常結束才採用；拒答、截斷、格式失敗都記原因與用量", async () => {
-    expect(await ask(() => reply({}))).toEqual({ decision: "act", tool: "look", choice: "left", inputTokens: 800, outputTokens: 20, error: null });
-    for (const [stop, error] of [["refusal", "refused"], ["max_tokens", "truncated"], ["schema_enforcement_failed", "invalid"]]) expect(await ask(() => reply({ stop_reason: stop }))).toMatchObject({ decision: "error", tool: null, error, inputTokens: 800 });
+  it("記字元數、token 與額度百分比；後端沒回報就是 null，不猜", async () => {
+    const full = codexWith(() => new Response(sse("look:left", { input_tokens: 700, output_tokens: 30 }), { headers: { "x-codex-primary-used-percent": "12.5", "x-codex-secondary-used-percent": "3" } }));
+    const d = await createDecide(full.codex)(summary, options, new AbortController().signal);
+    expect(d).toMatchObject({ decision: "act", tool: "look", choice: "left", model: "fixture-model", outputChars: 22, usage: { input_tokens: 700, output_tokens: 30 }, quota: { primary_pct: 12.5, secondary_pct: 3 }, error: null });
+    expect(d.inputChars).toBe(JSON.stringify(requestFor(summary, options)).length);
+    const bare = await createDecide(codexWith(() => new Response(sse("none"))).codex)(summary, options, new AbortController().signal);
+    expect(bare).toMatchObject({ decision: "none", usage: null, quota: null });
   });
 
   it("錯誤只留種類，不帶訊息", async () => {
-    const api = (status: number) => Anthropic.APIError.generate(status, { error: { message: KEY } }, KEY, new Headers());
-    const cases: [unknown, string][] = [[api(401), "auth"], [api(403), "auth"], [api(429), "rate_limit"], [api(400), "bad_request"], [api(529), "server"], [new Anthropic.APIConnectionTimeoutError(), "timeout"], [new Anthropic.APIConnectionError({ message: KEY }), "network"], [new Error(KEY), "failed"]];
-    for (const [error, kind] of cases) {
-      expect(errorKind(error)).toBe(kind);
-      expect(JSON.stringify(await ask(() => { throw error; }))).not.toContain(KEY);
+    const kinds: CodexFailure[] = [{ kind: "usage_limit", plan: null, resets_in_min: null }, { kind: "timeout" }, { kind: "upstream", status: 500 }];
+    for (const error of [...kinds.map((k) => new CodexError(k, SECRET)), new Error(SECRET)]) {
+      const d = await createDecide({ turn: async () => { throw error; } })(summary, options, new AbortController().signal);
+      expect(d.error).toBe(error instanceof CodexError ? error.failure.kind : "failed");
+      expect(JSON.stringify(d)).not.toContain(SECRET);
     }
-  });
-
-  it("金鑰只送官方主機，不吃環境變數裡的別的憑證與主機，也不重試", () => {
-    vi.stubEnv("ANTHROPIC_BASE_URL", "http://elsewhere.test");
-    vi.stubEnv("ANTHROPIC_AUTH_TOKEN", "other-token");
-    const c = anthropicClient(KEY) as Anthropic;
-    expect([c.baseURL, c.authToken, c.apiKey, c.maxRetries]).toEqual(["https://api.anthropic.com", null, KEY, 0]);
-    vi.unstubAllEnvs();
   });
 });
 
-const record = (extra: Partial<AutonomyRecord> = {}): AutonomyRecord => ({ at: new Date(NOON).toISOString(), trigger: "tick", gate: "pass", would_block: [], decision: "none", tool: null, choice: null, model: "claude-haiku-5-5", input_tokens: 800, output_tokens: 20, ms: 5, error: null, ...extra });
+const record = (extra: Partial<AutonomyRecord> = {}): AutonomyRecord => ({ at: new Date(NOON).toISOString(), trigger: "tick", gate: "pass", would_block: [], decision: "none", tool: null, choice: null, model: "fixture-model", input_chars: 900, output_chars: 18, input_tokens: 800, output_tokens: 20, quota_primary_pct: 10, quota_secondary_pct: 2, ms: 5, error: null, ...extra });
 
 describe("紀錄檔", () => {
   it("0600；同一原因連續被擋合成一行；過期 30 天清掉；讀不懂的行留著", () => {
@@ -165,8 +191,8 @@ describe("紀錄檔", () => {
   });
 
   it("每日統計", () => {
-    const [d] = dailyStats([record(), record({ decision: "act", tool: "look", choice: "left", would_block: ["privacy_unknown"] }), record({ decision: "error", error: "timeout", input_tokens: null, output_tokens: null }), record({ gate: "in_call", decision: null }), record({ gate: "in_call", decision: null, repeats: 3 })]);
-    expect(d).toEqual({ date: "2026-12-25", rounds: 3, blocked: { in_call: 4 }, triggers: { tick: 3 }, wanted: { none: 1, "look:left": 1 }, errors: { timeout: 1 }, would_block: { privacy_unknown: 1 }, calls: 2, input_tokens: 1600, output_tokens: 40 });
+    const [d] = dailyStats([record(), record({ decision: "act", tool: "look", choice: "left", would_block: ["privacy_unknown"] }), record({ decision: "error", error: "timeout", output_chars: null, input_tokens: null, output_tokens: null, quota_primary_pct: 30 }), record({ gate: "in_call", decision: null, input_chars: null }), record({ gate: "in_call", decision: null, repeats: 3 })]);
+    expect(d).toEqual({ date: "2026-12-25", rounds: 3, blocked: { in_call: 4 }, triggers: { tick: 3 }, wanted: { none: 1, "look:left": 1 }, errors: { timeout: 1 }, would_block: { privacy_unknown: 1 }, calls: 3, input_chars: 2700, output_chars: 36, ms: 15, calls_with_tokens: 2, input_tokens: 1600, output_tokens: 40, quota_primary_max: 30, quota_secondary_max: 2 });
   });
 });
 
@@ -196,8 +222,9 @@ describe("影子模式服務", () => {
   let logs: string[];
   let shadow: AutonomyShadow | null;
   const settle = () => vi.advanceTimersByTimeAsync(0);
-  const none: Decision = { decision: "none", tool: null, choice: null, inputTokens: 800, outputTokens: 20, error: null };
-  const start = (extra: { decide?: Decide; apiKey?: string | null; inCall?: () => boolean } = {}) => (shadow = startAutonomyShadow({ configDir: dir, link: link as AutonomyLink, inCall: () => false, model: "claude-haiku-5-5", apiKey: null, log: (l) => logs.push(l), ...extra }));
+  const reply = (action = "none", extra: Partial<CodexTurn> = {}): CodexTurn => ({ text: "", calls: [{ call_id: "c", name: "choose_action", arguments: JSON.stringify({ action }) }], citations: [], model: "fixture-model", replay: [], usage: { input_tokens: 800, output_tokens: 20 }, ...extra });
+  type Turn = CodexResponses["turn"];
+  const start = (turn: Turn = async () => reply(), extra: { available?: boolean; inCall?: () => boolean } = {}) => (shadow = startAutonomyShadow({ configDir: dir, link: link as AutonomyLink, inCall: extra.inCall ?? (() => false), responses: { available: extra.available ?? true, turn }, log: (l) => logs.push(l) }));
   const saved = () => (existsSync(join(dir, AUTONOMY_LOG_FILE)) ? parseAutonomyLog(readFileSync(join(dir, AUTONOMY_LOG_FILE), "utf8")) : []);
 
   beforeEach(() => {
@@ -209,13 +236,12 @@ describe("影子模式服務", () => {
   afterEach(() => shadow?.stop());
 
   it("跑完所有觸發：想做事也不送任何指令；紀錄只有固定欄位", async () => {
-    const decide = vi.fn<Decide>(async () => ({ ...none, decision: "act", tool: "gesture", choice: "nod" }));
-    start({ decide });
+    const turn = vi.fn<Turn>(async () => reply("gesture:nod"));
+    start(turn);
     for (const go of [() => link.battery("warn"), () => link.battery("critical"), () => link.event("charging_started"), () => link.event("mission_done")]) { go(); await settle(); }
-    await vi.advanceTimersByTimeAsync(TICK_MS);
     link.event("mission_failed");
     await settle();
-    await vi.advanceTimersByTimeAsync(3_600_000);
+    await vi.advanceTimersByTimeAsync(TICK_MS);
     link.event("charging_stopped");
     await settle();
     expect(link.sent).toBe(0);
@@ -225,23 +251,41 @@ describe("影子模式服務", () => {
     expect(saved()[0]).toMatchObject({ would_block: ["privacy_unknown"], decision: "act", tool: "gesture", choice: "nod", input_tokens: 800 });
   });
 
-  it("沒有金鑰：只跑閘門，記 no_model", async () => {
-    start();
+  it("ChatGPT 方案沒登入：只跑閘門，記 no_model", async () => {
+    const turn = vi.fn<Turn>(async () => reply());
+    start(turn, { available: false });
     link.battery("warn");
     await settle();
+    expect(turn).not.toHaveBeenCalled();
     expect(saved()).toEqual([expect.objectContaining({ gate: "pass", decision: null, model: null, error: "no_model" })]);
     expect(logs[0]).toContain("不呼叫模型");
   });
 
-  it("金鑰不進 log 與紀錄檔", () => {
-    start({ apiKey: KEY });
-    expect(logs.join("\n") + JSON.stringify(saved())).not.toContain(KEY);
+  it("方案額度用到門檻或被拒絕：停一段時間再試，把額度留給語音", async () => {
+    let next: () => Promise<CodexTurn> = async () => reply("none", { quota: { primary_pct: 5, secondary_pct: QUOTA_STOP_PCT } });
+    const turn = vi.fn<Turn>(() => next());
+    start(turn);
+    link.event("mission_done");
+    await settle();
+    link.battery("warn");
+    await settle();
+    expect(saved().map((r) => r.gate)).toEqual(["pass", "quota"]);
+    expect(saved()[0]).toMatchObject({ quota_primary_pct: 5, quota_secondary_pct: QUOTA_STOP_PCT });
+    next = async () => { throw new CodexError({ kind: "usage_limit", plan: null, resets_in_min: 1 }, SECRET); };
+    vi.setSystemTime(Date.now() + QUOTA_PAUSE_MS);
+    link.battery("critical");
+    await settle();
+    link.event("charging_started");
+    await settle();
+    expect(saved().map((r) => [r.gate, r.error])).toEqual([["pass", null], ["quota", null], ["pass", "usage_limit"], ["quota", null]]);
+    expect(turn).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(saved()) + logs.join()).not.toContain(SECRET);
   });
 
   it("訪客模式、通話中、斷線、休息時段：不呼叫模型", async () => {
-    const decide = vi.fn<Decide>(async () => none);
+    const turn = vi.fn<Turn>(async () => reply());
     let call = false;
-    start({ decide, inCall: () => call });
+    start(turn, { inCall: () => call });
     link.state = state({ privacy_mode: "guest" });
     await vi.advanceTimersByTimeAsync(TICK_MS);
     link.state = state({ privacy_mode: "normal" });
@@ -253,24 +297,25 @@ describe("影子模式服務", () => {
     link.connected = true;
     vi.setSystemTime(new Date(2026, 11, 25, 23, 0));
     await vi.advanceTimersByTimeAsync(TICK_MS);
-    expect(decide).not.toHaveBeenCalled();
+    expect(turn).not.toHaveBeenCalled();
     expect(saved().map((r) => r.gate)).toEqual(["privacy", "in_call", "disconnected", "resting"]);
   });
 
   it("電量：每次變低只觸發一次；讀值不新鮮的 ok 不重置", async () => {
-    const decide = vi.fn<Decide>(async () => none);
-    start({ decide });
+    const turn = vi.fn<Turn>(async () => reply());
+    start(turn);
     for (const [level, age] of [["warn", 1], ["warn", 1], ["ok", null], ["warn", 1]] as const) { link.battery(level, age); await settle(); }
-    expect(decide).toHaveBeenCalledTimes(1);
+    expect(turn).toHaveBeenCalledTimes(1);
     link.battery("ok");
     await vi.advanceTimersByTimeAsync(COOLDOWN_MS);
     link.battery("warn");
     await settle();
-    expect(decide).toHaveBeenCalledTimes(2);
+    expect(turn).toHaveBeenCalledTimes(2);
   });
 
   it("想說超過一天 6 次：照記，標 say_limit", async () => {
-    start({ decide: async () => ({ ...none, decision: "act", tool: "say", choice: "battery_low" }) });
+    link.state = state({ battery: { alert_level: "warn", reading_age_s: 1 } });
+    start(async () => reply("say:battery_low"));
     await vi.advanceTimersByTimeAsync(TICK_MS * (SAY_PER_DAY + 1));
     expect(saved().map((r) => r.would_block.includes("say_limit"))).toEqual([...Array(SAY_PER_DAY).fill(false), true]);
   });
@@ -278,35 +323,35 @@ describe("影子模式服務", () => {
   it("一天的上限在重開之後還算數", async () => {
     mkdirSync(join(dir, "duck"));
     writeFileSync(join(dir, AUTONOMY_LOG_FILE), Array.from({ length: ROUNDS_PER_DAY }, () => JSON.stringify(record())).join("\n"));
-    const decide = vi.fn<Decide>(async () => none);
-    start({ decide });
+    const turn = vi.fn<Turn>(async () => reply());
+    start(turn);
     link.battery("warn");
     await settle();
-    expect(decide).not.toHaveBeenCalled();
+    expect(turn).not.toHaveBeenCalled();
     expect(saved().at(-1)?.gate).toBe("daily_limit");
   });
 
   it("紀錄寫不進去就停下，不再呼叫模型", async () => {
-    const decide = vi.fn<Decide>(async () => none);
-    start({ decide });
+    const turn = vi.fn<Turn>(async () => reply());
+    start(turn);
     chmodSync(dir, 0o500);
     await vi.advanceTimersByTimeAsync(TICK_MS * 3);
     chmodSync(dir, 0o700);
-    expect(decide).toHaveBeenCalledTimes(1);
+    expect(turn).toHaveBeenCalledTimes(1);
     expect(logs.at(-1)).toContain("停止");
   });
 
   it("停下後不再觸發，進行中的呼叫會被取消", async () => {
     let signal: AbortSignal | undefined;
-    const decide = vi.fn<Decide>((_s, _o, sig) => { signal = sig; return new Promise(() => {}); });
-    start({ decide });
+    const turn = vi.fn<Turn>((request) => { signal = request.signal; return new Promise(() => {}); });
+    start(turn);
     link.battery("warn");
     await settle();
     shadow!.stop();
     expect(signal?.aborted).toBe(true);
     link.event("mission_done");
     await vi.advanceTimersByTimeAsync(TICK_MS);
-    expect(decide).toHaveBeenCalledTimes(1);
+    expect(turn).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -330,16 +375,10 @@ describe("旗標與接線", () => {
     return { dir, logs };
   };
 
-  it("預設 off；不認得的值報錯；金鑰不沿用 ANTHROPIC_API_KEY，錯誤訊息不含金鑰", () => {
-    expect(loadConfig({}).duck.autonomy).toEqual({ mode: "off", model: "claude-haiku-5-5", apiKey: null });
-    expect(loadConfig({ ANTHROPIC_API_KEY: "x", NOUS_DUCK_AUTONOMY: " Shadow " }).duck.autonomy).toEqual({ mode: "shadow", model: "claude-haiku-5-5", apiKey: null });
-    expect(loadConfig({ NOUS_DUCK_AUTONOMY_API_KEY: KEY }).apiKey).toBeNull();
-    for (const bad of [{ NOUS_DUCK_AUTONOMY: "on" }, { NOUS_DUCK_AUTONOMY: "live" }, { NOUS_DUCK_AUTONOMY_MODEL: "gpt-x" }]) {
-      let message = "";
-      try { loadConfig({ ...bad, NOUS_DUCK_AUTONOMY_API_KEY: KEY }); } catch (e) { message = String(e); }
-      expect(message).toContain("NOUS_DUCK_AUTONOMY");
-      expect(message).not.toContain(KEY);
-    }
+  it("預設 off；不認得的值報錯", () => {
+    expect(loadConfig({}).duck.autonomy).toBe("off");
+    expect(loadConfig({ NOUS_DUCK_AUTONOMY: " Shadow " }).duck.autonomy).toBe("shadow");
+    for (const bad of ["on", "live"]) expect(() => loadConfig({ NOUS_DUCK_AUTONOMY: bad })).toThrow("NOUS_DUCK_AUTONOMY");
   });
 
   it("關著：不啟動、不寫檔", async () => {
@@ -348,7 +387,7 @@ describe("旗標與接線", () => {
     expect(existsSync(join(dir, AUTONOMY_LOG_FILE))).toBe(false);
   });
 
-  it("打開但沒有金鑰：啟動；mock 鴨子送事件後有紀錄，收到的指令沒有因此增加", async () => {
+  it("打開但沒登入 ChatGPT 方案：啟動；mock 鴨子送事件後有紀錄，收到的指令沒有因此增加", async () => {
     const { dir, logs } = await boot({ NOUS_DUCK: "on", NOUS_DUCK_AUTONOMY: "shadow" });
     expect(logs.some((l) => l.includes("自主（影子模式）：開始"))).toBe(true);
     const before = duck!.received.length;

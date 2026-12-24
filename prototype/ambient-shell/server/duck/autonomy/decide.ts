@@ -1,8 +1,10 @@
-import Anthropic from "@anthropic-ai/sdk";
 import type { HelloMessage } from "../../../shared/duck-link.ts";
+import { CodexError, type CodexFailure, type CodexResponses, type CodexTurn, type CodexTurnRequest } from "../../codex-responses.ts";
 import type { AutonomySummary } from "./snapshot.ts";
 
-// 一輪模型決策（ADR-0036 §3.3）：給狀態摘要，從固定清單選一項。沒有工具、沒有自由文字、沒有多輪。
+// 一輪模型決策（ADR-0036 §3.3）：給狀態摘要，從固定清單選一項。
+// 走 ChatGPT 方案（使用者 2026-12-24 決定），和語音交辦同一個 Codex 連線。只有一輪：choose_action 只是拿來收固定格式的答案，不會被執行，
+// 模型寫的自由文字不採用也不留。
 // 清單裡沒有 move、go_to、return_home：做不到靠這份清單，不靠提示詞。清單外的回覆一律是 invalid。
 
 export type AutonomyTool = "look" | "express" | "gesture" | "say";
@@ -26,61 +28,49 @@ export function optionsFor(hello: Pick<HelloMessage, "gestures" | "expressions">
 }
 
 export const AUTONOMY_SYSTEM = `You decide whether a small home robot duck should do something on its own right now.
-You get one JSON status summary and must pick exactly one action from the allowed list.
+You get one JSON status summary and must call choose_action exactly once with one action from its list. Do not write any text.
 Pick "none" unless there is a clear reason to act. The duck lives with a family, so needless movement or talk is annoying.
 look turns the head, express changes the eyes, gesture plays a short head move, say speaks one fixed sentence that the program writes.
 A null value means the reading is not known. Never treat an unknown reading as a problem.`;
 
-export type DecideError = "no_model" | "auth" | "rate_limit" | "timeout" | "network" | "bad_request" | "server" | "refused" | "truncated" | "invalid" | "aborted" | "failed";
+/** 收答案用的格式；名稱不對、呼叫超過一次或沒有呼叫都是 invalid。 */
+const CHOOSE = "choose_action";
+
+export type DecideError = CodexFailure["kind"] | "no_model" | "invalid" | "failed";
 
 export interface Decision {
   decision: "act" | "none" | "error";
   tool: AutonomyTool | null;
   choice: string | null;
-  inputTokens: number | null;
-  outputTokens: number | null;
+  /** 實際回答的模型；沒有拿到回覆時是 null。 */
+  model: string | null;
+  inputChars: number;
+  outputChars: number | null;
+  usage: CodexTurn["usage"] | null;
+  quota: CodexTurn["quota"] | null;
   error: DecideError | null;
 }
 
 export type Decide = (summary: AutonomySummary, options: string[], signal: AbortSignal) => Promise<Decision>;
 
-/** 只用到的那一個方法；測試給假的。 */
-export type MessagesClient = { messages: Pick<Anthropic["messages"], "create"> };
-
-const TIMEOUT_MS = 20_000;
-
-/** 送到 Anthropic 的完整內容。測試逐欄檢查它。 */
-export function requestFor(model: string, summary: AutonomySummary, options: string[]): Anthropic.MessageCreateParamsNonStreaming {
+/** 這個功能交給 Codex 連線的完整內容（連線層另外加模型名稱與固定參數）。測試逐欄檢查它。 */
+export function requestFor(summary: AutonomySummary, options: string[]): Pick<CodexTurnRequest, "instructions" | "input" | "tools"> {
   return {
-    model,
-    // 思考也算在裡面；答案本身只有一個短字串。
-    max_tokens: 2_000,
-    system: AUTONOMY_SYSTEM,
-    output_config: {
-      effort: "low",
-      format: { type: "json_schema", schema: { type: "object", properties: { action: { type: "string", enum: options } }, required: ["action"], additionalProperties: false } },
-    },
-    messages: [{ role: "user", content: JSON.stringify(summary) }],
+    instructions: AUTONOMY_SYSTEM,
+    input: [{ role: "user", content: JSON.stringify(summary) }],
+    tools: [{ type: "function", name: CHOOSE, description: "Report the chosen action.", strict: false, parameters: { type: "object", properties: { action: { type: "string", enum: options } }, required: ["action"], additionalProperties: false } }],
   };
 }
 
-/** 錯誤只留種類：SDK 的錯誤訊息可能帶請求內容，不進 log 也不進紀錄檔。 */
-export function errorKind(error: unknown, signal?: AbortSignal): DecideError {
-  if (signal?.aborted || error instanceof Anthropic.APIUserAbortError) return "aborted";
-  if (error instanceof Anthropic.APIConnectionTimeoutError) return "timeout";
-  if (error instanceof Anthropic.APIConnectionError) return "network";
-  if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) return "auth";
-  if (error instanceof Anthropic.RateLimitError) return "rate_limit";
-  if (error instanceof Anthropic.APIError && typeof error.status === "number") return error.status >= 500 ? "server" : "bad_request";
-  return "failed";
-}
+type Choice = Pick<Decision, "decision" | "tool" | "choice" | "error">;
 
-/** 模型回的字串 → 決定。只認這一輪給過的選項。 */
-export function parseAction(text: string, options: readonly string[]): Pick<Decision, "decision" | "tool" | "choice" | "error"> {
-  const invalid = { decision: "error", tool: null, choice: null, error: "invalid" } as const;
+/** 模型的回覆 → 決定。只認這一輪給過的選項。 */
+export function parseChoice(calls: CodexTurn["calls"], options: readonly string[]): Choice {
+  const invalid: Choice = { decision: "error", tool: null, choice: null, error: "invalid" };
+  if (calls.length !== 1 || calls[0]!.name !== CHOOSE) return invalid;
   let action: unknown;
   try {
-    action = (JSON.parse(text) as { action?: unknown } | null)?.action;
+    action = (JSON.parse(calls[0]!.arguments) as { action?: unknown } | null)?.action;
   } catch {
     return invalid;
   }
@@ -90,28 +80,17 @@ export function parseAction(text: string, options: readonly string[]): Pick<Deci
   return { decision: "act", tool, choice, error: null };
 }
 
-const failed = (error: DecideError, usage?: { input_tokens: number; output_tokens: number }): Decision => ({ decision: "error", tool: null, choice: null, inputTokens: usage?.input_tokens ?? null, outputTokens: usage?.output_tokens ?? null, error });
-
-/**
- * 金鑰只從呼叫端給的值來。SDK 會自己讀 ANTHROPIC_AUTH_TOKEN 與 ANTHROPIC_BASE_URL，這裡固定掉：不混用別的憑證，也不把金鑰送到別的主機。
- * 不重試：一輪最多一次計費的呼叫，失敗就等下一次觸發。
- */
-export function anthropicClient(apiKey: string): MessagesClient {
-  return new Anthropic({ apiKey, authToken: null, baseURL: "https://api.anthropic.com", timeout: TIMEOUT_MS, maxRetries: 0, logLevel: "off" });
-}
-
-export function createDecide(client: MessagesClient, model: string): Decide {
+export function createDecide(responses: Pick<CodexResponses, "turn">): Decide {
   return async (summary, options, signal) => {
+    const request = requestFor(summary, options);
+    const inputChars = JSON.stringify(request).length;
     try {
-      const message = await client.messages.create(requestFor(model, summary, options), { signal });
-      if (message.stop_reason === "refusal") return failed("refused", message.usage);
-      if (message.stop_reason === "max_tokens") return failed("truncated", message.usage);
-      // 其他不是正常結束的（含 SDK 型別還沒有的 schema_enforcement_failed）都不採用內容。
-      if (message.stop_reason !== "end_turn") return failed("invalid", message.usage);
-      const text = message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
-      return { ...parseAction(text, options), inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens };
+      const turn = await responses.turn({ ...request, signal });
+      const outputChars = turn.text.length + turn.calls.reduce((n, c) => n + c.arguments.length, 0);
+      return { ...parseChoice(turn.calls, options), model: turn.model, inputChars, outputChars, usage: turn.usage ?? null, quota: turn.quota ?? null };
     } catch (error) {
-      return failed(errorKind(error, signal));
+      // 只留種類：錯誤訊息的原文不進 log 也不進紀錄檔。
+      return { decision: "error", tool: null, choice: null, model: null, inputChars, outputChars: null, usage: null, quota: null, error: error instanceof CodexError ? error.failure.kind : "failed" };
     }
   };
 }

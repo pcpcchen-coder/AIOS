@@ -1,4 +1,3 @@
-import { DEFAULT_AUTONOMY_MODEL } from "./duck/autonomy/model.ts";
 import { DEFAULT_DUCK_TERMINAL, DEFAULT_DUCK_WAKE_SILENCE_S, DUCK_WAKE_SILENCE_MAX_S, DUCK_WAKE_SILENCE_MIN_S, isDuckWakeSilence } from "../shared/duck-terminal.ts";
 import { isTerminalId } from "../shared/terminal.ts";
 import { readFileSync } from "node:fs";
@@ -105,7 +104,7 @@ export interface Config {
    * DUCK-1：鴨子（Nous Duck，會動的終端）的 duck-link 端點（NOUS_DUCK=on，預設關閉）。關閉時不建立 hub、不掛 WebSocket 升級，
    * duck adapter 不註冊（就算列在 NOUS_AIL_SERVICES），工作階段的觀察點不接：行為和加入之前相同。
    */
-  duck: { enabled: boolean; /** DUCK-2：鴨子終端頁面的終端 ID（NOUS_DUCK_TERMINAL，預設 duck）。 */ terminal: string; /** 鴨子喚醒後等使用者開口幾秒（NOUS_DUCK_WAKE_SILENCE_S，預設 10）。 */ wakeSilenceS: number; /** ADR-0033：讀充電座智慧插座的功率、告訴鴨子有沒有在充電（NOUS_DUCK_DOCK_PLUG=on，預設關；NOUS_DUCK 沒開時沒有作用）。 */ dockPlug: boolean; /** ADR-0036：鴨子自己判斷要做什麼的影子模式（NOUS_DUCK_AUTONOMY=shadow，預設 off；NOUS_DUCK 沒開時沒有作用）。apiKey 只給它用，不沿用 ANTHROPIC_API_KEY。 */ autonomy: DuckAutonomyConfig };
+  duck: { enabled: boolean; /** DUCK-2：鴨子終端頁面的終端 ID（NOUS_DUCK_TERMINAL，預設 duck）。 */ terminal: string; /** 鴨子喚醒後等使用者開口幾秒（NOUS_DUCK_WAKE_SILENCE_S，預設 10）。 */ wakeSilenceS: number; /** ADR-0033：讀充電座智慧插座的功率、告訴鴨子有沒有在充電（NOUS_DUCK_DOCK_PLUG=on，預設關；NOUS_DUCK 沒開時沒有作用）。 */ dockPlug: boolean; /** ADR-0036：鴨子自己判斷要做什麼的影子模式（NOUS_DUCK_AUTONOMY=shadow，預設 off；NOUS_DUCK 沒開時沒有作用）。 */ autonomy: "off" | "shadow" };
 }
 
 /** OpenAI Realtime 的 mcp 工具設定；require_approval 預設 always，外部動作要在畫面上確認。 */
@@ -164,7 +163,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     smarthomeToken: env.SMARTHOME_TOKEN?.trim() || null,
     wake: (env.NOUS_WAKE ?? "off").trim().toLowerCase() === "on",
     ail: parseAil(env.NOUS_AIL, env.NOUS_AIL_SERVICES, env.NOUS_SPOTIFY_SOLOIST_PORT, env.NOUS_VCR, env.NOUS_CONFIG_DIR?.trim() || join(homedir(), ".config", "nous"), { self: env.NOUS_MAIL_SELF, gog: env.NOUS_GOG_PATH, account: env.NOUS_GOG_ACCOUNT, calendarTz: env.NOUS_CALENDAR_TZ }, { host: env.NOUS_LGTV_HOST, mac: env.NOUS_LGTV_MAC, broadcast: env.NOUS_LGTV_BROADCAST, youtubeKey: env.NOUS_YOUTUBE_API_KEY }),
-    duck: { enabled: (env.NOUS_DUCK ?? "off").trim().toLowerCase() === "on", terminal: parseDuckTerminal(env.NOUS_DUCK_TERMINAL), wakeSilenceS: parseDuckWakeSilence(env.NOUS_DUCK_WAKE_SILENCE_S), dockPlug: (env.NOUS_DUCK_DOCK_PLUG ?? "off").trim().toLowerCase() === "on", autonomy: parseDuckAutonomy(env) },
+    duck: { enabled: (env.NOUS_DUCK ?? "off").trim().toLowerCase() === "on", terminal: parseDuckTerminal(env.NOUS_DUCK_TERMINAL), wakeSilenceS: parseDuckWakeSilence(env.NOUS_DUCK_WAKE_SILENCE_S), dockPlug: (env.NOUS_DUCK_DOCK_PLUG ?? "off").trim().toLowerCase() === "on", autonomy: parseDuckAutonomy(env.NOUS_DUCK_AUTONOMY) },
     camera: {
       enabled: (env.NOUS_CAMERA ?? "off").trim().toLowerCase() === "on",
       label: env.NOUS_CAMERA_LABEL?.trim() || "CCB Camera",
@@ -329,19 +328,11 @@ export function parseDuckTerminal(value: string | undefined): string {
   return id;
 }
 
-export interface DuckAutonomyConfig {
-  mode: "off" | "shadow";
-  model: string;
-  apiKey: string | null;
-}
-
-/** ADR-0036 影子模式的三個設定。只認得 off 與 shadow：其他值報錯，不要讓人以為已經打開。錯誤訊息不含金鑰。 */
-export function parseDuckAutonomy(env: NodeJS.ProcessEnv): DuckAutonomyConfig {
-  const mode = (env.NOUS_DUCK_AUTONOMY ?? "").trim().toLowerCase() || "off";
+/** ADR-0036 影子模式。只認得 off 與 shadow：其他值報錯，不要讓人以為已經打開。 */
+export function parseDuckAutonomy(value: string | undefined): "off" | "shadow" {
+  const mode = value?.trim().toLowerCase() || "off";
   if (mode !== "off" && mode !== "shadow") throw new Error(`NOUS_DUCK_AUTONOMY 只能是 off 或 shadow，收到 "${mode.slice(0, 20)}"`);
-  const model = env.NOUS_DUCK_AUTONOMY_MODEL?.trim() || DEFAULT_AUTONOMY_MODEL;
-  if (!/^claude-[a-z0-9-]{1,60}$/.test(model)) throw new Error("NOUS_DUCK_AUTONOMY_MODEL 要是 Claude 的模型 ID，例如 claude-haiku-5-5");
-  return { mode, model, apiKey: env.NOUS_DUCK_AUTONOMY_API_KEY?.trim() || null };
+  return mode;
 }
 
 /** 鴨子喚醒後等使用者開口的秒數（NOUS_DUCK_WAKE_SILENCE_S）：沒設定時 10 秒；只能是 10～60 的整數。鴨子 hello 帶了合法值時以鴨子的為準。 */

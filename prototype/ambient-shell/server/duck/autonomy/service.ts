@@ -1,8 +1,9 @@
 import type { EventMessage, StateMessage } from "../../../shared/duck-link.ts";
 import { localToday } from "../../local-date.ts";
 import type { DuckLink } from "../link.ts";
-import { anthropicClient, createDecide, optionsFor, type Decide, type Decision } from "./decide.ts";
-import { gate, privacyOf, TICK_MS, type AutonomyTrigger } from "./gate.ts";
+import type { CodexResponses } from "../../codex-responses.ts";
+import { createDecide, optionsFor, type Decide } from "./decide.ts";
+import { gate, privacyOf, QUOTA_PAUSE_MS, QUOTA_STOP_PCT, TICK_MS, type AutonomyTrigger } from "./gate.ts";
 import { AutonomyLog, type AutonomyRecord } from "./log.ts";
 import { summarize, voltageFresh } from "./snapshot.ts";
 
@@ -27,13 +28,10 @@ export interface AutonomyShadowOptions {
   link: AutonomyLink;
   /** 鴨子終端現在有沒有通話。 */
   inCall: () => boolean;
-  model: string;
-  /** NOUS_DUCK_AUTONOMY_API_KEY；沒有就只跑閘門。 */
-  apiKey: string | null;
+  /** ChatGPT 方案的 Codex 連線（和語音交辦同一個）。沒登入時只跑閘門、記 no_model。 */
+  responses: Pick<CodexResponses, "available" | "turn">;
   log: (line: string) => void;
   now?: () => number;
-  /** 測試用：假模型。 */
-  decide?: Decide;
 }
 
 export interface AutonomyShadow {
@@ -49,8 +47,8 @@ export function startAutonomyShadow(o: AutonomyShadowOptions): AutonomyShadow | 
     o.log("自主（影子模式）：沒有啟動，讀不到舊紀錄（不會覆蓋它）");
     return null;
   }
-  const decide = o.decide ?? (o.apiKey ? createDecide(anthropicClient(o.apiKey), o.model) : null);
-  o.log(`自主（影子模式）：開始，只記錄想做什麼，不動也不出聲${decide ? `（模型 ${o.model}）` : "（沒有 NOUS_DUCK_AUTONOMY_API_KEY，只跑規則、不呼叫模型）"}`);
+  const decide: Decide = createDecide(o.responses);
+  o.log(`自主（影子模式）：開始，只記錄想做什麼，不動也不出聲${o.responses.available ? "（決策走 ChatGPT 方案，和語音對話共用額度）" : "（ChatGPT 方案還沒登入，先只跑規則、不呼叫模型）"}`);
 
   const day = (ms: number) => localToday(new Date(ms));
   // 重開 Nous 不會讓一天的上限重新算。
@@ -58,6 +56,8 @@ export function startAutonomyShadow(o: AutonomyShadowOptions): AutonomyShadow | 
   const says = past.filter((r) => r.tool === "say").map((r) => Date.parse(r.at));
   const abort = new AbortController();
   let busy = false;
+  /** 額度偏低或被拒絕時，到這個時間之前不想。 */
+  let quotaUntil = 0;
   let stopped = false;
 
   const write = (record: AutonomyRecord): void => {
@@ -85,17 +85,18 @@ export function startAutonomyShadow(o: AutonomyShadowOptions): AutonomyShadow | 
       privacy: privacyOf(state),
       inCall: o.inCall(),
       busy,
+      quotaLow: at < quotaUntil,
       roundsToday: rounds.length,
       recent: rounds,
     });
-    const base: AutonomyRecord = { at: clock.toISOString(), trigger, gate: "pass", would_block: [], decision: null, tool: null, choice: null, model: null, input_tokens: null, output_tokens: null, ms: null, error: null };
+    const base: AutonomyRecord = { at: clock.toISOString(), trigger, gate: "pass", would_block: [], decision: null, tool: null, choice: null, model: null, input_chars: null, output_chars: null, input_tokens: null, output_tokens: null, quota_primary_pct: null, quota_secondary_pct: null, ms: null, error: null };
     if (!result.pass || !state) {
       write({ ...base, gate: result.pass ? "stale_state" : result.reason });
       return;
     }
     rounds.push({ at, trigger });
     base.would_block = [...result.wouldBlock];
-    if (!decide) {
+    if (!o.responses.available) {
       write({ ...base, error: "no_model" });
       return;
     }
@@ -103,12 +104,13 @@ export function startAutonomyShadow(o: AutonomyShadowOptions): AutonomyShadow | 
     try {
       const saidToday = says.filter((t) => day(t) === today).length;
       const summary = summarize(state, trigger, { hour: clock.getHours(), minute: clock.getMinutes() }, saidToday);
-      const d: Decision = await decide(summary, optionsFor(s.hello, summary), abort.signal);
+      const d = await decide(summary, optionsFor(s.hello, summary), abort.signal);
+      if (d.error === "usage_limit" || Math.max(d.quota?.primary_pct ?? 0, d.quota?.secondary_pct ?? 0) >= QUOTA_STOP_PCT) quotaUntil = now() + QUOTA_PAUSE_MS;
       if (d.tool === "say") {
         if (saidToday >= SAY_PER_DAY) base.would_block.push("say_limit");
         says.push(at);
       }
-      write({ ...base, decision: d.decision, tool: d.tool, choice: d.choice, model: o.model, input_tokens: d.inputTokens, output_tokens: d.outputTokens, ms: Math.max(0, now() - at), error: d.error });
+      write({ ...base, decision: d.decision, tool: d.tool, choice: d.choice, model: d.model, input_chars: d.inputChars, output_chars: d.outputChars, input_tokens: d.usage?.input_tokens ?? null, output_tokens: d.usage?.output_tokens ?? null, quota_primary_pct: d.quota?.primary_pct ?? null, quota_secondary_pct: d.quota?.secondary_pct ?? null, ms: Math.max(0, now() - at), error: d.error });
     } finally {
       busy = false;
     }

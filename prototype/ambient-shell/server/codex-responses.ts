@@ -49,6 +49,10 @@ export interface CodexTurn {
   citations: { title: string; url: string }[];
   model: string;
   replay: ReplayItem[];
+  /** 後端回報的 token 數（response.completed 的 usage）；沒有回報就沒有這個欄位。 */
+  usage?: { input_tokens: number; output_tokens: number };
+  /** 方案額度已用的百分比（標頭 x-codex-primary-used-percent／secondary：通常是 5 小時與一週兩個窗）；沒有標頭就沒有。 */
+  quota?: { primary_pct: number | null; secondary_pct: number | null };
 }
 
 export type CodexFailure =
@@ -216,12 +220,16 @@ export class CodexResponses {
         if (typeof m === "string") served = m;
       } else if (type === "response.completed") {
         const m = (event.response as { model?: unknown } | undefined)?.model;
+        const usage = usageOf(event.response);
+        const quota = quotaOf(res.headers);
         return {
           text: (text || messageText).trim(),
           calls,
           citations: [...citations.values()].slice(0, 5),
           model: typeof m === "string" ? m : served,
           replay: replay as unknown as ReplayItem[],
+          ...(usage ? { usage } : {}),
+          ...(quota ? { quota } : {}),
         };
       } else if (type === "response.failed" || type === "error") {
         const err = ((event.response as { error?: unknown } | undefined)?.error ?? event.error ?? event) as { code?: unknown; message?: unknown; resets_at?: unknown; plan_type?: unknown };
@@ -325,6 +333,23 @@ function toWire(item: CodexInputItem): Record<string, unknown> {
     return { type: "message", role: "user", content: [{ type: "input_text", text: value.content }] };
   }
   return value;
+}
+
+// 欄位與標頭名稱照 openai/codex 的 codex-rs/codex-api（sse/responses.rs、rate_limits.rs，2026-12-24 查）。
+function usageOf(response: unknown): CodexTurn["usage"] | null {
+  const u = (response as { usage?: { input_tokens?: unknown; output_tokens?: unknown } } | undefined)?.usage;
+  return typeof u?.input_tokens === "number" && typeof u.output_tokens === "number" ? { input_tokens: u.input_tokens, output_tokens: u.output_tokens } : null;
+}
+
+function quotaOf(headers: Headers): CodexTurn["quota"] | null {
+  const pct = (name: string): number | null => {
+    const raw = headers.get(name);
+    const n = raw === null || !raw.trim() ? NaN : Number(raw);
+    return Number.isFinite(n) ? n : null;
+  };
+  const primary_pct = pct("x-codex-primary-used-percent");
+  const secondary_pct = pct("x-codex-secondary-used-percent");
+  return primary_pct === null && secondary_pct === null ? null : { primary_pct, secondary_pct };
 }
 
 /** 去掉看起來像權杖的字串（JWT、Bearer、sk-…）；最多 300 字。 */

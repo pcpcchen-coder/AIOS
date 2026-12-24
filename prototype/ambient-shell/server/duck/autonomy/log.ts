@@ -6,7 +6,7 @@ import type { AutonomyTool, DecideError } from "./decide.ts";
 import type { AutonomyTrigger, GateBlock } from "./gate.ts";
 
 // 影子模式的紀錄（ADR-0036 階段 0）：只在 Nous 本機 <configDir>/duck/autonomy.jsonl，一行一筆，權限 0600，留 30 天。
-// at 只供統計（一天幾輪、哪個時段）。沒有人、地點、對話、模型的自由文字、金鑰或錯誤訊息原文；
+// at 只供統計（一天幾輪、哪個時段）。沒有人、地點、對話、模型的自由文字、權杖或錯誤訊息原文；
 // 以後鴨子送來的人臉資料也不寫進這個檔。要加欄位先改 RECORD_KEYS。
 
 export const AUTONOMY_LOG_FILE = join("duck", "autonomy.jsonl");
@@ -22,15 +22,21 @@ export interface AutonomyRecord {
   tool: AutonomyTool | null;
   choice: string | null;
   model: string | null;
+  /** 送出與收回的字元數：後端沒回報 token 時用來估算。 */
+  input_chars: number | null;
+  output_chars: number | null;
   input_tokens: number | null;
   output_tokens: number | null;
+  /** 這次呼叫後，方案額度兩個窗已用的百分比（含語音與其他工作，不只這個功能）。 */
+  quota_primary_pct: number | null;
+  quota_secondary_pct: number | null;
   ms: number | null;
   error: DecideError | null;
   /** 同一個觸發因同一個原因連續被擋：第一筆照寫，後面的合成一行，repeats 是併掉幾次。 */
   repeats?: number;
 }
 
-export const RECORD_KEYS = ["at", "trigger", "gate", "would_block", "decision", "tool", "choice", "model", "input_tokens", "output_tokens", "ms", "error", "repeats"] as const satisfies readonly (keyof AutonomyRecord)[];
+export const RECORD_KEYS = ["at", "trigger", "gate", "would_block", "decision", "tool", "choice", "model", "input_chars", "output_chars", "input_tokens", "output_tokens", "quota_primary_pct", "quota_secondary_pct", "ms", "error", "repeats"] as const satisfies readonly (keyof AutonomyRecord)[];
 
 export interface AutonomyLogOptions {
   dir: string;
@@ -68,7 +74,7 @@ export class AutonomyLog {
     return text === null ? null : parseAutonomyLog(text);
   }
 
-  /** 寫不進去回 false：呼叫端要停下來，不能繼續花錢卻沒有紀錄。 */
+  /** 寫不進去回 false：呼叫端要停下來，不能繼續用額度卻沒有紀錄。 */
   add(record: AutonomyRecord): boolean {
     const key = record.gate === "pass" ? null : `${record.trigger}/${record.gate}`;
     if (key !== null && key === this.lastBlocked) {
@@ -141,19 +147,27 @@ export interface AutonomyDay {
   wanted: Record<string, number>;
   errors: Record<string, number>;
   would_block: Record<string, number>;
-  /** 有回報 token 的呼叫次數與總量。 */
+  /** 呼叫模型的次數、字元數與總耗時；token 只加有回報的（calls_with_tokens 次）。 */
   calls: number;
+  input_chars: number;
+  output_chars: number;
+  ms: number;
+  calls_with_tokens: number;
   input_tokens: number;
   output_tokens: number;
+  /** 當天看到的方案額度最高百分比（含其他工作的用量）。 */
+  quota_primary_max: number | null;
+  quota_secondary_max: number | null;
 }
 
 /** 每日統計（本機時區）。 */
 export function dailyStats(records: readonly AutonomyRecord[]): AutonomyDay[] {
   const days = new Map<string, AutonomyDay>();
   const bump = (into: Record<string, number>, key: string, by = 1) => (into[key] = (into[key] ?? 0) + by);
+  const max = (a: number | null, b: number | null | undefined) => (b === null || b === undefined ? a : Math.max(a ?? b, b));
   for (const r of records) {
     const date = localToday(new Date(r.at));
-    const d = days.get(date) ?? { date, rounds: 0, blocked: {}, triggers: {}, wanted: {}, errors: {}, would_block: {}, calls: 0, input_tokens: 0, output_tokens: 0 };
+    const d = days.get(date) ?? { date, rounds: 0, blocked: {}, triggers: {}, wanted: {}, errors: {}, would_block: {}, calls: 0, input_chars: 0, output_chars: 0, ms: 0, calls_with_tokens: 0, input_tokens: 0, output_tokens: 0, quota_primary_max: null, quota_secondary_max: null };
     days.set(date, d);
     if (r.gate !== "pass") {
       bump(d.blocked, r.gate, r.repeats ?? 1);
@@ -165,8 +179,16 @@ export function dailyStats(records: readonly AutonomyRecord[]): AutonomyDay[] {
     if (r.decision === "act") bump(d.wanted, `${r.tool}:${r.choice}`);
     if (r.error) bump(d.errors, r.error);
     for (const w of r.would_block) bump(d.would_block, w);
-    if (r.input_tokens !== null && r.output_tokens !== null) {
+    if (r.input_chars !== null) {
       d.calls += 1;
+      d.input_chars += r.input_chars;
+      d.output_chars += r.output_chars ?? 0;
+      d.ms += r.ms ?? 0;
+    }
+    d.quota_primary_max = max(d.quota_primary_max, r.quota_primary_pct);
+    d.quota_secondary_max = max(d.quota_secondary_max, r.quota_secondary_pct);
+    if (r.input_tokens !== null && r.output_tokens !== null) {
+      d.calls_with_tokens += 1;
       d.input_tokens += r.input_tokens;
       d.output_tokens += r.output_tokens;
     }

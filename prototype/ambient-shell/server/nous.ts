@@ -382,7 +382,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // DUCK-9：語音出發任務的結果。通話名冊只在 NOUS_DUCK 打開時建立並傳給兩條路徑；關閉時兩條路徑和之前一樣。
   const duckCalls = duckLink ? new CallDirectory() : null;
   // ADR-0036：自主的影子模式（NOUS_DUCK_AUTONOMY=shadow 才建立）。只記錄想做什麼；只給 link 的唯讀部分，送不出指令。
-  const duckAutonomy = duckLink && duckCalls && config.duck.autonomy.mode === "shadow" ? startAutonomyShadow({ configDir: config.configDir, link: { snapshot: () => duckLink.snapshot(), onState: (l) => duckLink.onState(l), onEvent: (l) => duckLink.onEvent(l) }, inCall: () => duckCalls.activeOnPage(config.duck.terminal) !== null, model: config.duck.autonomy.model, apiKey: config.duck.autonomy.apiKey, log: (line) => log(`鴨子：${line}`) }) : null;
+  const duckAutonomy = duckLink && duckCalls && config.duck.autonomy === "shadow" ? startAutonomyShadow({ configDir: config.configDir, link: { snapshot: () => duckLink.snapshot(), onState: (l) => duckLink.onState(l), onEvent: (l) => duckLink.onEvent(l) }, inCall: () => duckCalls.activeOnPage(config.duck.terminal) !== null, responses: codex, log: (line) => log(`鴨子：${line}`) }) : null;
   const duckPlaces = duckLink ? new DuckPlacesFile(config.configDir, isMoveText, (line) => log(line)) : null;
   // 編輯頁（/duck-places）：完整網址（含這次啟動的鑰匙）只寫進設定目錄的 0600 檔。
   const duckPlacesEditor = duckLink ? new DuckPlacesEditor({ dir: config.configDir, isText: isMoveText, link: duckLink }) : null;

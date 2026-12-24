@@ -8,15 +8,18 @@ Date: 2026-12-24, Asia/Taipei. Branch: `claude/duck-autonomy-shadow` (based on m
 
 ## Why
 
-The user's direction on 2026-12-24: the duck should decide for itself when to look, speak and move. Before letting it act, watch for a few days what it would want to do, and measure how often and at what cost.
+The user's direction on 2026-12-24: the duck should decide for itself when to look, speak and move. Before letting it act, watch for a few days what it would want to do, and measure how often and how much it uses.
+
+The model runs on the **ChatGPT plan** (the user's decision on 2026-12-24), using the same Codex sign-in as the duck's voice delegation, so no key is needed. The trade-off is that it **shares one allowance** with voice conversations.
 
 ## What it does
 
 - Flag `NOUS_DUCK_AUTONOMY` (default `off`, also needs `NOUS_DUCK=on`). Only `off` and `shadow` are recognised; any other value stops Nous from starting and says why.
 - When on, the rules gate and the model decision run as normal, but the duck **does not move, does not speak and is sent no command**. Only a local record is kept. The link object the service receives has only the reading parts: no function that sends commands, and no tool executor.
-- Without a key, only the rules run and no model is called; the record says `no_model`.
+- If the ChatGPT plan is not signed in, only the rules run and no model is called; the record says `no_model`.
+- The model is the same as for voice delegation (`NOUS_LIVE_AGENT_MODEL`, or the first in the account's list when unset).
 
-**Triggers**: the duck's battery warning level getting worse (once per drop), charging starting or stopping, a mission finishing or failing, and a check every 15 minutes. The 15-minute check exists only to collect data in shadow mode, and the code ties it to shadow mode.
+**Triggers**: the duck's battery warning level getting worse (once per drop), charging starting or stopping, a mission finishing or failing, and a check every hour. The hourly check exists only to collect data in shadow mode, and the code ties it to shadow mode.
 
 **Rules gate**. If any rule fails, the model is not called:
 
@@ -26,17 +29,18 @@ The user's direction on 2026-12-24: the duck should decide for itself when to lo
 | Awake hours | 06:00–23:00 (the Mac's time zone) |
 | Privacy mode | only `normal` passes. Guest, night, full privacy and unrecognised values are all blocked |
 | No call in progress, and the previous round has finished | |
-| Rounds per hour from events | 4 (the 15-minute check is counted separately and does not use up this limit) |
-| Rounds per day, events and checks together | 68; restarting Nous does not reset it |
+| Rounds per hour from events | 4 (the hourly check is counted separately and does not use up this limit) |
+| Rounds per day, events and checks together | 34; restarting Nous does not reset it |
+| Any window of the plan allowance reaches 50%, or a reply says the allowance is used up | pause 3 hours, then try once more |
 | Cooldown for the same kind of event | 10 minutes |
 
 While the duck does not yet send its privacy mode, shadow mode still thinks, but the record is marked `privacy_unknown`, meaning a real run would be blocked. The path for really acting is separate inside the gate and blocks outright when the mode cannot be read; tests pin this. No code uses that path today.
 
 **What the model can choose** is a fixed list: do nothing; look left, right, up or front; four expressions; four gestures; three sentence codes (battery low, mission done, mission failed). Gestures and expressions are only those in both this list and the list the duck reports. There is no moving, going somewhere or returning home. A reply outside the list is recorded as `invalid`.
 
-## Fields sent to Anthropic
+## Fields sent to OpenAI
 
-With a key, each round sends one request to `https://api.anthropic.com` containing only:
+Each round sends one request to `https://chatgpt.com/backend-api/codex/responses` (asking not to store it, `store: false`). The only content about the duck is:
 
 | Field | Content |
 |---|---|
@@ -49,17 +53,29 @@ With a key, each round sends one request to `https://api.anthropic.com` containi
 | `said_today` | how many times it has wanted to speak today |
 | `sayable` | codes of the sentences that have a basis right now |
 
-There is also a fixed English instruction, the list of allowed actions, the model name and the output format. **Not sent**: names of people, places, coordinates, mission IDs, gestures the user named, memories, conversations, images, sound or error text. Tests check the whole request field by field.
+There is also a fixed English instruction, the list of allowed actions, the model name and the connection's fixed parameters. The request headers carry the sign-in credential and account ID, as voice delegation does. **Not sent**: names of people, places, coordinates, mission IDs, gestures the user named, memories, conversations, images, sound or error text. Tests check the whole request field by field.
+
+## Effect on the voice allowance
+
+[OpenAI's page](https://learn.chatgpt.com/docs/pricing) (checked 2026-12-24) says voice and other tasks share the plan's allowance. Plus has a 5-hour window whose estimated message count depends on the model, with 5–45 for the lowest one, and weekly limits may also apply; Pro currently has no 5-hour window. These are OpenAI's estimates, not fixed counts, and neither the user's plan nor the model actually used was checked.
+
+| Interval of the check | Within 5 hours | Per day |
+|---|---|---|
+| 15 minutes | 20 rounds | 68 rounds |
+| 30 minutes | 10 rounds | 34 rounds |
+| **60 minutes (current setting)** | **5 rounds** | **17 rounds** |
+
+The table counts only the timed check; events come on top, with at most 34 rounds a day in total. Each round is very short, so it should use less than a typical message, but this **has not been measured**. In the worst case on Plus, a check every 15 minutes could take a large part of the 5-hour window, so the interval is 60 minutes, plus the pause when the allowance reaches 50%. That percentage includes voice and other work and can only be read during a call, which is why it tries again after 3 hours.
 
 ## Record file
 
 `<config directory>/duck/autonomy.jsonl`, mode 0600, kept for 30 days, one entry per line:
 
 ```json
-{"at":"2026-12-25T02:15:00.000Z","trigger":"tick","gate":"pass","would_block":["privacy_unknown"],"decision":"none","tool":null,"choice":null,"model":"claude-haiku-5-5","input_tokens":812,"output_tokens":24,"ms":900,"error":null}
+{"at":"2026-12-25T02:15:00.000Z","trigger":"tick","gate":"pass","would_block":["privacy_unknown"],"decision":"none","tool":null,"choice":null,"model":"<slug>","input_chars":1500,"output_chars":17,"input_tokens":400,"output_tokens":60,"quota_primary_pct":3,"quota_secondary_pct":1,"ms":2500,"error":null}
 ```
 
-The numbers above illustrate the format; they are not measurements. When the same trigger is blocked repeatedly for the same reason, the first entry is written as usual and the rest are merged into one line with `repeats`. `at` is only for statistics. The file holds no people, places, conversations, free text from the model, keys or original error messages; face data the duck may send in future will not go in this file either. If the file cannot be written, the service stops instead of calling the model without a record.
+The numbers above illustrate the format; they are not measurements. When the same trigger is blocked repeatedly for the same reason, the first entry is written as usual and the rest are merged into one line with `repeats`. `at` is only for statistics. The file holds no people, places, conversations, free text from the model, tokens or original error messages; face data the duck may send in future will not go in this file either. If the file cannot be written, the service stops instead of calling the model without a record.
 
 To see daily statistics (run it in `prototype/ambient-shell`; change the path if the config directory is not the default `~/.config/nous`):
 
@@ -69,16 +85,14 @@ npx tsx scripts/duck-autonomy-stats.ts ~/.config/nous/duck/autonomy.jsonl
 
 ## Turning it on
 
-Add this to Nous's `.env` and restart Nous. The user fills in the key; do not paste it into a conversation:
+Add this to Nous's `.env` and restart Nous:
 
 ```dotenv
 NOUS_DUCK=on
 NOUS_DUCK_AUTONOMY=shadow
-NOUS_DUCK_AUTONOMY_API_KEY=
 ```
 
-- The key is read only from this variable and is billed by usage. `ANTHROPIC_API_KEY` is not reused, and filling this in does not change the model used for ordinary tasks.
-- `NOUS_DUCK_AUTONOMY_MODEL` changes the model; the default is `claude-haiku-5-5`.
+- Sign in to the ChatGPT plan in Nous first (if voice conversations with the duck work, it is already signed in).
 - To turn it off, remove the `NOUS_DUCK_AUTONOMY` line and restart.
 
 ## Verification
@@ -91,7 +105,8 @@ NOUS_DUCK_AUTONOMY_API_KEY=
 
 ## Not verified
 
-- **No real model has been called.** What the model would choose, and the real token counts and cost, are still unknown.
+- **No real model has been called.** What the model would choose, how long a round takes and how much allowance it uses are still unknown.
+- The field names for token counts and allowance percentages follow the official client's source code and **have not been confirmed against a real reply**; they are `null` when they cannot be read.
 - It has not been connected to the real duck or turned on in the user's Nous.
 - "In a call" looks at duck-terminal calls registered with the core; a call that is not registered there is not counted.
 - If an event happens during a call or while the previous round is still running, only a blocked entry is recorded; the round is not made up later.
