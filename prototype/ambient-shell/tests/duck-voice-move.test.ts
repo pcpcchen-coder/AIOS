@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DUCK_TOOL, DuckAdapter } from "../server/integrations/adapters/duck.ts";
-import { MOVE_DONE_MAX_MS, moveWaitMs, planMove } from "../server/duck/move.ts";
+import { MOVE_ACK_TIMEOUT_MS, MOVE_DONE_TIMEOUT_MS, MOVE_TTL_MS, planMove } from "../server/duck/move.ts";
 import { planLook } from "../server/duck/look.ts";
 import { IntegrationDispatcher } from "../server/integrations/dispatcher.ts";
 import { IntegrationRegistry } from "../server/integrations/registry.ts";
@@ -50,12 +50,10 @@ describe("planMove：公分、度 → 協定的公尺、度", () => {
     }
   });
 
-  it("等 walk_done 的時間蓋得住最長的移動，而且在工具逾時以內", () => {
-    const ack = { applied: { speed_mps: 0.06 } } as never;
-    expect(moveWaitMs({ distance_m: 0.5 }, ack, LIMITS)).toBeGreaterThan(8_400 + 4_000);
-    expect(moveWaitMs({ turn_deg: 180 }, ack, LIMITS)).toBeGreaterThan(18_000);
-    expect(moveWaitMs({ distance_m: 2 }, { applied: { speed_mps: 0.01 } } as never, LIMITS)).toBe(MOVE_DONE_MAX_MS);
-    expect(new DuckAdapter({} as never).tools().find((t) => t.id === DUCK_TOOL.move)!.timeoutMs).toBeGreaterThan(MOVE_DONE_MAX_MS);
+  it("ack 等得比 ttl 久（不會說了不明鴨子才動）；walk_done 等得比 duckd 端最長的 32 秒久；都在工具逾時以內", () => {
+    expect(MOVE_ACK_TIMEOUT_MS).toBeGreaterThan(MOVE_TTL_MS);
+    expect(MOVE_DONE_TIMEOUT_MS).toBeGreaterThanOrEqual(35_000);
+    expect(new DuckAdapter({} as never).tools().find((t) => t.id === DUCK_TOOL.move)!.timeoutMs).toBeGreaterThan(MOVE_ACK_TIMEOUT_MS + MOVE_DONE_TIMEOUT_MS);
   });
 });
 
@@ -134,11 +132,12 @@ describe("不該動的時候不送出", () => {
     expect(sent()).toHaveLength(0);
   });
 
-  it("鴨子沒宣告 move_limits（舊版）：不送、說還不支援", async () => {
+  it("鴨子沒宣告 move_limits（舊版，或設定頁的開關關著）：不送、兩種可能都說", async () => {
     await start({ moveLimits: undefined });
     const result = await move({ direction: "forward" });
     expect(result.status).toBe("refused");
     expect(result.message).toContain("還不支援");
+    expect(result.message).toContain("設定頁的開關");
     expect(sent()).toHaveLength(0);
   });
 
@@ -153,6 +152,31 @@ describe("不該動的時候不送出", () => {
     expect(result.status).toBe("refused");
     expect(result.message).toContain(text);
     expect(data(result).duck_reason).toBe(reason);
+  });
+
+  it.each([
+    ["unsupported", "move_disabled", "設定頁打開"],
+    ["unsupported", "move_not_available", "沒有開"],
+    ["hardware_fault", "not_started", "履帶沒有開起來"],
+    ["hardware_fault", "voltage_unknown", "讀不到電壓"],
+    ["hardware_fault", "throttled", "供電不穩"],
+    ["hardware_fault", "head_not_engaged", "頭還沒抬起來"],
+    ["low_battery", "low_voltage", "電壓太低"],
+    ["voice_not_listening", "voice_not_listening", "聽不到停止的口令"],
+    ["busy_mission", "operator_driving", "控制台"],
+    ["unsupported", "something_new", "還不支援"],
+  ] as const)("duckd 的細原因 %s／%s：說得出是什麼，不說成沒有這項能力", async (reason, cause, text) => {
+    await start({ rejectWith: (c) => (c.action === "move" ? { reason, cause } : null) });
+    const result = await move({ direction: "forward" });
+    expect(result.status).toBe("refused");
+    expect(result.message).toContain(text);
+    expect(result.message).not.toContain("沒有這項能力");
+    expect(data(result).cause).toBe(cause);
+  });
+
+  it("ack 晚到（等停止句在聽、等舊的停穩）：照樣等到做完", async () => {
+    await start({ ackDelayMs: (c) => (c.action === "move" ? 330 : 0) });
+    expect((await move({ direction: "forward", distance_cm: 5 })).status).toBe("confirmed");
   });
 
   it("只有鴨子終端開始的通話有這個工具；別的頁面叫不動", async () => {

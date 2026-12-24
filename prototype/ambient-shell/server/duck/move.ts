@@ -16,11 +16,13 @@ export const MOVE_DEFAULT_CM = 10;
 export const MOVE_DEFAULT_TURN_DEG = 45;
 /** 指令在鴨子開始處理前的有效時間；不是移動的長度（移動多久由鴨子決定）。 */
 export const MOVE_TTL_MS = 5_000;
-/** 等 walk_done：估計時間之外多等的時間，和總上限（工具逾時 30 s 以內）。 */
-export const MOVE_MARGIN_MS = 5_000;
-export const MOVE_DONE_MAX_MS = 25_000;
-/** 估轉向時間用的保守角速度（協定沒有宣告轉速；只影響等多久，不影響鴨子怎麼轉）。 */
-export const MOVE_TURN_ESTIMATE_DEG_S = 10;
+/**
+ * 等 ack：要比 ttl 長。duckd 要等停止句在聽、履帶開起來才回 accepted（約 1 s），取代舊的 move 時還要等舊的停穩；
+ * 比 ttl 短的話會變成 Nous 已經說「結果不明」，鴨子才開始動（整合線 2026-12-24）。
+ */
+export const MOVE_ACK_TIMEOUT_MS = MOVE_TTL_MS + 2_000;
+/** 等 walk_done：duckd 端最長是轉向 30 s 逾時加停穩 2 s（A 線 2026-12-24）。 */
+export const MOVE_DONE_TIMEOUT_MS = 35_000;
 
 export type MovePlan = { params: { distance_m: number } | { turn_deg: number } } | { refuse: string; data?: Record<string, unknown> };
 
@@ -44,13 +46,6 @@ export function planMove(args: Record<string, unknown>, limits: MoveLimits): Mov
   return { params: { turn_deg: direction === "turn_left" ? want : -want } };
 }
 
-/** walk_done 最多等多久。 */
-export function moveWaitMs(params: { distance_m?: number; turn_deg?: number }, ack: AckMessage, limits: MoveLimits, marginMs = MOVE_MARGIN_MS): number {
-  const speed = typeof ack.applied?.speed_mps === "number" && ack.applied.speed_mps > 0 ? ack.applied.speed_mps : limits.speed_mps;
-  const seconds = params.distance_m !== undefined ? Math.abs(params.distance_m) / speed : Math.abs(params.turn_deg ?? 0) / MOVE_TURN_ESTIMATE_DEG_S;
-  return Math.min(MOVE_DONE_MAX_MS, Math.round(seconds * 1000) + marginMs);
-}
-
 const STOPPED_TEXT: Readonly<Record<string, string>> = {
   local_voice: DUCK_TEXT.moveStoppedByUser,
   stop: DUCK_TEXT.moveStoppedByUser,
@@ -67,6 +62,33 @@ const FAILED_TEXT: Readonly<Record<string, string>> = {
   hardware_fault: DUCK_TEXT.moveFailedHardware,
   not_started: DUCK_TEXT.moveNotStarted,
 };
+
+/**
+ * 開始前被拒絕時說什麼：先看 ack.cause（duckd 沒通過的檢查），再看 reason；回 null 就用一般的拒絕說法。
+ * unsupported 一定要在這裡說清楚：一般的說法是「沒有這項能力」，會讓人以為鴨子不會動。
+ */
+export function moveRejectText(ack: AckMessage): string | null {
+  const byCause: Readonly<Record<string, string>> = {
+    move_disabled: DUCK_TEXT.moveDisabled,
+    move_not_available: DUCK_TEXT.moveNotAvailable,
+    busy: DUCK_TEXT.moveBusy,
+    operator_driving: DUCK_TEXT.moveOperatorDriving,
+    not_present: DUCK_TEXT.moveNotPresent,
+    voice_not_listening: DUCK_TEXT.moveNotListening,
+    low_voltage: DUCK_TEXT.moveLowVoltage,
+    voltage_unknown: DUCK_TEXT.moveVoltageUnknown,
+    throttled: DUCK_TEXT.moveThrottled,
+    head_not_engaged: DUCK_TEXT.moveHeadDown,
+    not_started: DUCK_TEXT.moveNotStarted,
+  };
+  if (ack.cause !== undefined && Object.hasOwn(byCause, ack.cause)) return byCause[ack.cause]!;
+  if (ack.reason === "busy_mission") return DUCK_TEXT.moveBusy;
+  if (ack.reason === "not_present") return DUCK_TEXT.moveNotPresent;
+  if (ack.reason === "voice_not_listening") return DUCK_TEXT.moveNotListening;
+  if (ack.reason === "out_of_range") return DUCK_TEXT.moveOutOfRange;
+  if (ack.reason === "unsupported") return DUCK_TEXT.moveNotSupported;
+  return null;
+}
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -86,12 +108,12 @@ function offTarget(params: { distance_m?: number; turn_deg?: number }, actual: R
 }
 
 /** move 的回讀：只認同一個 request_id 的 walk_done。 */
-export function moveReadback(params: { distance_m?: number; turn_deg?: number }, limits: MoveLimits) {
+export function moveReadback(params: { distance_m?: number; turn_deg?: number }) {
   return async (ctx: ReadbackContext): Promise<ReadbackVerdict | "link_lost" | "aborted"> => {
     const requested = params.distance_m !== undefined ? { requested_cm: cm(params.distance_m) } : { requested_deg: params.turn_deg };
     const seen = await ctx.link.waitFor((o) => o.kind === "event" && o.event.event === "walk_done" && o.event.request_id === ctx.requestId, {
       sinceSeq: ctx.sentSeq,
-      timeoutMs: moveWaitMs(params, ctx.ack, limits, ctx.timing.moveMarginMs),
+      timeoutMs: ctx.timing.moveDoneMs ?? MOVE_DONE_TIMEOUT_MS,
       ...(ctx.signal ? { signal: ctx.signal } : {}),
     });
     if (seen === "link_lost") return { status: "unknown", message: DUCK_TEXT.moveLinkLost, data: requested };
