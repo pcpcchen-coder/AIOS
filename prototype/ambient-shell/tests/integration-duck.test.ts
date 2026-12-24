@@ -108,10 +108,10 @@ describe("接受並回讀確認 → confirmed", () => {
     expect(r.duck.received[0]).toMatchObject({ action: "look", params: { head_yaw: 0.2, duration_s: 0.5 } });
   });
 
-  it("look：時限內沒到位但已經在轉 → confirmed，reached=false", async () => {
+  it("look：時限內沒到位但已經在轉 → unconfirmed（ADR-0034：沒到位不算好了），reached=false", async () => {
     r = await rig({ duck: { speed: 1 } });
     const result = await r.adapter.execute(DUCK_TOOL.look, { head_yaw: 0.5, duration_s: 8 }, ctx());
-    expect(result.status).toBe("confirmed");
+    expect(result.status).toBe("unconfirmed");
     expect(data(result).reached).toBe(false);
     expect(result.message).toContain("還沒到位");
   });
