@@ -1,0 +1,168 @@
+import { translate, type Locale } from "../../shared/i18n.mjs";
+import { MEMORY_CLAIM, type MemoryReceiptStatus } from "../../shared/memory.ts";
+import type { LiveMemoryReason } from "../../shared/realtime-route.ts";
+import { parseMemoryText } from "./parse.ts";
+import { confirmLine, normalizeSpoken, type VoiceAction } from "./spoken.ts";
+
+// DUCK-MEM-1：沒有畫面的鴨子終端（NOUS_DUCK_TERMINAL 那個頁面）上的記憶語音。NOUS_MEMORY_ROUTES 列出 duck 才會用到；沒列出時
+// 這個檔案的東西一個都不會被呼叫，所有路徑和之前一個位元組都不差。
+// 為什麼要有：鴨子是 Pi 上沒有螢幕的 Chromium，畫面上的確認卡與通知沒有人看得到（Open_Duck_Mini ADR-0011 §3.2：只有收到保存成功的
+// 回條才說「記住了」，記不了要照實說，不假裝記住）。所以在這個頁面：
+// - 記憶的結果（保存失敗、確認詞沒被採用、確認超時、卡片失效、另一張確認卡開著、拒絕的原因）一律念出照實的固定句，不叫人看畫面；
+// - 這通沒有記憶規則（記憶沒開、沒有同意、路徑沒放行、另一通在用、根本沒有記憶層）時，聽到「記住…」念「沒有記住：〈原因〉」，
+//   模型自己說「記住了」時念更正。句子都不含記憶內容、筆數或人物名，只說原因的種類。
+// 記憶內容從來不經過這裡送到鴨子：這些句子由語音模型念出（聲音在鴨子的瀏覽器頁面播放），duck-link 上沒有任何文字欄位
+// （tests/duck-memory-honest.test.ts 的 canary 檢查）。
+
+/** 這一句（使用者的話）是不是要寫入記憶（記住、更正、忘記、全部忘記）。只用核心的固定 parser，不碰記憶檔。 */
+export function isMemoryWrite(text: string): boolean {
+  return parseMemoryText(text).some((s) => s.op === "remember" || s.op === "correct" || s.op === "forget" || s.op === "forget_all");
+}
+
+/** 沒有記住的原因（只有種類，不含內容）。none：這個 Nous 根本沒有記憶層（瀏覽器版、npm start）。 */
+export type DuckRefusal = "off" | "route" | "busy" | "unavailable" | "none";
+
+const TAIL: Record<DuckRefusal, string> = {
+  off: "Nous 的記憶還沒打開，要在 Mac 的 Nous「記憶…」打開。",
+  route: "這種通話現在不能用記憶。",
+  busy: "另一通通話正在用記憶，等一下再說一次。",
+  unavailable: "現在沒辦法保存，等一下再說一次。",
+  none: "這個 Nous 沒有記憶功能，記憶只在 Mac 的 Nous App 裡。",
+};
+
+/** 這通沒有記憶規則的原因 → 念給使用者的原因種類。 */
+export function refusalOf(reason: LiveMemoryReason | null): DuckRefusal {
+  switch (reason) {
+    case "not_setup":
+    case "disabled":
+      return "off";
+    case "no_consent":
+    case "no_account":
+    case "route_off":
+    case "route_disabled":
+      return "route";
+    case "busy":
+      return "busy";
+    default:
+      return "unavailable";
+  }
+}
+
+/** 沒有畫面的鴨子終端上念的固定句（中文是原文；英文在 server/messages.en.json）。 */
+export const DUCK_SENTENCES = {
+  refused: "沒有記住：{0}",
+  claimFix: "更正：剛剛沒有記住。{0}",
+  saveFailed: "沒有保存：這次沒有寫進記憶，等一下再說一次。",
+  full: "沒有保存：記憶已經滿了，要先在 Mac 的 Nous 上整理。",
+  disabled: "沒有保存：Nous 的記憶功能關著。",
+  notFound: "沒有改動：找不到那筆記憶，可能已經忘記了。",
+  unchanged: "沒有改動：本來就是這樣記的。",
+  minor: "沒有保存：未成年家人的記憶要由家長在 Mac 的 Nous 上管理。",
+  notAdopted: "這次沒有改動記憶：要等我問完，再說『{0}』。",
+  timeout: "這次沒有改動記憶：確認的時間過了，要的話請從頭再說一次。",
+  expired: "這次沒有改動記憶：剛剛的確認已經失效，可能換了人或太久了，請從頭再說一次。",
+  approvalOpen: "現在有另一件事在等你確認；先回答那一件，再說一次要記的內容。",
+  pick: "有好幾筆符合，用說的沒辦法選；請說得更明確一點，或到 Mac 的 Nous 上操作。",
+  inspect: "我不在這裡念出記得的內容；要看的話，請到 Mac 的 Nous 上看。",
+  claim: "還沒有保存。要保存，請等我問完，再說『確認記住』。",
+} as const;
+
+/**
+ * 保存結果 → 鴨子念的固定句（成功與取消照原本的句子，這裡只管其他結果）。rejected 是 store 寫入失敗與來源核對失敗共用的狀態
+ * （service.ts 的 storeStatus），所以和其他失敗一樣念「這次沒有寫進記憶」。
+ */
+export function duckReceiptSentence(status: MemoryReceiptStatus): string {
+  switch (status) {
+    case "full": return DUCK_SENTENCES.full;
+    case "disabled": return DUCK_SENTENCES.disabled;
+    case "not_found": return DUCK_SENTENCES.notFound;
+    case "unchanged": return DUCK_SENTENCES.unchanged;
+    case "minor": return DUCK_SENTENCES.minor;
+    default: return DUCK_SENTENCES.saveFailed;
+  }
+}
+
+/**
+ * MemoryService.voiceTurn 的通知（原本只在畫面上）→ 鴨子念的固定句。只收已知的句子；不認得的回 null（不念，避免念出畫面用語）。
+ * 這些通知本身就不含記憶內容（固定句型）。
+ */
+const NOTICE_SPOKEN: Readonly<Record<string, string>> = {
+  "記憶沒有開啟或目前不可用；這次沒有保存": "沒有記住：Nous 的記憶現在沒有打開，或暫時不能用。",
+  "記憶功能已關閉，這次沒有保存；可以在選單列「記憶…」開啟": "沒有記住：Nous 的記憶功能關著，要在 Mac 的 Nous「記憶…」打開。",
+  "有多位同名人物：請在畫面上的「本次人物」選單選擇": "有好幾位同名的家人，用說的沒辦法分；這次沒有換人。",
+  "語音確認卡太多了；請稍後再說，或在畫面上操作": "沒有記住：剛剛問太多次了，等一分鐘再說一次。",
+  "未成年家人的記憶請由家長在選單列「記憶…」管理；這次沒有保存或改動": DUCK_SENTENCES.minor,
+  "這像是轉述別人的事，沒有記在任何人名下；請本人自己說，或由家長在「記憶…」管理": "沒有記住：這像是轉述別人的事，要請本人自己說。",
+  "引文或別處的話不會自動記成你的偏好；要記住請直接說你自己的偏好": "沒有記住：引用別處的話不會記成你的偏好。",
+  "假設的情況不會記住；要記住請直接說": "沒有記住：假設的情況不會記。",
+  "玩笑話不會記住": "沒有記住：玩笑話不會記。",
+  "這類資料（密碼、卡號、帳號、病歷、證件號碼等）不能存進記憶": "沒有記住：密碼、卡號、病歷、證件號碼這類資料不能記。",
+  "全部忘記請從選單列「記憶…」的記憶管理操作；這次沒有刪除": "全部忘記要在 Mac 的 Nous「記憶…」裡操作；這次沒有刪除。",
+};
+
+export function duckNoticeSentence(message: string): string | null {
+  return NOTICE_SPOKEN[message] ?? null;
+}
+
+/** 確認詞（只給 notAdopted 的句子用）。 */
+export function confirmPhrase(action: VoiceAction, locale: Locale): string {
+  const zh = action === "remember" ? "確認記住" : action === "correct" ? "確認更正" : "確認忘記";
+  return locale === "en" ? (action === "remember" ? "confirm remember" : action === "correct" ? "confirm change" : "confirm forget") : zh;
+}
+
+/** 同一種「沒有記住」最快多久念一次（使用者連說兩次「記住…」時不要連念兩遍）。 */
+export const REFUSAL_MIN_GAP_MS = 8_000;
+/** 模型自稱記住了之後，這段時間內只更正一次。 */
+export const CLAIM_FIX_GAP_MS = 15_000;
+/** 回音判斷看多久以內的句子。 */
+const ECHO_MS = 10_000;
+
+/**
+ * 沒有記憶規則的鴨子通話：聽到「記住…」念原因、模型自稱記住了念更正。LiveMemoryBinding（被動時）與 DuckNoMemoryPort 共用。
+ * 不碰記憶檔，不送任何事件給頁面（頁面沒有畫面）。
+ */
+export class DuckHonesty {
+  private readonly spoken: { text: string; at: number }[] = [];
+  private lastRefusal = Number.NEGATIVE_INFINITY;
+  private lastFix = Number.NEGATIVE_INFINITY;
+
+  constructor(private readonly options: { locale?: Locale; now: () => number; inject: (line: string) => boolean }) {}
+
+  private text(template: string, ...values: string[]): string {
+    return translate(template, this.options.locale ?? "zh-TW", ...values);
+  }
+
+  /** 送一句要模型照念的固定句，記下來當回音與「念核心句子不算自稱」的判斷。 */
+  say(sentence: string): void {
+    if (this.options.inject(confirmLine(sentence))) this.note(sentence);
+  }
+
+  private note(text: string): void {
+    this.spoken.push({ text: normalizeSpoken(text), at: this.options.now() });
+    while (this.spoken.length > 20) this.spoken.shift();
+  }
+
+  private echo(norm: string, at: number): boolean {
+    return this.spoken.some((x) => at - x.at <= ECHO_MS && x.text && (x.text === norm || (norm.length >= 3 && x.text.includes(norm)) || (x.text.length >= 4 && norm.includes(x.text))));
+  }
+
+  /** 使用者的 final 逐字稿。是記憶寫入就念「沒有記住：〈原因〉」。 */
+  user(text: string, at: number, why: DuckRefusal): void {
+    const norm = normalizeSpoken(text);
+    if (!norm || this.echo(norm, at) || !isMemoryWrite(text)) return;
+    if (at - this.lastRefusal < REFUSAL_MIN_GAP_MS) return;
+    this.lastRefusal = at;
+    this.say(this.text(DUCK_SENTENCES.refused, this.text(TAIL[why])));
+  }
+
+  /** 助理的 final 逐字稿。自稱記住了（念核心句子不算）就念更正。 */
+  assistant(text: string, at: number, why: DuckRefusal): void {
+    const norm = normalizeSpoken(text);
+    if (!norm) return;
+    const readsCore = this.spoken.some((x) => at - x.at <= 30_000 && (norm.includes(x.text) || x.text.includes(norm)));
+    this.note(text);
+    if (readsCore || !MEMORY_CLAIM.test(text) || at - this.lastFix < CLAIM_FIX_GAP_MS) return;
+    this.lastFix = at;
+    this.say(this.text(DUCK_SENTENCES.claimFix, this.text(TAIL[why])));
+  }
+}
