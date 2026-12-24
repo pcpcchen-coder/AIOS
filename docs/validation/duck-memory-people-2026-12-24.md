@@ -75,7 +75,7 @@
 
 `duck-memory-honest.test.ts` 改用新的人物規則，所以問句的期望值從「記在 Amy 名下」改成「記在全家共用」。
 
-全套（Mac，`TZ=UTC`）：`npm run typecheck` 通過；`npx vitest run` 併入 `main` `cab8efa`、並依獨立檢查修改之後，4031 項通過、4 項略過，沒有失敗（分三份同時跑）。同一版在這台 Mac 同時有另一套完整測試在跑時，曾有 7 項逾時；其中一項拿沒改過的 `cab8efa` 並排跑也一樣逾時，等另一套結束後重跑就全過。隱私模式改成現在的規則之前，曾跑過兩輪，各有零星失敗：第一輪 1 項（`live-route.test.ts`，收訊順序），第二輪 3 項逾時（`memory-store.test.ts`、`memory-work-summary.test.ts`）。這 4 項單獨重跑都通過；逾時的兩檔和改動前的 `ffd825a` 同時跑，時間相同，判斷是當時這台 Mac 還有其他工作。既有的 `task-redaction.test.ts` 也更新了：它逐字比對 `app.ts` 的接線，現在多了 `page` 參數；同時加上「鴨子通話看不到 Mac 選的人的任務標題」。
+全套（Mac，`TZ=UTC`）：`npm run typecheck` 通過；`npx vitest run` 併入 `main` `2b924eb`（含 #174、#175、#177）、並依獨立檢查與複查修改之後，4148 項通過、4 項略過，沒有失敗（分三份同時跑）。較早的一版在這台 Mac 同時有另一套完整測試在跑時，曾有 7 項逾時；其中一項拿沒改過的 `cab8efa` 並排跑也一樣逾時，等另一套結束後重跑就全過。隱私模式改成現在的規則之前，曾跑過兩輪，各有零星失敗：第一輪 1 項（`live-route.test.ts`，收訊順序），第二輪 3 項逾時（`memory-store.test.ts`、`memory-work-summary.test.ts`）。這 4 項單獨重跑都通過；逾時的兩檔和改動前的 `ffd825a` 同時跑，時間相同，判斷是當時這台 Mac 還有其他工作。既有的 `task-redaction.test.ts` 也更新了：它逐字比對 `app.ts` 的接線，現在多了 `page` 參數；同時加上「鴨子通話看不到 Mac 選的人的任務標題」。
 
 ## 已知限制與沒做的
 
