@@ -127,6 +127,20 @@ describe("batteryReport", () => {
     expect(duckSays(true, plug(drawing))).toContain("充電座有在供電，應該在充電");
   });
 
+  it("鴨子不知道或沒連線、插座沒在供電：只說充電座沒在供電，不說沒在充電", () => {
+    const off: DockPowerParams = { ...idle, state: "plug_off", plug_on: false };
+    const cases = [snap({ ...OK_BATTERY, charging: null, charging_why: "expired" }, OK_PI), snap(OK_BATTERY, OK_PI, { connected: false }), snap(OK_BATTERY, OK_PI, { ageMs: 10_000 })];
+    for (const s of cases) {
+      const r = report(s, plug(idle));
+      expect(say(r)).toMatch(/充電座現在沒有在供電。$/);
+      expect(say(report(s, plug(off)))).toContain("充電座現在沒有在供電，那顆插座是關的");
+      for (const x of [r, report(s, plug(off))]) {
+        expect(say(x)).not.toContain("在充電");
+        expect(part(x, "charging")).toMatchObject({ charging: null, judged_by: null });
+      }
+    }
+  });
+
   it("連著但狀態沒更新、連著但還沒回報，都不說成沒有連線", () => {
     const stale = report(snap(OK_BATTERY, OK_PI, { ageMs: 10_000 }), plug(null));
     expect(stale).toMatchObject({ duckFresh: false, connected: true, data: { connected: true } });
@@ -203,6 +217,6 @@ describe("app.duck.battery", () => {
     r = await rig({ connect: false });
     expect(await r.adapter.execute(DUCK_TOOL.battery, {}, ctx())).toMatchObject({ status: "failed", reason: "unavailable", message: DUCK_TEXT.batteryUnavailable });
     const live = { ...plug(idle), status: () => ({ ...plug(idle).status(), lastAtMs: Date.now() }) };
-    expect(await new DuckAdapter(r.hub, { timing: FAST, power: live }).execute(DUCK_TOOL.battery, {}, ctx())).toMatchObject({ status: "confirmed", message: DUCK_TEXT.batteryPlugOnly, data: { charging: { charging: false, judged_by: "dock_plug" } } });
+    expect(await new DuckAdapter(r.hub, { timing: FAST, power: live }).execute(DUCK_TOOL.battery, {}, ctx())).toMatchObject({ status: "confirmed", message: DUCK_TEXT.batteryPlugOnly, data: { charging: { charging: null, why: "duck_not_connected", judged_by: null, plug: { state: "idle" } }, say: { zh: expect.stringContaining("充電座現在沒有在供電") } } });
   });
 });

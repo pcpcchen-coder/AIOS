@@ -20,7 +20,7 @@ The sentence when all is well (synthetic values, translated): "servo battery 7.8
 | Other | Servo and CPU temperature, last charge, number of charges in the last 7 days | null or left out |
 
 - **No percentages** (the user's decision on 2026-12-24: report the voltage value), and no guess about how long the battery will last.
-- The duck's own judgement decides whether it is charging. When the duck cannot judge yet, the report says only that the plug is supplying power, not that the duck is charging. When the duck and the plug disagree, it says this is uncertain.
+- The duck's own judgement decides whether it is charging. When the duck does not know or is not connected, the report states only the plug's fact, that the plug is supplying power or that the dock is not supplying power now. It does not say that the duck is, or is not, charging. When the duck and the plug disagree, it says this is uncertain.
 - The report says "the dock is supplying power" only when the plug reading shows it. When the duck says it is charging but Nous has no usable plug reading, the report says the duck judges that it is charging, and that Nous has no dock plug reading right now and cannot check.
 - When the duck is not connected, its voltage is not presented as current; the last value and its age are only attached as fields (the age includes how old the reading already was; if that is unknown, no number is given). The plug reading can still be reported.
 - "Not connected", "connected but the state is not updating" and "connected but no state reported yet" are told apart.

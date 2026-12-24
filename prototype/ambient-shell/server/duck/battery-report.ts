@@ -140,10 +140,10 @@ function plugView(plug: BatteryReportInput["plug"], now: number): PlugView | nul
 }
 
 function chargingPart(battery: BatteryState | undefined, none: NoState, plug: PlugView | null): { data: Record<string, unknown>; say: Say } {
-  // 鴨子的判斷優先；鴨子不知道時，插座的事實照說，但「在供電」不等於「鴨子在充電」。
+  // 有沒有在充電只看鴨子的判斷；鴨子不知道時只說插座的事實：有沒有在供電，不等於鴨子有沒有在充電。
   const duck = none ? null : (battery?.charging ?? null);
   const plugOffOrIdle = plug?.state === "idle" || plug?.state === "plug_off";
-  const charging = duck !== null ? duck : plugOffOrIdle ? false : null;
+  const charging = duck;
   const why = charging !== null ? null : none ? none.code : !plug && !battery?.charging_why ? "monitor_off" : whyCode(battery?.charging_why);
   const watts = plug?.watts ?? null;
   const wattsZh = plug?.state === "drawing" && watts !== null ? `，插座大約 ${Math.round(watts)} 瓦` : "";
@@ -159,13 +159,14 @@ function chargingPart(battery: BatteryState | undefined, none: NoState, plug: Pl
   // Nous 手上沒有可用的插座讀值：只轉述鴨子的判斷，不說充電座有沒有在供電。
   else if (duck !== null && !plugOffOrIdle) say = duck ? { zh: `鴨子判斷在充電，但 Nous ${noPlugZh}，沒辦法核對`, en: `the duck judges that it is charging, but Nous ${noPlugEn} and cannot check` } : { zh: `鴨子判斷沒有在充電，但 Nous ${noPlugZh}，沒辦法核對`, en: `the duck judges that it is not charging, but Nous ${noPlugEn} and cannot check` };
   else if (charging === false) say = plug?.state === "plug_off" ? { zh: "現在沒有在充電，充電座那顆插座是關的", en: "it is not charging; the dock's plug is off" } : { zh: "現在沒有在充電", en: "it is not charging" };
+  else if (plugOffOrIdle) say = plug?.state === "plug_off" ? { zh: "充電座現在沒有在供電，那顆插座是關的", en: "the dock is not supplying power now; its plug is off" } : { zh: "充電座現在沒有在供電", en: "the dock is not supplying power now" };
   else if (plug?.state === "drawing") say = { zh: `充電座插座有在供電${wattsZh}，但不確定鴨子有沒有在充電（${WHY[why!]!.zh}）`, en: `the dock plug is supplying power${wattsEn}, but it is not certain the duck is charging (${WHY[why!]!.en})` };
   else say = { zh: `不知道有沒有在充電（${WHY[why!]!.zh}）`, en: `it is not known whether it is charging (${WHY[why!]!.en})` };
   return {
     data: {
       charging,
       ...(why ? { why } : {}),
-      judged_by: duck !== null ? "duck" : charging !== null ? "dock_plug" : null,
+      judged_by: duck !== null ? "duck" : null,
       plug: plug ? { state: plug.state, watts, age_s: plug.ageS, source: plug.source, ...(plug.why ? { why: plug.why } : {}) } : { state: "not_monitored" },
     },
     say,
