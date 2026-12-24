@@ -14,9 +14,9 @@ import { confirmLine, normalizeSpoken, type VoiceAction } from "./spoken.ts";
 // 記憶內容從來不經過這裡送到鴨子：這些句子由語音模型念出（聲音在鴨子的瀏覽器頁面播放），duck-link 上沒有任何文字欄位
 // （tests/duck-memory-honest.test.ts 的 canary 檢查）。
 
-/** 這一句（使用者的話）是不是要寫入記憶（記住、更正、忘記、全部忘記、把這件事記起來）。只用核心的固定 parser，不碰記憶檔。 */
+/** 這一句（使用者的話）是不是要寫入記憶（記住、更正、忘記、全部忘記、把這件事記起來；會被拒絕或說不清楚的也算，才不會沒有回應）。只用核心的固定 parser，不碰記憶檔。 */
 export function isMemoryWrite(text: string): boolean {
-  return refersToPrevious(text) || parseDuckMemoryText(text).some((s) => s.op === "remember" || s.op === "correct" || s.op === "forget" || s.op === "forget_all");
+  return refersToPrevious(text) || parseDuckMemoryText(text).some((s) => s.op === "remember" || s.op === "correct" || s.op === "forget" || s.op === "forget_all" || s.op === "rejected" || s.op === "unclear");
 }
 
 /** 沒有記住的原因（只有種類，不含內容）。none：這個 Nous 根本沒有記憶層（瀏覽器版、npm start）。 */
@@ -85,6 +85,7 @@ export const DUCK_SENTENCES = {
   claim: "還沒有保存。要保存，請等我問完，再說『確認記住』。",
   nothing: "沒有記住：我不知道要記哪一件事，請把要記的內容再說一次。",
   unclear: "沒有記住：我不確定要記什麼，請用一句話直接說。",
+  kinName: "沒有記住：要記家人的名字，請說『叫』，例如『我兒子叫』後面接名字。",
 } as const;
 
 /**

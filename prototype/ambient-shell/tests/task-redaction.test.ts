@@ -144,7 +144,7 @@ describe.skipIf(!realLockAvailable)("MEM-4a redaction across every outward chann
     expect(Object.values(titles(h.service.routeTarget("live")))).toEqual([PROTECTED_TITLE, PROTECTED_TITLE]);
     // Claude 有同意、本次人物是 George：兩個都看得到。
     expect(titles(CLAUDE)).toMatchObject({ [plain.task_id]: `整理${CANARY}`, [mem!.task.task_id]: "幫我規劃一週晚餐" });
-    // DUCK-MEM-2：同一刻鴨子終端的通話不沿用 Mac 選的 George：他的帶記憶任務是外殼。
+    // DUCK-MEM-2：同一刻鴨子終端的通話不沿用 Mac 上選的人：那個人的帶記憶任務是外殼。
     const onDuck = Object.fromEntries(tasksForTarget(app.store, h.service, CLAUDE, "duck").map(x => [x.task_id, x.title]));
     expect(onDuck).toMatchObject({ [mem!.task.task_id]: PROTECTED_TITLE });
     // 換成沒有選人：George 的帶記憶任務變外殼，一般任務仍可（全家共用的同意）。

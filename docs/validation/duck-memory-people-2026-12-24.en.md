@@ -6,7 +6,7 @@
 
 Date: 2026-12-24, Asia/Taipei. Branch: `claude/duck-memory-people` (merged with `main` `cab8efa`, which includes AIOS#172 and #173). Flag: same as DUCK-MEM-1, `duck` listed in `NOUS_MEMORY_ROUTES` together with `NOUS_DUCK=on`, **off by default**.
 
-**Verification level: fixtures / unit tests (run on a Mac).** No real voice model, speech recognition, microphone or speaker; never run with the real Nous.app and never run on the duck. The wiring in `server/nous.ts` is only type-checked and has no dedicated test. All people and content are fictional.
+**Verification level: fixtures / unit tests (run on a Mac).** No real voice model, speech recognition, microphone or speaker; never run with the real Nous.app and never run on the duck. For the wiring in `server/nous.ts`, a test with the real `startNous` checks that the page reaches the memory layer; the rest (the notice of a privacy mode change from the duck link) is only type-checked. All people and content are fictional.
 
 ## The user's decisions (2026-12-24)
 
@@ -22,7 +22,7 @@ Night mode also blocks memory, like guest mode. This was **not decided by the us
 
 | File | Content |
 |---|---|
-| `server/memory/service.ts` | Option `duckTerminal`: the duck terminal has its own current person, independent of the Mac's. Every new wake starts from household; a call rebuilt because the person or the memory changed keeps the same person. Operations that change data (correct, forget, revoke consent and so on) start a new epoch for both. Option `duckGate`: when the duck's privacy mode is not `normal`, or is not known yet, duck calls neither use nor write memory, and a card that is already open cannot be confirmed. Once a conversation has seen a privacy restriction, memory only returns at the next wake |
+| `server/memory/service.ts` | Option `duckTerminal`: the duck terminal has its own current person, independent of the Mac's. Every new wake starts from household; a call rebuilt because the person or the memory changed keeps the same person. Operations that change data (correct, forget, revoke consent and so on) start a new epoch for both. When the Mac and the duck each have a call, receipts, voice cards and candidates go back to their own call. Option `duckGate`: when the duck's privacy mode is not `normal`, or is not known yet, duck calls neither use nor write memory, and a card that is already open cannot be confirmed. Once a conversation has seen a privacy restriction, memory only returns at the next wake |
 | `server/memory/duck-parse.ts` (new) | Extra sentence forms the duck understands; everything else goes to the existing `parseMemoryText` (see the next table) |
 | `server/memory/live.ts` | Keeps the user's previous sentence (duck terminal only, in memory only) for "remember this" |
 | `server/memory/duck-voice.ts` | New fixed sentences; `duckMemoryGate` decides from the link status and the `privacy_mode` reported by the duck: a missing field is an old duck and works as usual; an unknown value counts as the strictest; no link or no `state` yet is "unknown" |
@@ -33,16 +33,28 @@ Night mode also blocks memory, like guest mode. This was **not decided by the us
 
 | Said next to the duck | Before | Now |
 |---|---|---|
-| 記住，我兒子是阿哲 (remember, my son is A-Zhe) | Refused as third-party talk | Saves 「我兒子是阿哲」 |
+| 記住，我兒子叫阿哲 (remember, my son's name is A-Zhe) | Saves 「兒子叫阿哲」 | Unchanged |
+| 記住，我兒子是阿哲 (remember, my son is A-Zhe) | Refused as third-party talk, without saying what to change | Still not saved, and the duck says to use 「叫」 ("is named") for a name (see "Names of family members" below) |
 | 記住，我是阿哲的爸爸 (remember, I am A-Zhe's dad) | Saved the fragment 「是阿哲的爸爸」 | Saves 「我是阿哲的爸爸」 |
-| 鴨子，記住… (Duck, remember…) | Treated as ordinary talk | Handled |
+| 鴨子，記住…／鴨子記住… (Duck, remember…) | Treated as ordinary talk | Handled |
+| 鴨子的充電座在客廳，記住 (the duck's dock is in the living room, remember) | Saves the sentence as said | Saves the sentence as said (the duck is the subject, not someone being called) |
 | 記起來，…／把這件事記下來：…／你要記得我… | Treated as ordinary talk | Handled |
 | 記住這件事 (remember this thing) | Took the words "this thing" as the content | Means the previous sentence |
-| 記住我兒子是醫生 (remember my son is a doctor) | Refused | Still refused (a fact about someone else, not a name) |
+| 「記住」, 「記一下」 or 「幫我記下來」 alone (remember / note it / note it down for me) | Not saved; 「幫我記下來」 was saved as the fragment 「幫我」 | Means the previous sentence (**on purpose**: same meaning as "remember this", also read back before confirming) |
+| (previous sentence is a question, such as 「晚餐吃什麼」, what's for dinner) 把這件事記起來 | — | Not saved; the user is asked to say the content directly. Question words count even without a question mark |
+| 我不喝茶，記住。把這件事記起來 (I don't drink tea, remember. Remember this) | — | Saves 「不喝茶」 and ignores the extra sentence; same in the other order |
+| 記住我兒子不喝牛奶 (remember my son doesn't drink milk) | Refused | Still refused (talk about someone else) |
+
+**Names of family members: what is accepted and what is blocked**
+
+- Accepted: 「阿哲是我兒子」 (A-Zhe is my son) and 「我兒子叫阿哲」 (`parse.ts` already accepted both), plus "my son's name is Bob" and "my son is named/called Bob".
+- Not accepted: 「我兒子是 X」 or "my son is X", whatever X is. The first version accepted any X of 2–4 Chinese characters, so 「我兒子是憂鬱症」 (my son is depression) and 「我鄰居是小偷」 (my neighbour is a thief) also opened a confirmation card. Rules cannot tell a name from an illness, so the whole form is refused and the user is asked to say 「叫」.
+- The refusal of sensitive data (`SENSITIVE` in `parse.ts`) **only blocks fixed words**: password, passcode, token, card number, account, bank, medical record, diagnosis, medical history, prescription, ID card, passport, health insurance card and so on, plus long digit runs. **It does not block names of illnesses.**
+- So 「記住我兒子有憂鬱症」 (remember my son has depression) still opens a confirmation card. It did so before this batch, also for typing and calls on the Mac, and this batch does not change it. Blocking it means changing the shared `parse.ts`, which affects the Mac; that is a separate decision.
 
 ## Tests
 
-`tests/duck-memory-people.test.ts` 30 tests and `tests/duck-memory-honest.test.ts` 18 tests, all passing.
+`tests/duck-memory-people.test.ts` 41 tests, `tests/duck-memory-honest.test.ts` 18 tests and `tests/duck-memory-wiring.test.ts` 2 tests, all passing.
 
 | Item | Result |
 |---|---|
@@ -53,12 +65,16 @@ Night mode also blocks memory, like guest mode. This was **not decided by the us
 | Previous sentence older than 30 seconds, or only the assistant spoke before: says it does not know which thing, saves nothing | Pass |
 | Switching to a privacy mode during a call: a call carrying memory is revoked; a call that has not used memory yet continues but can neither look up nor remember, and says why; after switching back the same conversation still has no memory, and it returns at the next wake; the Mac is unaffected | Pass |
 | Privacy mode unknown (no link, no `state` yet, or only a `state` from the previous connection): memory stays off and the reason is spoken, without ending the call. "Usable once received, not after disconnecting" is checked with the real hub and a mock duck | Pass |
+| Typing on the Mac interleaved with a duck call (the next one is sent before the previous one finishes): each saves under its own person and gets its own answer | Pass |
+| One call on the Mac and one on the duck: clicking a card on the Mac answers only the Mac's call and the duck stays silent; the duck's own card is unaffected | Pass |
+| With the real `startNous`: for a call started from the duck page, the page reaches `MemoryService` (task titles and memory binding); another page, or `duck` not listed, is not treated as the duck | Pass |
+| Voice comparison: a voice is compared with the current person of the page that heard it (`IdentityService`, fake memory layer) | Pass |
 | Sentence forms: every row above, secrets and third-party talk still refused, ordinary talk parsed exactly as before | Pass |
 | Without `duckTerminal` (flag off): one current person for the whole of Nous, as before | Pass |
 
 `duck-memory-honest.test.ts` now runs with the new person rule, so the expected question changed from "under Amy" to "for the household".
 
-Full suite (Mac, `TZ=UTC`): `npm run typecheck` passes; `npx vitest run` after merging `main` `cab8efa` has 4011 tests passed, 4 skipped, no failures (run as three parallel shards); before the merge it was 3988 passed, 5 skipped. Before the privacy mode rules reached their current form there were two earlier runs with scattered failures: 1 in the first (`live-route.test.ts`, message arrival order) and 3 timeouts in the second (`memory-store.test.ts`, `memory-work-summary.test.ts`). All 4 passed when run on their own; the two files that timed out took the same time as the version before the change (`ffd825a`) when run side by side, so the likely cause is other work on this Mac at the time. The existing `task-redaction.test.ts` was also updated: it compares the wiring in `app.ts` word for word, which now has a `page` argument; it also gained a check that a duck call does not see task titles of the person picked on the Mac.
+Full suite (Mac, `TZ=UTC`): `npm run typecheck` passes; `npx vitest run` after merging `main` `cab8efa` and the changes from the independent review has 4025 tests passed, 4 skipped, no failures (run as three parallel shards). While another full test run was going on this Mac, the same version had 7 timeouts; one of them also timed out with the unmodified `cab8efa` run side by side, and everything passed once the other run had finished. Before the privacy mode rules reached their current form there were two earlier runs with scattered failures: 1 in the first (`live-route.test.ts`, message arrival order) and 3 timeouts in the second (`memory-store.test.ts`, `memory-work-summary.test.ts`). All 4 passed when run on their own; the two files that timed out took the same time as the version before the change (`ffd825a`) when run side by side, so the likely cause is other work on this Mac at the time. The existing `task-redaction.test.ts` was also updated: it compares the wiring in `app.ts` word for word, which now has a `page` argument; it also gained a check that a duck call does not see task titles of the person picked on the Mac.
 
 ## Known limits and what was not done
 
@@ -67,7 +83,9 @@ Full suite (Mac, `TZ=UTC`): `npm run typecheck` passes; `npx vitest run` after m
 - Memory already sent to the voice model cannot be taken back. Switching to a privacy mode ends that call and starts it again, but what was sent has been sent.
 - While the duck is disconnected, conversations next to it cannot use memory; this returns once it reconnects and a `state` arrives.
 - The other effects of guest mode (no identity recognition, no looking for people, not entering bedrooms) are not part of this batch, so the fixed sentence only says that this conversation can't use memory.
-- Sentences such as 「我兒子是小王子」 (my son is a little prince) look like a name and may be accepted. The question reads the whole sentence, and the user decides whether to confirm.
+- Sentences such as 「我兒子叫計程車」 (my son is calling a taxi) are not about a name but are accepted (`parse.ts` already did). The question reads the whole sentence, and the user decides whether to confirm.
+- Question words err on the side of blocking: something like 「誰來都可以」 (anyone may come) is not a question, but the user is still asked to say the content directly.
+- 「記住。我不喝茶」 (remember, a pause, then the content) does not take the following sentence as the content; the duck says it does not know which thing to remember.
 - Things with a date ("dentist at three tomorrow afternoon") are stored as ordinary content and are not deleted once they have passed.
 - "Look up a name on its own first" is only a rule given to the model; it was not checked with a real model.
 

@@ -1,0 +1,90 @@
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MemoryService } from "../server/memory/service.ts";
+import { startNous, type NousHandle } from "../server/nous.ts";
+import { realLockAvailable, testLockProvider } from "./fixtures/memory-lock.ts";
+import { fakeBox } from "./fixtures/memory-service.ts";
+
+// DUCK-MEM-2：startNous 的接線。通話所在的頁面（鴨子終端）要一路傳到真的 MemoryService，任務標題才會看鴨子那一份本次人物。
+// 驗證層級：真的 startNous 與 HTTP；OpenAI 的連線用假的 fetch 擋掉（一律失敗），沒有語音模型、沒有鴨子。
+
+let core: NousHandle | null = null;
+let root: string | null = null;
+const streams: AbortController[] = [];
+afterEach(async () => {
+  for (const s of streams.splice(0)) s.abort();
+  await core?.close();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  if (root) rmSync(root, { recursive: true, force: true });
+  core = root = null;
+});
+
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((r) => probe.listen(0, "127.0.0.1", r));
+  const { port } = probe.address() as AddressInfo;
+  await new Promise((r) => probe.close(r));
+  return port;
+}
+
+async function boot(routes: string) {
+  const real = globalThis.fetch;
+  const outside: string[] = [];
+  vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (/^http:\/\/(?:localhost|127\.0\.0\.1):/.test(url)) return real(input, init);
+    outside.push(url);
+    return new Response("{}", { status: 401 });
+  });
+  const titles = vi.spyOn(MemoryService.prototype, "taskTitleFilter");
+  const voices = vi.spyOn(MemoryService.prototype, "openVoice");
+  root = mkdtempSync(join(tmpdir(), "nous-duck-wiring-"));
+  core = await startNous({
+    envFile: null, dataDir: join(root, "data"), distDir: join(root, "no-dist"), fallbackPort: true, log: () => {},
+    overrides: { NOUS_CONFIG_DIR: join(root, "config"), NOUS_PROVIDER: "mock", PORT: String(await freePort()), NOUS_CAMERA: "off", NOUS_WAKE: "off", OPENAI_API_KEY: "fixture-not-a-real-key", NOUS_REALTIME_ROUTE: "api_key", NOUS_DUCK: "on", NOUS_MEMORY_ROUTES: routes },
+    memory: { dir: join(root, "memory"), secretBox: fakeBox(randomBytes(32)), confirm: async () => false },
+    tasks: { secretBox: fakeBox(randomBytes(32)), confirmDeleteBackups: async () => false, lockProvider: testLockProvider },
+  });
+  const post = (path: string, page: string, body: unknown) => fetch(`${core!.url}${path}`, { method: "POST", headers: { "content-type": "application/json", "x-nous-terminal": page }, body: JSON.stringify(body) });
+  /** 從這個頁面開始一通語音（連線會被假的 OpenAI 拒絕；指示在那之前就組好了）。 */
+  const callFrom = async (page: string) => {
+    titles.mockClear();
+    voices.mockClear();
+    // 頁面的 SSE 串流：有它才會有這通的記憶 binding。
+    const controller = new AbortController();
+    streams.push(controller);
+    const reader = (await fetch(`${core!.url}/api/events?terminal=${page}`, { signal: controller.signal })).body!.getReader();
+    let hello = "";
+    while (!/"client_id":"[^"]+"/.test(hello)) hello += new TextDecoder().decode((await reader.read()).value);
+    const client_id = /"client_id":"([^"]+)"/.exec(hello)![1];
+    const start = await (await post("/api/realtime/start", page, { source: "user", client_id })).json() as { ok: boolean; session_id: string; owner: string };
+    expect(start.ok).toBe(true);
+    await post("/api/realtime/call", page, { sdp: "v=0 offer", session_id: start.session_id, owner: start.owner });
+    return { pages: titles.mock.calls.map(([, page]) => page), screenless: voices.mock.calls.map(([, o]) => o.screenless === true) };
+  };
+  return { callFrom, outside };
+}
+
+describe.skipIf(!realLockAvailable)("DUCK-MEM-2 startNous passes the page of the call down to MemoryService", () => {
+  it("the duck terminal's call asks for task titles as the duck page and opens memory as the duck; another page does not", async () => {
+    const { callFrom, outside } = await boot("duck,api_key");
+    const duck = await callFrom("duck");
+    expect(duck.pages.length).toBeGreaterThan(0);
+    expect(new Set(duck.pages)).toEqual(new Set(["duck"]));
+    expect(duck.screenless).toEqual([true]);
+    const other = await callFrom("rpi4");
+    expect(new Set(other.pages)).toEqual(new Set(["rpi4"]));
+    expect(other.screenless).toEqual([false]);
+    expect(outside.every((url) => url.startsWith("https://api.openai.com/"))).toBe(true);
+  });
+
+  it("with duck not listed in NOUS_MEMORY_ROUTES the duck page's call is an ordinary call", async () => {
+    const { callFrom } = await boot("api_key");
+    expect((await callFrom("duck")).screenless).toEqual([false]);
+  });
+});

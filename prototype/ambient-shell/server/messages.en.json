@@ -983,6 +983,7 @@
   "沒有保存：這次沒有寫進記憶，等一下再說一次。": "Not saved: nothing was written to memory this time; please say it again in a moment.",
   "沒有記住：我不知道要記哪一件事，請把要記的內容再說一次。": "Not remembered: I don't know which thing you mean; please say what to remember.",
   "沒有記住：我不確定要記什麼，請用一句話直接說。": "Not remembered: I'm not sure what to remember; please say it directly in one sentence.",
+  "沒有記住：要記家人的名字，請說『叫』，例如『我兒子叫』後面接名字。": "Not remembered: to save a family member's name, say it as a name, for example “my son's name is” followed by the name.",
   "沒有記住（內容不清楚）": "Not remembered (unclear content)",
   "鴨子開了隱私限制，這段對話不能用記憶。": "The duck has a privacy restriction on, so this conversation can't use memory.",
   "還沒收到鴨子的隱私設定，先不用記憶，等一下再說一次。": "I haven't received the duck's privacy setting yet, so memory is off for now; please say it again in a moment.",

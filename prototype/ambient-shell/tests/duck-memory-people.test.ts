@@ -11,7 +11,7 @@ import { buildRealtimeInstructions, SCREENLESS_RECALL_NAME_RULE } from "../serve
 import { advance, DUCK, facts, hear, line, readLast, refused, rememberOnDuck, say, startCall, typedContext } from "./fixtures/duck-memory.ts";
 import { rig } from "./fixtures/duck-rig.ts";
 import { realLockAvailable } from "./fixtures/memory-lock.ts";
-import { CLAUDE, CODEX, enable, harness, type Harness } from "./fixtures/memory-service.ts";
+import { CLAUDE, CODEX, enable, harness, OPENAI_RT, type Harness } from "./fixtures/memory-service.ts";
 
 // DUCK-MEM-2（NOUS_MEMORY_ROUTES 列出 duck）：鴨子旁邊的本次人物、多認得的句型、「把這件事記起來」與隱私模式。
 // 驗證層級：fixture（真 AES-GCM 快照與檔案鎖、假時鐘、假通話）；沒有真的語音模型、辨識、鴨子或 Nous.app。人物與內容全部虛構。
@@ -50,10 +50,13 @@ describe("DUCK-MEM-2 sentences the duck also understands", () => {
   it.each([
     ["請記住，阿哲是我兒子", ["remember=阿哲是我兒子"]],
     ["鴨子，記住阿哲是我兒子", ["remember=阿哲是我兒子"]],
-    ["請記住，我兒子是阿哲", ["remember=我兒子是阿哲"]],
-    ["我兒子是阿哲，記住", ["remember=我兒子是阿哲"]],
+    ["請記住，我兒子叫阿哲", ["remember=兒子叫阿哲"]],
     ["記住我的女兒叫小美", ["remember=我的女兒叫小美"]],
-    ["Remember, my son is Bob", ["remember=my son is Bob"]],
+    ["Remember, my son's name is Bob", ["remember=my son's name is Bob"]],
+    ["Nous, remember my son is called Bob", ["remember=my son is called Bob"]],
+    ["鴨子記住我不喝咖啡", ["remember=不喝咖啡"]],
+    ["Nous 幫我記下來：我不喝咖啡", ["remember=不喝咖啡"]],
+    ["鴨子把這件事記下來：我不喝咖啡", ["remember=不喝咖啡"]],
     ["請記住，我是阿哲的爸爸", ["remember=我是阿哲的爸爸"]],
     ["記起來，我週末不用叫我起床", ["remember=週末不用叫我起床"]],
     ["把這件事記下來：週末不用叫我起床", ["remember=週末不用叫我起床"]],
@@ -66,7 +69,7 @@ describe("DUCK-MEM-2 sentences the duck also understands", () => {
   });
 
   it("still refuses what is not a name, third-party facts and secrets (also through 「把這件事記起來」)", () => {
-    for (const text of ["記住我兒子是醫生", "記住我兒子是左撇子", "記住我兒子不喝牛奶", "Remember my son is sick", "我兒子不喝牛奶\n把這件事記起來"]) expect(brief(text).at(-1), text).toBe("rejected:third_party");
+    for (const text of ["記住我兒子不喝牛奶", "我兒子不喝牛奶\n把這件事記起來"]) expect(brief(text).at(-1), text).toBe("rejected:third_party");
     expect(brief("我的密碼是 hunter2\n把這件事記起來").at(-1)).toBe("rejected:sensitive");
   });
 
@@ -75,7 +78,41 @@ describe("DUCK-MEM-2 sentences the duck also understands", () => {
       expect(refersToPrevious(text), text).toBe(true);
       expect(brief(text), text).toEqual(["unclear:empty="]);
     }
-    expect(brief("記住我不喝茶\n把這件事記起來")).toEqual(["remember=不喝茶", "unclear:empty="]);
+  });
+
+  it("「我兒子是 X」 is never stored: a name cannot be told from an illness or an accusation, so the duck asks for 「我兒子叫 X」", () => {
+    for (const text of ["記住我兒子是阿哲", "我兒子是阿哲，記住", "我兒子是阿哲\n把這件事記起來", "記住我兒子是憂鬱症", "記住，我的女兒是白血病", "記住我鄰居是小偷", "記住我朋友是Gay", "記住我兒子是ADHD", "Remember my son is Autistic", "Remember, my son is Bob"]) {
+      expect(brief(text).at(-1), text).toBe("unclear:kin_name=");
+      expect(isMemoryWrite(text), text).toBe(true);
+    }
+  });
+
+  it("鴨子／Nous as the subject of the sentence is kept word for word", () => {
+    expect(brief("鴨子的充電座在客廳，記住")).toEqual(["remember=鴨子的充電座在客廳"]);
+    expect(brief("鴨子的充電座在客廳\n把這件事記起來")).toEqual(["chat", "remember=鴨子的充電座在客廳"]);
+    expect(brief("鴨子、貓和魚都是我養的，記住")).toEqual(["remember=鴨子、貓和魚都是我養的"]);
+    expect(brief("小鴨 在客廳充電\n記住")).toEqual(["chat", "remember=小鴨 在客廳充電"]);
+    for (const text of ["Nous 的設定在書房，記住", "鴨子記住了我的名字", "鴨子忘記了我的名字", "Nous is in the study"]) expect(parseDuckMemoryText(text), text).toEqual(parseMemoryText(text));
+  });
+
+  it("「把這件事記起來」 after a question (speech has no question mark) is not stored", () => {
+    for (const text of ["晚餐吃什麼", "明天幾點開會", "他是誰", "你要不要喝茶", "這樣好不好", "what time is dinner"]) expect(brief(`${text}\n把這件事記起來`).at(-1), text).toMatch(/^unclear:question=/);
+    expect(brief("明天幾點開會，把這件事記起來")).toEqual(["unclear:question=明天幾點開會"]);
+    expect(brief("我不喝咖啡。你呢？把這件事記起來").at(-1)).toMatch(/^unclear:question=/);
+  });
+
+  it("a bare 「記住」「記一下」「幫我記下來」 also means the previous sentence (on purpose)", () => {
+    for (const text of ["記住", "記一下", "幫我記下來", "鴨子記住"]) {
+      expect(refersToPrevious(text), text).toBe(true);
+      expect(brief(text), text).toEqual(["unclear:empty="]);
+      expect(brief(`我不喝咖啡\n${text}`), text).toEqual(["chat", "remember=不喝咖啡"]);
+    }
+  });
+
+  it("a leftover 「把這件事記起來」 does not throw away the content said in the same breath, in either order", () => {
+    expect(brief("我不喝茶，記住。把這件事記起來")).toEqual(["remember=不喝茶"]);
+    expect(brief("把這件事記起來。我不喝茶，記住")).toEqual(["remember=不喝茶"]);
+    expect(parseDuckMemoryText("把這件事記起來。我不喝茶，記住。關燈").map(s => s.part)).toEqual([0, 1]);
   });
 
   it("ordinary talk and the existing sentences parse exactly as before", () => {
@@ -192,6 +229,63 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-2 「把這件事記起來」 mean
     expect(live.call.spoken().at(-1)).toBe(line(DUCK_SENTENCES.nothing));
     expect(live.call.openCards()).toEqual([]);
     expect(await facts(h, null)).toEqual([]);
+  });
+});
+
+describe.skipIf(!realLockAvailable)("DUCK-MEM-2 the Mac and the duck at the same time", () => {
+  it("typing on the Mac and talking to the duck interleaved: each keeps its own person and its own answer", async () => {
+    const h = make();
+    await enable(h, "Amy", [CLAUDE, CODEX]);
+    const live = await startCall(h);
+    // 不等前一個完成就送下一個：打字與通話在同一個互斥佇列裡交錯。
+    const typed: Promise<unknown>[] = [];
+    typed.push(h.turn("記住，我不吃香菜"));
+    live.binding.onUserFinal("記住，我不喝咖啡", h.clock.now);
+    typed.push(h.turn("記住，我怕冷"), h.call({ op: "status" }));
+    await Promise.all([...typed, live.binding.idle()]);
+    expect(live.call.spoken()).toEqual([line("要記住：不喝咖啡，記在全家共用。請說『確認記住』。")]);
+    advance(h, 2500);
+    readLast(live.binding, live.call, h);
+    advance(h, 2000);
+    const more = h.turn("記住，我喜歡安靜");
+    live.binding.onUserFinal("確認記住", h.clock.now);
+    await Promise.all([more, live.binding.idle(), h.turn("記住，我週末晚起")]);
+    expect(live.call.spoken().at(-1)).toBe(line("已記住。"));
+    const all = await facts(h);
+    expect(all.map(f => f.text).sort()).toEqual(["不吃香菜", "怕冷", "喜歡安靜", "週末晚起"].sort());
+    expect((await facts(h, null)).map(f => f.text)).toEqual(["不喝咖啡"]);
+    expect(await macPerson(h)).toBe("Amy");
+  });
+
+  it("one call on the Mac and one on the duck: a card clicked on the Mac answers the Mac's call, the duck says nothing", async () => {
+    const h = make({ apiKey: OPENAI_RT, release: { api_key: true } });
+    // 只有 api_key 路徑（鴨子用）有同意：Mac 的 live 通話只出畫面卡，所以兩通會同時處理記憶。
+    await enable(h, null, [CLAUDE, OPENAI_RT]);
+    const mac = await startCall(h, { page: "main" });
+    const duck = await startCall(h, { route: "api_key" });
+    expect([mac.active, duck.active]).toEqual([false, true]);
+    await say(mac.binding, "記住，我不吃香菜", h);
+    await say(duck.binding, "記住，我不喝咖啡", h);
+    // 鴨子開了自己的卡，Mac 的卡還在。
+    expect(mac.call.openCards()).toHaveLength(1);
+    const before = duck.call.spoken().length;
+    const answer = await h.call({ op: "card_answer", card: mac.call.openCards()[0], choice: "confirm" });
+    expect((answer.receipts as { status: string }[]).map(r => r.status)).toEqual(["saved"]);
+    expect(duck.call.spoken()).toHaveLength(before);
+    expect(mac.call.events).toContainEqual(expect.objectContaining({ kind: "memory_notice", message: "已記住。" }));
+    // 鴨子自己的那張照常確認。
+    await confirm(duck, h);
+    expect(duck.call.spoken().at(-1)).toBe(line("已記住。"));
+    expect((await facts(h, null)).map(f => f.text).sort()).toEqual(["不吃香菜", "不喝咖啡"].sort());
+  });
+
+  it("says how to give a name when it hears 「我兒子是 X」", async () => {
+    const h = make();
+    await enable(h, null, [CLAUDE, CODEX]);
+    const live = await startCall(h);
+    await say(live.binding, "記住，我兒子是阿哲", h);
+    expect(live.call.spoken()).toEqual([line(DUCK_SENTENCES.kinName)]);
+    expect(live.call.openCards()).toEqual([]);
   });
 });
 

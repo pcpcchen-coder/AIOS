@@ -21,7 +21,8 @@ export type ParsedSegment =
    */
   | { op: "unselect"; part: number; text: string }
   | { op: "rejected"; part: number; reason: "third_party" | "quote" | "hypothetical" | "joke" | "sensitive" }
-  | { op: "unclear"; part: number; reason: "question" | "uncertain" | "too_long" | "empty" | "about_assistant"; value: string }
+  /** kin_name：只有 duck-parse.ts 會產生（「我兒子是 X」，分不出 X 是不是名字）。 */
+  | { op: "unclear"; part: number; reason: "question" | "uncertain" | "too_long" | "empty" | "about_assistant" | "kin_name"; value: string }
   | { op: "temporary"; part: number; text: string }
   | { op: "chat"; part: number; text: string };
 
