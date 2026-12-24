@@ -55,6 +55,8 @@ import { MemoryService, type MemoryConfirmFn, type MemoryIdentityHooks } from ".
 import { MemoryStore, type MemorySecretBox } from "./memory/store.ts";
 import { claudeAccountKey, codexTarget, openaiRealtimeTarget } from "./providers.ts";
 import { MemoryBoundary } from "./memory/boundary.ts";
+import { DuckNoMemoryPort } from "./memory/duck-no-memory.ts";
+import type { LiveMemoryPort } from "./memory/live.ts";
 import { SealedVault, VaultError, type VaultFailure } from "./sealed-vault.ts";
 import type { MemoryLockProvider } from "./memory/store.ts";
 import { createTaskIpc } from "./task-ipc.ts";
@@ -379,6 +381,10 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // PRO-2：CAL-1 有註冊時，認出行程擁有者（George）才說今天的行程（核心自己讀，不經模型）。
   const calendarReader = calendarReaderFrom(ail?.registry);
   const proactive = new ProactiveBriefing({ settings: proactiveSettings, log: new ProactiveDailyLog({ dir: config.configDir, log }), weather, calendar: calendarReader, logLine: log });
+  // DUCK-MEM-1：NOUS_MEMORY_ROUTES 列出 duck（而且 NOUS_DUCK 打開）時，鴨子終端頁面的通話是「沒有畫面」：記憶的結果照實念出、
+  // 沒有記憶時模型不能說記住了（server/memory/duck-voice.ts）。沒列出時一律 false，兩條路徑和之前一個位元組都不差。
+  const duckMemoryHonest = config.memoryRoutes.duck && config.duck.enabled;
+  const duckScreenless = (page: string | undefined): boolean => duckMemoryHonest && page === config.duck.terminal;
   const realtime = new RealtimeBridge({
     apiKey: config.openaiApiKey,
     model: config.realtimeModel,
@@ -390,7 +396,10 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     ...(ail ? { integrations: (locale: Locale, page?: string) => ail.registry.functionSpecs("api_key", locale, page) } : {}),
     ...(calendarReader ? { calendarBriefing: true } : {}),
     night: () => dayNight.coreMode() === "night",
+    ...(duckMemoryHonest ? { screenlessPage: duckScreenless } : {}),
   });
+  /** DUCK-MEM-1：鴨子終端、沒有記憶 binding 時（只有 ChatGPT 方案路徑；API key 路徑沒有旁路就聽不到逐字稿）。 */
+  const duckNoMemory = (ctx: SessionContext): LiveMemoryPort | null => duckScreenless(ctx.page) ? new DuckNoMemoryPort({ now: ctx.now, ...(ctx.locale ? { locale: ctx.locale } : {}) }) : null;
   const liveCaps = () => ({ webSearch: true, mcp: [], taskWebSearch: config.taskWebSearch, home: home.available, ...(ail ? { integrations: (locale: Locale, page?: string) => ail.registry.functionSpecs("live", locale, page) } : {}) });
   // MEM-2：ChatGPT 方案即時語音的記憶同意鍵（provider codex，獨立於 chatgpt）；沒有 Codex 登入時為 null。
   const liveTarget = () => codexTarget(codexAuth.accountSubject());
@@ -409,6 +418,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
       memory: !!memoryOn,
       calendarBriefing: !!calendarReader,
       night: dayNight.coreMode() === "night",
+      ...(duckScreenless(ctx.page) ? { screenlessMemory: true } : {}),
     }, ctx.locale),
     // PRO-2：行程問句的回答（核心從 sideband 聽）。
     followUp: (sessionId: string) => proactive.followUp(sessionId),
@@ -417,7 +427,10 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
       new LiveToolCaller({ locale: ctx.locale, responses: codex, caps: () => ({ ...liveCaps(), memory: !!mem }), host: ctx.host, tasks: ctx.tasks, approval: ctx.approval, now: ctx.now, log, ...(mem ? { memory: mem } : {}), ...(voice ? { voice } : {}), ...(ail ? { integrations: { dispatcher: ail.dispatcher, sessionId: ctx.sessionId, ...(ctx.page ? { page: ctx.page } : {}) } } : {}) }),
     // MEM-2：每通通話一個記憶 binding（server/memory/live.ts）；瀏覽器版沒有記憶層。
     // MEM-3：頁面的確認卡（MCP、家電）開著時不開語音記憶卡（兩條路徑一致）。
-    ...(options.memory ? { memory: (ctx: SessionContext) => memory?.openLive({ lookToTalk: !!ctx.lookToTalk, rebuild: !!ctx.rebuild, now: ctx.now, locale: ctx.locale, approvalOpen: () => ctx.approval().open, page: ctx.page }) ?? null } : {}),
+    // DUCK-MEM-1：鴨子終端的通話帶 screenless；沒有記憶層（瀏覽器版）時鴨子終端改用 DuckNoMemoryPort（只照實說記不了）。
+    ...(options.memory
+      ? { memory: (ctx: SessionContext) => memory?.openLive({ lookToTalk: !!ctx.lookToTalk, rebuild: !!ctx.rebuild, now: ctx.now, locale: ctx.locale, approvalOpen: () => ctx.approval().open, page: ctx.page, ...(duckScreenless(ctx.page) ? { screenless: true } : {}) }) ?? duckNoMemory(ctx) }
+      : duckMemoryHonest ? { memory: duckNoMemory } : {}),
     // 看著說話的問候（ID-02）：頁面只帶互動 ID，短句由家人辨識的核心決策組成；瀏覽器版（沒有 identity）一律「我在」。
     greeting: liveGreetingSource(() => identity, greetings, proactive),
     palmQuietDelegation: config.palmQuietDelegation,
@@ -429,7 +442,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   const apiKeyMemoryReleased = config.memoryRoutes.api_key;
   const apiKeyTarget = () => (apiKeyMemoryReleased ? openaiRealtimeTarget(config.openaiApiKey) : null);
   const apiKeyRoute = new ApiKeyRoute(realtime, !!config.openaiApiKey, config.realtimeVoice, {
-    ...(options.memory ? { memory: (ctx: SessionContext) => memory?.openVoice("api_key", { lookToTalk: !!ctx.lookToTalk, rebuild: !!ctx.rebuild, now: ctx.now, locale: ctx.locale, approvalOpen: () => ctx.approval().open, page: ctx.page }) ?? null } : {}),
+    ...(options.memory ? { memory: (ctx: SessionContext) => memory?.openVoice("api_key", { lookToTalk: !!ctx.lookToTalk, rebuild: !!ctx.rebuild, now: ctx.now, locale: ctx.locale, approvalOpen: () => ctx.approval().open, page: ctx.page, ...(duckScreenless(ctx.page) ? { screenless: true } : {}) }) ?? null } : {}),
     log,
     followUp: (sessionId: string) => proactive.followUp(sessionId),
     ...(duckCalls ? { calls: duckCalls } : {}),
