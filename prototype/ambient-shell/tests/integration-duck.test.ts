@@ -251,14 +251,34 @@ describe("能力 unsupported 要如實回報", () => {
     expect(r.duck.received).toHaveLength(0);
   });
 
-  it("沒有足底開關（walk unsupported）：walk 與 go_to 都不送", async () => {
-    r = await rig({ duck: { capabilities: { walk: { status: "unsupported", reason: "feet switches not wired" } } } });
-    for (const [tool, args] of [[DUCK_TOOL.walk, { duration_s: 1 }], [DUCK_TOOL.goTo, { place: "dock" }], [DUCK_TOOL.returnHome, {}]] as const) {
+  it("拆腿版（walk unsupported）：walk 不送", async () => {
+    r = await rig({ duck: { capabilities: { walk: { status: "unsupported", reason: "no biped gait on the legless body" } } } });
+    const walk = await r.adapter.execute(DUCK_TOOL.walk, { duration_s: 1 }, ctx());
+    expect(walk.status).toBe("refused");
+    expect(data(walk).capability).toBe("walk");
+    expect(r.duck.received).toHaveLength(0);
+  });
+
+  it.each([[DUCK_TOOL.goTo, { place: "living_room" }, "go_to"], [DUCK_TOOL.returnHome, {}, "return_home"]] as const)("拆腿版：%s 用履帶走，不因為沒有 walk 就擋下", async (tool, args, action) => {
+    r = await rig({ duck: { capabilities: { walk: { status: "unsupported", reason: "no biped gait on the legless body" } } } });
+    expect((await r.adapter.execute(tool, args, ctx())).status).toBe("confirmed");
+    expect(r.duck.received.map((c) => c.action)).toEqual([action]);
+  });
+
+  it.each([
+    ["degraded", "place list only; voice go_to/return_home are off", { detail: "navigation_off" }, "用說的出發還沒打開"],
+    ["unsupported", "voice go_to and the place list are both off", { detail: "navigation_off" }, "用說的出發還沒打開"],
+    ["unsupported", "voice go_to and the place list are both off", { detail: "x", cause: "navigation_off" }, "用說的出發還沒打開"],
+    ["mock", undefined, { detail: "something else" }, "現在不能自己走過去"],
+  ] as const)("navigation 是 %s（%s）時叫它去某處：由鴨子回答，說出真的原因", async (status, reason, ack, text) => {
+    r = await rig({ duck: { capabilities: { navigation: { status, ...(reason ? { reason } : {}) } }, rejectWith: (c) => (c.action === "go_to" || c.action === "return_home" ? { reason: "unsupported", ...ack } : null) } });
+    for (const [tool, args] of [[DUCK_TOOL.goTo, { place: "living_room" }], [DUCK_TOOL.returnHome, {}]] as const) {
       const result = await r.adapter.execute(tool, args, ctx());
       expect(result.status, tool).toBe("refused");
-      expect(data(result).capability, tool).toBe("walk");
+      expect(result.message, tool).toContain(text);
+      expect(result.message, tool).not.toContain("硬體沒裝");
+      expect(data(result).detail, tool).toContain(ack.detail);
     }
-    expect(r.duck.received).toHaveLength(0);
   });
 
   it("能力中途變成 unsupported（capability_changed）之後也不送", async () => {

@@ -698,6 +698,17 @@ export class DuckAdapter implements IntegrationAdapter {
     };
     const refuse = (message: string) => toolResult("refused", this.mock ? `${DUCK_TEXT.mockPrefix}${message}` : message, { reason: "invalid_arguments", data: { sent: false, ...(this.mock ? { mock: true } : {}) } });
 
+    // go_to、return_home：不看手上的能力清單，一律由鴨子的 ack 說能不能出發。navigation 是 degraded 時可能只開了地點清單，
+    // unsupported 時手上也分不出是沒打開還是真的不會；ack 的 cause／detail 才是原因。
+    const departure: Pick<CommandSpec, "skipCapabilityCheck" | "onRejected"> = {
+      skipCapabilityCheck: true,
+      onRejected: (ack, snap) => {
+        if (ack.reason !== "unsupported") return null;
+        const off = (ack as AckMessage & { cause?: unknown }).cause === "navigation_off" || (ack.detail ?? "").includes("navigation_off");
+        return { ...this.wrap("refused", off ? DUCK_TEXT.departureOff : DUCK_TEXT.departureUnsupported, snap, { duck_reason: "unsupported", ...(ack.detail ? { detail: ack.detail } : {}) }), reason: "unavailable" as const };
+      },
+    };
+
     switch (toolId) {
       case DUCK_TOOL.status:
         return this.status(base);
@@ -810,7 +821,7 @@ export class DuckAdapter implements IntegrationAdapter {
         if (!NAME.test(place)) return refuse(DUCK_TEXT.badName);
         // DUCK-8：複誦用的名稱（使用者在 Nous 本機設定的第一個叫法）放 data.place_name；message 照慣例是不含使用者內容的固定句。
         const placeName = this.places?.spokenName(place) ?? null;
-        const result = this.trackMission(await run({ action: "go_to", params: { place }, ttlMs: 5_000, ackTimeoutMs: this.timing.navAckTimeoutMs ?? NAV_ACK_TIMEOUT_MS, readback: (c) => navReadback(c, { confirmed: DUCK_TEXT.missionStarted }) }), "go_to", place);
+        const result = this.trackMission(await run({ action: "go_to", params: { place }, ttlMs: 5_000, ...departure, ackTimeoutMs: this.timing.navAckTimeoutMs ?? NAV_ACK_TIMEOUT_MS, readback: (c) => navReadback(c, { confirmed: DUCK_TEXT.missionStarted }) }), "go_to", place);
         return result.status === "confirmed" && placeName ? { ...result, data: { ...(result.data ?? {}), place_name: placeName } } : result;
       }
       case DUCK_TOOL.findPerson: {
@@ -818,7 +829,7 @@ export class DuckAdapter implements IntegrationAdapter {
         return run({ action: "find_person", params: given(args, ["person"]), ttlMs: 5_000, readback: (c) => missionReadback(c, { confirmed: DUCK_TEXT.findStarted }) });
       }
       case DUCK_TOOL.returnHome:
-        return this.trackMission(await run({ action: "return_home", ttlMs: 5_000, ackTimeoutMs: this.timing.navAckTimeoutMs ?? NAV_ACK_TIMEOUT_MS, readback: (c) => navReadback(c, { confirmed: DUCK_TEXT.homeStarted }) }), "return_home", null);
+        return this.trackMission(await run({ action: "return_home", ttlMs: 5_000, ...departure, ackTimeoutMs: this.timing.navAckTimeoutMs ?? NAV_ACK_TIMEOUT_MS, readback: (c) => navReadback(c, { confirmed: DUCK_TEXT.homeStarted }) }), "return_home", null);
       case DUCK_TOOL.followMe:
         return run({ action: "follow_me", params: { target: "speaker", ...given(args, ["distance_m"]) }, ttlMs: 5_000, readback: (c) => missionReadback(c, { confirmed: DUCK_TEXT.followStarted }) });
       case DUCK_TOOL.cancelMission:
