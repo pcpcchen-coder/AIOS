@@ -7,7 +7,7 @@ import type { CodexAuth } from "../server/codex-auth.ts";
 import { CodexError, CodexResponses, type CodexFailure, type CodexTurn } from "../server/codex-responses.ts";
 import { loadConfig } from "../server/config.ts";
 import { AUTONOMY_SYSTEM, createDecide, optionsFor, parseChoice, requestFor } from "../server/duck/autonomy/decide.ts";
-import { COOLDOWN_MS, EVENTS_PER_HOUR, gate, privacyOf, QUOTA_PAUSE_MS, QUOTA_STOP_PCT, ROUNDS_PER_DAY, STATE_STALE_MS, TICK_MS, type GateInput } from "../server/duck/autonomy/gate.ts";
+import { COOLDOWN_MS, EVENTS_PER_HOUR, gate, QUOTA_PAUSE_MS, QUOTA_STOP_PCT, ROUNDS_PER_DAY, STATE_STALE_MS, TICK_MS, type GateInput } from "../server/duck/autonomy/gate.ts";
 import { AUTONOMY_LOG_FILE, AutonomyLog, dailyStats, parseAutonomyLog, RECORD_KEYS, type AutonomyRecord } from "../server/duck/autonomy/log.ts";
 import { SAY_PER_DAY, startAutonomyShadow, type AutonomyLink, type AutonomyShadow } from "../server/duck/autonomy/service.ts";
 import { sayable, SUMMARY_KEYS, summarize } from "../server/duck/autonomy/snapshot.ts";
@@ -25,7 +25,7 @@ const tempDir = () => {
   return d;
 };
 const state = (extra: Partial<StateMessage> & Record<string, unknown> = {}): StateMessage => ({ protocol_version: 0, type: "state", sent_at_ms: 0, mode: "standing", control_source: "none", capabilities: {}, faults: [], ...extra }) as unknown as StateMessage;
-const pass: GateInput = { run: "shadow", trigger: "battery_warn", now: NOON, hour: 12, connected: true, stateAgeMs: 100, privacy: "normal", inCall: false, busy: false, quotaLow: false, roundsToday: 0, recent: [] };
+const pass: GateInput = { run: "shadow", trigger: "battery_warn", now: NOON, hour: 12, connected: true, stateAgeMs: 100, inCall: false, busy: false, quotaLow: false, roundsToday: 0, recent: [] };
 
 afterEach(() => {
   vi.useRealTimers();
@@ -34,14 +34,13 @@ afterEach(() => {
 
 describe("閘門", () => {
   it("每個擋下的原因", () => {
-    expect(gate(pass)).toEqual({ pass: true, wouldBlock: [] });
+    expect(gate(pass)).toEqual({ pass: true });
     const cases: [Partial<GateInput>, string][] = [
       [{ connected: false }, "disconnected"],
       [{ stateAgeMs: null }, "stale_state"],
       [{ stateAgeMs: STATE_STALE_MS + 1 }, "stale_state"],
       [{ hour: 5 }, "resting"],
       [{ hour: 23 }, "resting"],
-      [{ privacy: "private" }, "privacy"],
       [{ inCall: true }, "in_call"],
       [{ busy: true }, "busy"],
       [{ quotaLow: true }, "quota"],
@@ -57,15 +56,6 @@ describe("閘門", () => {
   it("定時檢查只在影子模式；真的執行一律擋", () => {
     expect(gate({ ...pass, trigger: "tick" }).pass).toBe(true);
     expect(gate({ ...pass, trigger: "tick", run: "live" })).toEqual({ pass: false, reason: "tick_shadow_only" });
-  });
-
-  it("讀不到隱私模式：影子模式照想並標記，真的執行直接擋；訪客與完全隱私兩種都擋", () => {
-    expect(gate({ ...pass, privacy: "missing" })).toEqual({ pass: true, wouldBlock: ["privacy_unknown"] });
-    expect(gate({ ...pass, privacy: "missing", run: "live" })).toEqual({ pass: false, reason: "privacy_unknown" });
-    for (const run of ["shadow", "live"] as const) expect(gate({ ...pass, privacy: "private", run })).toEqual({ pass: false, reason: "privacy" });
-    expect(privacyOf(state())).toBe("missing");
-    expect(privacyOf(state({ privacy_mode: "normal" }))).toBe("normal");
-    for (const m of ["guest", "night", "full", "something_new", null, 3]) expect(privacyOf(state({ privacy_mode: m })), String(m)).toBe("private");
   });
 
   it("充電開始與停止共用冷卻；定時檢查不占事件的額度", () => {
@@ -191,8 +181,8 @@ describe("紀錄檔", () => {
   });
 
   it("每日統計", () => {
-    const [d] = dailyStats([record(), record({ decision: "act", tool: "look", choice: "left", would_block: ["privacy_unknown"] }), record({ decision: "error", error: "timeout", output_chars: null, input_tokens: null, output_tokens: null, quota_primary_pct: 30 }), record({ gate: "in_call", decision: null, input_chars: null }), record({ gate: "in_call", decision: null, repeats: 3 })]);
-    expect(d).toEqual({ date: "2026-12-25", rounds: 3, blocked: { in_call: 4 }, triggers: { tick: 3 }, wanted: { none: 1, "look:left": 1 }, errors: { timeout: 1 }, would_block: { privacy_unknown: 1 }, calls: 3, input_chars: 2700, output_chars: 36, ms: 15, calls_with_tokens: 2, input_tokens: 1600, output_tokens: 40, quota_primary_max: 30, quota_secondary_max: 2 });
+    const [d] = dailyStats([record(), record({ decision: "act", tool: "look", choice: "left", would_block: ["say_limit"] }), record({ decision: "error", error: "timeout", output_chars: null, input_tokens: null, output_tokens: null, quota_primary_pct: 30 }), record({ gate: "in_call", decision: null, input_chars: null }), record({ gate: "in_call", decision: null, repeats: 3 })]);
+    expect(d).toEqual({ date: "2026-12-25", rounds: 3, blocked: { in_call: 4 }, triggers: { tick: 3 }, wanted: { none: 1, "look:left": 1 }, errors: { timeout: 1 }, would_block: { say_limit: 1 }, calls: 3, input_chars: 2700, output_chars: 36, ms: 15, calls_with_tokens: 2, input_tokens: 1600, output_tokens: 40, quota_primary_max: 30, quota_secondary_max: 2 });
   });
 });
 
@@ -248,7 +238,7 @@ describe("影子模式服務", () => {
     expect(new Set(saved().filter((r) => r.gate === "pass").map((r) => r.trigger))).toEqual(new Set(["battery_warn", "battery_critical", "charging_started", "mission_done", "tick", "charging_stopped"]));
     expect(saved().find((r) => r.trigger === "mission_failed")?.gate).toBe("hourly_limit");
     for (const r of saved()) for (const k of Object.keys(r)) expect(RECORD_KEYS).toContain(k);
-    expect(saved()[0]).toMatchObject({ would_block: ["privacy_unknown"], decision: "act", tool: "gesture", choice: "nod", input_tokens: 800 });
+    expect(saved()[0]).toMatchObject({ would_block: [], decision: "act", tool: "gesture", choice: "nod", input_tokens: 800 });
   });
 
   it("ChatGPT 方案沒登入：只跑閘門，記 no_model", async () => {
@@ -282,13 +272,10 @@ describe("影子模式服務", () => {
     expect(JSON.stringify(saved()) + logs.join()).not.toContain(SECRET);
   });
 
-  it("訪客模式、通話中、斷線、休息時段：不呼叫模型", async () => {
+  it("通話中、斷線、休息時段：不呼叫模型", async () => {
     const turn = vi.fn<Turn>(async () => reply());
     let call = false;
     start(turn, { inCall: () => call });
-    link.state = state({ privacy_mode: "guest" });
-    await vi.advanceTimersByTimeAsync(TICK_MS);
-    link.state = state({ privacy_mode: "normal" });
     call = true;
     await vi.advanceTimersByTimeAsync(TICK_MS);
     call = false;
@@ -298,7 +285,19 @@ describe("影子模式服務", () => {
     vi.setSystemTime(new Date(2026, 11, 25, 23, 0));
     await vi.advanceTimersByTimeAsync(TICK_MS);
     expect(turn).not.toHaveBeenCalled();
-    expect(saved().map((r) => r.gate)).toEqual(["privacy", "in_call", "disconnected", "resting"]);
+    expect(saved().map((r) => r.gate)).toEqual(["in_call", "disconnected", "resting"]);
+  });
+
+  it("不看 privacy_mode：沒有欄位或任何值都照想，也不送出這個欄位", async () => {
+    const turn = vi.fn<Turn>(async () => reply());
+    start(turn);
+    const modes = [undefined, "normal", "guest", "night", "full"];
+    for (const m of modes) {
+      link.state = state(m === undefined ? {} : { privacy_mode: m });
+      await vi.advanceTimersByTimeAsync(TICK_MS);
+    }
+    expect(turn).toHaveBeenCalledTimes(modes.length);
+    expect(JSON.stringify(turn.mock.calls.map(([r]) => r.input))).not.toContain("privacy");
   });
 
   it("電量：每次變低只觸發一次；讀值不新鮮的 ok 不重置", async () => {

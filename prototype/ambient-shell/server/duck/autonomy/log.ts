@@ -17,7 +17,7 @@ export interface AutonomyRecord {
   trigger: AutonomyTrigger;
   gate: "pass" | GateBlock;
   /** 影子模式照想，但真的執行時會被擋的原因。 */
-  would_block: ("privacy_unknown" | "say_limit")[];
+  would_block: "say_limit"[];
   decision: "act" | "none" | "error" | null;
   tool: AutonomyTool | null;
   choice: string | null;

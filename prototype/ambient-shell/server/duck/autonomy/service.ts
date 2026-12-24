@@ -3,7 +3,7 @@ import { localToday } from "../../local-date.ts";
 import type { DuckLink } from "../link.ts";
 import type { CodexResponses } from "../../codex-responses.ts";
 import { createDecide, optionsFor, type Decide } from "./decide.ts";
-import { gate, privacyOf, QUOTA_PAUSE_MS, QUOTA_STOP_PCT, TICK_MS, type AutonomyTrigger } from "./gate.ts";
+import { gate, QUOTA_PAUSE_MS, QUOTA_STOP_PCT, TICK_MS, type AutonomyTrigger } from "./gate.ts";
 import { AutonomyLog, type AutonomyRecord } from "./log.ts";
 import { summarize, voltageFresh } from "./snapshot.ts";
 
@@ -82,7 +82,6 @@ export function startAutonomyShadow(o: AutonomyShadowOptions): AutonomyShadow | 
       hour: clock.getHours(),
       connected: s.connected,
       stateAgeMs: state ? at - s.stateAt! : null,
-      privacy: privacyOf(state),
       inCall: o.inCall(),
       busy,
       quotaLow: at < quotaUntil,
@@ -95,7 +94,6 @@ export function startAutonomyShadow(o: AutonomyShadowOptions): AutonomyShadow | 
       return;
     }
     rounds.push({ at, trigger });
-    base.would_block = [...result.wouldBlock];
     if (!o.responses.available) {
       write({ ...base, error: "no_model" });
       return;

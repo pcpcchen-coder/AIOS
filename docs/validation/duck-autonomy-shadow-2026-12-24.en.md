@@ -27,14 +27,17 @@ The model runs on the **ChatGPT plan** (the user's decision on 2026-12-24), usin
 |---|---|
 | The duck is connected and its state is fresh | within 3 seconds |
 | Awake hours | 06:00–23:00 (the Mac's time zone) |
-| Privacy mode | only `normal` passes. Guest, night, full privacy and unrecognised values are all blocked |
 | No call in progress, and the previous round has finished | |
 | Rounds per hour from events | 4 (the hourly check is counted separately and does not use up this limit) |
 | Rounds per day, events and checks together | 34; restarting Nous does not reset it |
 | Any window of the plan allowance reaches 50%, or a reply says the allowance is used up | pause 3 hours, then try once more |
 | Cooldown for the same kind of event | 10 minutes |
 
-While the duck does not yet send its privacy mode, shadow mode still thinks, but the record is marked `privacy_unknown`, meaning a real run would be blocked. The path for really acting is separate inside the gate and blocks outright when the mode cannot be read; tests pin this. No code uses that path today.
+The gate does not look at `privacy_mode`: on 2026-12-24 the user decided there will be no guest mode.
+
+The hourly limits for events and for the timed check are separate (agreed by the integration session on 2026-12-24): at most 4 event rounds an hour plus 1 timed check, with at most 34 rounds a day in total.
+
+The path for really acting differs from shadow mode in one way: it has no timed check. No code uses that path today.
 
 **What the model can choose** is a fixed list: do nothing; look left, right, up or front; four expressions; four gestures; three sentence codes (battery low, mission done, mission failed). Gestures and expressions are only those in both this list and the list the duck reports. There is no moving, going somewhere or returning home. A reply outside the list is recorded as `invalid`.
 
@@ -72,7 +75,7 @@ The table counts only the timed check; events come on top, with at most 34 round
 `<config directory>/duck/autonomy.jsonl`, mode 0600, kept for 30 days, one entry per line:
 
 ```json
-{"at":"2026-12-25T02:15:00.000Z","trigger":"tick","gate":"pass","would_block":["privacy_unknown"],"decision":"none","tool":null,"choice":null,"model":"<slug>","input_chars":1500,"output_chars":17,"input_tokens":400,"output_tokens":60,"quota_primary_pct":3,"quota_secondary_pct":1,"ms":2500,"error":null}
+{"at":"2026-12-25T02:15:00.000Z","trigger":"tick","gate":"pass","would_block":[],"decision":"none","tool":null,"choice":null,"model":"<slug>","input_chars":1500,"output_chars":17,"input_tokens":400,"output_tokens":60,"quota_primary_pct":3,"quota_secondary_pct":1,"ms":2500,"error":null}
 ```
 
 The numbers above illustrate the format; they are not measurements. When the same trigger is blocked repeatedly for the same reason, the first entry is written as usual and the rest are merged into one line with `repeats`. `at` is only for statistics. The file holds no people, places, conversations, free text from the model, tokens or original error messages; face data the duck may send in future will not go in this file either. If the file cannot be written, the service stops instead of calling the model without a record.
