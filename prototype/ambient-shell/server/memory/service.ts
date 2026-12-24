@@ -1,5 +1,5 @@
 import { parseDuckMemoryText } from "./duck-parse.ts";
-import { DUCK_SENTENCES } from "./duck-voice.ts";
+import { DUCK_SENTENCES, type DuckMemoryGate } from "./duck-voice.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
@@ -175,8 +175,8 @@ export interface MemoryServiceOptions {
    * （每次喚醒從全家共用開始，只有在鴨子旁邊說「我是 X」才換人），不沿用也不影響 Mac 上選的人。沒有給時整個核心只有一份，和之前一樣。
    */
   duckTerminal?: string;
-  /** DUCK-MEM-2：鴨子現在是訪客（或完全隱私）模式：鴨子的通話不取用也不寫入記憶。改變時呼叫 duckGuestChanged()。 */
-  duckGuest?: () => boolean;
+  /** DUCK-MEM-2：鴨子的通話現在能不能用記憶（依鴨子回報的隱私模式）。變成 private 時呼叫 duckPrivacyTightened()。 */
+  duckGate?: () => DuckMemoryGate;
 }
 
 /** MEM-4a：受保護交辦需要的任務端介面（只在核心內）。 */
@@ -407,6 +407,8 @@ export class MemoryService implements LiveMemoryService {
   private readonly mainSlot: PresenceSlot;
   private readonly duckSlot: PresenceSlot | null = null;
   private readonly slotScope = new AsyncLocalStorage<PresenceSlot>();
+  /** 這段鴨子對話出現過隱私限制；新的一次喚醒才清掉（重建的通話不清）。 */
+  private duckPrivate = false;
   /** 用 duckSlot 的通話。 */
   private readonly duckCalls = new WeakSet<LiveMemoryBinding>();
   private epochCounter = 0;
@@ -551,13 +553,21 @@ export class MemoryService implements LiveMemoryService {
     return this.presence.subject.kind === "person" && this.presence.subject.profileId === profileId;
   }
 
-  /** 目前在鴨子的範圍裡，而且鴨子是訪客模式。 */
-  private guest(): boolean {
-    return this.slot !== this.mainSlot && this.options.duckGuest?.() === true;
+  /** 目前在鴨子的範圍裡，而且這段對話不能用記憶（隱私模式，或還不知道鴨子的隱私模式）。 */
+  private guest(): "privacy" | "link" | null {
+    return this.slot === this.mainSlot ? null : this.duckBlocked();
   }
 
-  /** 鴨子切換了訪客模式：鴨子那一份回到全家共用並換世代，帶著記憶的鴨子通話撤銷後重建（重建時依新的模式決定）。 */
-  duckGuestChanged(): void {
+  /** 鴨子的通話不能用記憶的原因。這段對話只要出現過隱私限制，就一直到下一次喚醒才恢復。 */
+  private duckBlocked(): "privacy" | "link" | null {
+    const gate = this.options.duckGate?.() ?? "open";
+    if (gate === "private") this.duckPrivate = true;
+    return this.duckPrivate ? "privacy" : gate === "unknown" ? "link" : null;
+  }
+
+  /** 鴨子切到不能用記憶的隱私模式：鴨子那一份回到全家共用並換世代，帶著記憶的鴨子通話撤銷後重建（重建的通話不帶記憶）。 */
+  duckPrivacyTightened(): void {
+    this.duckPrivate = true;
     if (this.duckSlot && !this.closed) this.slotScope.run(this.duckSlot, () => this.select(null, "presence", this.presenceOwner));
   }
 
@@ -1920,8 +1930,9 @@ export class MemoryService implements LiveMemoryService {
     const busy = () => previous !== null && !previous.finished && (previous.memoryActive || previous.carriesMemory());
     // DUCK-MEM-2：鴨子終端的通話用自己的那一份本次人物。重建（換人、記憶改了）沿用；新的一通從全家共用開始，不沿用上一個人。
     const duck = this.duckSlot && options.screenless === true ? this.duckSlot : null;
+    if (duck && !options.rebuild) this.duckPrivate = false;
     if (duck && !options.rebuild) this.slotScope.run(duck, () => { if (this.presence.state !== "unselected") this.select(null, "presence", duck.owner); });
-    const binding = new LiveMemoryBinding(duck ? this.duckVoice(duck) : this, { ...options, route, busy, log: this.log, ...(duck && this.options.duckGuest ? { guest: this.options.duckGuest } : {}) });
+    const binding = new LiveMemoryBinding(duck ? this.duckVoice(duck) : this, { ...options, route, busy, log: this.log, ...(duck ? { blocked: () => this.duckBlocked() } : {}) });
     if (duck) this.duckCalls.add(binding);
     this.live = binding;
     if (previous) this.previousVoice.set(binding, previous);
@@ -2002,7 +2013,7 @@ export class MemoryService implements LiveMemoryService {
     const result = (reason: LiveMemoryReason | null, facts: ContextFact[] = []): LiveContextResult =>
       ({ session: this.presence.session, epoch: this.presence.epoch, facts, reason, selected: this.presence.state === "selected" });
     if (this.closed) return result("unavailable");
-    if (this.guest()) return result("disabled");
+    if (this.guest()) return result("unavailable");
     const block = this.boundary.routeBlock(route);
     if (block === "not_released") return result("route_off");
     if (block !== null) return result("route_disabled");
@@ -2164,7 +2175,8 @@ export class MemoryService implements LiveMemoryService {
     const writes = segments.some(s => s.op === "remember" || s.op === "correct" || s.op === "forget" || s.op === "forget_all" || s.op === "unclear");
     if (!segments.some(s => s.op !== "chat" && s.op !== "temporary" && s.op !== "unclear") && !writes) return none;
     const notice = (message: string, speak: string | null = null): VoiceTurnOutcome => ({ kind: "notice", message, speak });
-    if (this.guest()) return writes ? notice("訪客模式不使用記憶；這次沒有保存") : none;
+    const blocked = this.guest();
+    if (blocked) return writes ? notice(blocked === "privacy" ? "鴨子的隱私限制：這段對話不使用記憶；這次沒有保存" : "還不知道鴨子的隱私設定；這次沒有保存") : none;
     const open = this.storeState === "ready" || (this.hint() && await this.ensureOpen());
     if (!open) return writes ? notice("記憶沒有開啟或目前不可用；這次沒有保存") : none;
     return this.exclusive(async () => {

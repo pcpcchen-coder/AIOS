@@ -433,8 +433,8 @@ export interface LiveBindingOptions {
    * 模型自稱記住了念更正。沒有提供或 false 時和之前完全一樣。
    */
   screenless?: boolean;
-  /** DUCK-MEM-2：鴨子現在是訪客模式（只影響念出的原因；不取用、不寫入由 MemoryService 執行）。 */
-  guest?: () => boolean;
+  /** DUCK-MEM-2：這段鴨子對話不能用記憶的原因（只影響念出的句子；不取用、不寫入由 MemoryService 執行）。 */
+  blocked?: () => "privacy" | "link" | null;
 }
 
 const SENTENCES = {
@@ -573,9 +573,9 @@ export class LiveMemoryBinding implements LiveMemoryPort {
     return translate(template, this.locale, ...values);
   }
 
-  /** DUCK-MEM-2：這通不能用記憶的原因（訪客模式優先）。 */
+  /** DUCK-MEM-2：這通不能用記憶的原因（鴨子的隱私限制優先）。 */
   private refusal(): DuckRefusal {
-    return this.options.guest?.() === true ? "guest" : refusalOf(this.why);
+    return this.options.blocked?.() ?? refusalOf(this.why);
   }
 
   /** 這一刻可以念與記憶有關的句子嗎：這通有記憶規則，而且目前範圍有這條路徑的同意（live：codex；api_key：openai_realtime）。 */

@@ -5,14 +5,15 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildCallerInstructions } from "../server/live-tool-caller.ts";
 import { parseDuckMemoryText, refersToPrevious } from "../server/memory/duck-parse.ts";
-import { DUCK_SENTENCES, duckGuestMode, isMemoryWrite } from "../server/memory/duck-voice.ts";
+import { DUCK_SENTENCES, duckMemoryGate, isMemoryWrite, type DuckMemoryGate } from "../server/memory/duck-voice.ts";
 import { parseMemoryText } from "../server/memory/parse.ts";
 import { buildRealtimeInstructions, SCREENLESS_RECALL_NAME_RULE } from "../server/realtime.ts";
 import { advance, DUCK, facts, hear, line, readLast, refused, rememberOnDuck, say, startCall, typedContext } from "./fixtures/duck-memory.ts";
+import { rig } from "./fixtures/duck-rig.ts";
 import { realLockAvailable } from "./fixtures/memory-lock.ts";
 import { CLAUDE, CODEX, enable, harness, type Harness } from "./fixtures/memory-service.ts";
 
-// DUCK-MEM-2（NOUS_MEMORY_ROUTES 列出 duck）：鴨子旁邊的本次人物、多認得的句型、「把這件事記起來」與訪客模式。
+// DUCK-MEM-2（NOUS_MEMORY_ROUTES 列出 duck）：鴨子旁邊的本次人物、多認得的句型、「把這件事記起來」與隱私模式。
 // 驗證層級：fixture（真 AES-GCM 快照與檔案鎖、假時鐘、假通話）；沒有真的語音模型、辨識、鴨子或 Nous.app。人物與內容全部虛構。
 
 let dir: string, key: Buffer;
@@ -194,69 +195,119 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-2 「把這件事記起來」 mean
   });
 });
 
-describe.skipIf(!realLockAvailable)("DUCK-MEM-2 guest mode on the duck", () => {
-  it("does not read or write memory, says so; the Mac is not affected; turning it off restores the next call", async () => {
-    let guest = false;
-    const h = make({ duckGuest: () => guest });
+const PRIVACY = "鴨子開了隱私限制，這段對話不能用記憶。";
+const LINK = "還沒收到鴨子的隱私設定，先不用記憶，等一下再說一次。";
+
+describe.skipIf(!realLockAvailable)("DUCK-MEM-2 privacy mode on the duck", () => {
+  /** 已經存了「阿哲是我兒子」，gate 可以改。 */
+  async function withGate() {
+    const gate: { now: DuckMemoryGate } = { now: "open" };
+    const h = make({ duckGate: () => gate.now });
     await enable(h, null, [CLAUDE, CODEX]);
     await rememberOnDuck(h, "請記住，阿哲是我兒子").then(l => l.call.end());
     advance(h, 60_000);
+    return { gate, h };
+  }
+
+  it("switching during a call revokes it; the rest of that conversation stays without memory even after switching back; the next wake has it again", async () => {
+    const { gate, h } = await withGate();
     const live = await startCall(h);
-    expect(live.active).toBe(true);
     expect(await recall(live, "阿哲")).toEqual(["阿哲是我兒子"]);
-    // 通話中切到訪客模式：帶著記憶的通話撤銷。
-    guest = true;
-    h.service.duckGuestChanged();
+    gate.now = "private";
+    h.service.duckPrivacyTightened();
     await vi.waitFor(() => expect(live.call.revokes).toHaveLength(1));
-    const visitor = await startCall(h, { rebuild: true });
-    expect(visitor.active).toBe(false);
-    expect(visitor.block).toBeNull();
-    await say(visitor.binding, "記住，我不喝咖啡", h);
-    expect(visitor.call.spoken()).toEqual([refused("現在是訪客模式，不能記，也不會用家裡的記憶。")]);
+    const rebuilt = await startCall(h, { rebuild: true });
+    expect(rebuilt.active).toBe(false);
+    expect(rebuilt.block).toBeNull();
+    await say(rebuilt.binding, "記住，我不喝咖啡", h);
+    expect(rebuilt.call.spoken()).toEqual([refused(PRIVACY)]);
+    // 切回一般：同一段對話（含再次重建）仍然不能用。
+    gate.now = "open";
     advance(h, 10_000);
-    await say(visitor.binding, "確認記住", h);
+    await say(rebuilt.binding, "記住，我不喝咖啡", h);
+    expect(rebuilt.call.spoken().at(-1)).toBe(refused(PRIVACY));
+    await say(rebuilt.binding, "確認記住", h);
+    rebuilt.call.end();
+    const again = await startCall(h, { rebuild: true });
+    expect(again.active).toBe(false);
     expect((await facts(h, null)).map(f => f.text)).toEqual(["阿哲是我兒子"]);
+    // Mac 不受影響。
     expect(await typedContext(h, "阿哲是誰？")).toContain("阿哲是我兒子");
-    visitor.call.end();
-    guest = false;
-    h.service.duckGuestChanged();
+    again.call.end();
     advance(h, 60_000);
-    const back = await startCall(h);
-    expect(await recall(back, "阿哲")).toEqual(["阿哲是我兒子"]);
+    const next = await startCall(h);
+    expect(await recall(next, "阿哲")).toEqual(["阿哲是我兒子"]);
   });
 
-  it("a running call that has not used memory yet is not rebuilt, but gets nothing and says why", async () => {
-    let guest = false;
-    const h = make({ duckGuest: () => guest });
-    await enable(h, null, [CLAUDE, CODEX]);
-    await rememberOnDuck(h, "請記住，阿哲是我兒子").then(l => l.call.end());
-    advance(h, 60_000);
+  it("a running call that has not used memory yet is not rebuilt, but gets nothing and says why, also after switching back", async () => {
+    const { gate, h } = await withGate();
     const live = await startCall(h);
-    guest = true;
-    h.service.duckGuestChanged();
+    gate.now = "private";
+    h.service.duckPrivacyTightened();
     await live.binding.idle();
     expect(live.call.active).toBe(true);
+    gate.now = "open";
     expect(await recall(live, "阿哲")).toEqual([]);
     await say(live.binding, "記住，我不喝咖啡", h);
-    expect(live.call.spoken().at(-1)).toBe(refused("現在是訪客模式，不能記，也不會用家裡的記憶。"));
+    expect(live.call.spoken().at(-1)).toBe(refused(PRIVACY));
     expect(JSON.stringify(live.call.injected)).not.toContain("阿哲");
   });
 
-  it("a card opened before guest mode cannot be confirmed afterwards", async () => {
-    let guest = false;
-    const h = make({ duckGuest: () => guest });
-    await enable(h, null, [CLAUDE, CODEX]);
+  it("a card opened before the switch cannot be confirmed afterwards", async () => {
+    const { gate, h } = await withGate();
     const live = await startCall(h);
     await say(live.binding, "記住，我不喝咖啡", h);
-    guest = true;
-    h.service.duckGuestChanged();
+    gate.now = "private";
+    h.service.duckPrivacyTightened();
     await confirm(live, h);
-    expect(await facts(h, null)).toEqual([]);
+    expect((await facts(h, null)).map(f => f.text)).toEqual(["阿哲是我兒子"]);
   });
 
-  it("privacy_mode from the duck: guest / full / unknown block memory; missing (old duck), normal and night do not", () => {
-    expect([undefined, null, {}, { privacy_mode: "normal" }, { privacy_mode: "night" }].map(duckGuestMode)).toEqual([false, false, false, false, false]);
-    expect([{ privacy_mode: "guest" }, { privacy_mode: "full" }, { privacy_mode: "something_new" }].map(duckGuestMode)).toEqual([true, true, true]);
+  it("unknown (link down or no state yet): a new call carries nothing; during a call it only pauses memory and does not end the call", async () => {
+    const { gate, h } = await withGate();
+    gate.now = "unknown";
+    const early = await startCall(h);
+    expect(early.active).toBe(false);
+    expect(early.block).toBeNull();
+    await say(early.binding, "記住，我不喝咖啡", h);
+    expect(early.call.spoken()).toEqual([refused(LINK)]);
+    early.call.end();
+    advance(h, 60_000);
+    gate.now = "open";
+    const live = await startCall(h);
+    gate.now = "unknown";
+    expect(await recall(live, "阿哲")).toEqual([]);
+    await say(live.binding, "記住，我不喝咖啡", h);
+    expect(live.call.spoken().at(-1)).toBe(refused(LINK));
+    expect(live.call.active).toBe(true);
+    gate.now = "open";
+    expect(await recall(live, "阿哲")).toEqual(["阿哲是我兒子"]);
+  });
+});
+
+describe("DUCK-MEM-2 duckMemoryGate", () => {
+  const link = (state: unknown, extra = {}) => duckMemoryGate({ connected: true, connectedAt: 100, state, stateAt: 150, ...extra });
+  it("only normal (or an old duck without the field) is open; guest, night, full and unknown values are private", () => {
+    expect([{}, { privacy_mode: "normal" }].map(s => link(s))).toEqual(["open", "open"]);
+    expect(["guest", "night", "full", "something_new", 3, null].map(m => link({ privacy_mode: m }))).toEqual(Array(6).fill("private"));
+  });
+
+  it("no link, no state yet, or only a state from the previous connection: unknown", () => {
+    expect(duckMemoryGate(null)).toBe("unknown");
+    expect(link({ privacy_mode: "normal" }, { connected: false, connectedAt: null })).toBe("unknown");
+    expect(link(null, { stateAt: null })).toBe("unknown");
+    expect(link({ privacy_mode: "normal" }, { stateAt: 99 })).toBe("unknown");
+  });
+
+  it("with the real hub and a mock duck: open once a state arrived, unknown after the duck disconnects", async () => {
+    const r = await rig();
+    try {
+      await vi.waitFor(() => expect(r.hub.snapshot().state).not.toBeNull());
+      expect(duckMemoryGate(r.hub.snapshot())).toBe("open");
+    } finally {
+      await r.close();
+    }
+    expect(duckMemoryGate(r.hub.snapshot())).toBe("unknown");
   });
 });
 

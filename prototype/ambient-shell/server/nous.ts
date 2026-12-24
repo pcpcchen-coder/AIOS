@@ -56,7 +56,7 @@ import { MemoryStore, type MemorySecretBox } from "./memory/store.ts";
 import { claudeAccountKey, codexTarget, openaiRealtimeTarget } from "./providers.ts";
 import { MemoryBoundary } from "./memory/boundary.ts";
 import { DuckNoMemoryPort } from "./memory/duck-no-memory.ts";
-import { duckGuestMode } from "./memory/duck-voice.ts";
+import { duckMemoryGate } from "./memory/duck-voice.ts";
 import type { LiveMemoryPort } from "./memory/live.ts";
 import { SealedVault, VaultError, type VaultFailure } from "./sealed-vault.ts";
 import type { MemoryLockProvider } from "./memory/store.ts";
@@ -385,8 +385,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // DUCK-MEM-1：NOUS_MEMORY_ROUTES 列出 duck（而且 NOUS_DUCK 打開）時，鴨子終端頁面的通話是「沒有畫面」：記憶的結果照實念出、
   // 沒有記憶時模型不能說記住了（server/memory/duck-voice.ts）。沒列出時一律 false，兩條路徑和之前一個位元組都不差。
   const duckMemoryHonest = config.memoryRoutes.duck && config.duck.enabled;
-  // DUCK-MEM-2：鴨子的隱私模式（state.privacy_mode）。斷線時沿用最後一次收到的值（不因為斷線就放寬）。
-  const duckGuest = (): boolean => duckGuestMode(duckLink?.snapshot().state);
+  // DUCK-MEM-2：鴨子的隱私模式（state.privacy_mode）。斷線或還沒收到 state 時不知道，鴨子的通話先不用記憶。
+  const duckGate = () => duckMemoryGate(duckLink?.snapshot());
   const duckScreenless = (page: string | undefined): boolean => duckMemoryHonest && page === config.duck.terminal;
   const realtime = new RealtimeBridge({
     apiKey: config.openaiApiKey,
@@ -559,7 +559,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
         // MEM-5b：工作決定連到任務（NOUS_MEMORY_ROUTES 列出 work_summary；預設關閉）。
         workSummary: config.memoryRoutes.work_summary,
         // DUCK-MEM-2：鴨子終端用自己的一份本次人物（NOUS_MEMORY_ROUTES 列出 duck；預設關閉）。
-        ...(duckMemoryHonest ? { duckTerminal: config.duck.terminal, duckGuest } : {}),
+        ...(duckMemoryHonest ? { duckTerminal: config.duck.terminal, duckGate } : {}),
         // MEM-4a：受保護交辦的任務端（同意對象沿用目前任務引擎的 claude／chatgpt 同意；模擬引擎不帶記憶）與撤銷傳播。
         // MEM-5b：scopedList（工作決定卡與記憶清單的連結標題；撤回中與讀不到的給外殼）、taskState（不解密，只看在不在）。
         tasks: {
@@ -586,12 +586,13 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
       })
     : null;
   if (duckMemoryHonest && duckLink && memory) {
-    let guest = duckGuest();
-    duckLink.onState((state) => {
-      if (duckGuestMode(state) === guest) return;
-      guest = !guest;
-      log(`鴨子：訪客模式${guest ? "開" : "關"}（記憶${guest ? "停用" : "恢復"}）`);
-      memory.duckGuestChanged();
+    let restricted = false;
+    duckLink.onState(() => {
+      const now = duckGate() === "private";
+      if (now === restricted) return;
+      restricted = now;
+      log(`鴨子：隱私模式${now ? "不准用記憶" : "恢復一般（下一次喚醒起可以用記憶）"}`);
+      if (now) memory.duckPrivacyTightened();
     });
   }
   const terminals = new TerminalPresence({
