@@ -68,6 +68,11 @@ describe("DUCK-MEM-2 sentences the duck also understands", () => {
     expect(isMemoryWrite(text)).toBe(true);
   });
 
+  it("other ways to ask 「你記得我什麼？」", () => {
+    for (const text of ["你記得我什麼", "鴨子，你記得我什麼？", "你還記得什麼", "你記得哪些事", "你記得什麼事", "你記住了什麼", "你都記得我們什麼"]) expect(brief(text), text).toEqual(["inspect"]);
+    for (const text of ["你記得什麼時候要出門", "你記得我什麼時候起床嗎", "你記得鑰匙在哪"]) expect(brief(text), text).not.toContain("inspect");
+  });
+
   it("still refuses what is not a name, third-party facts and secrets (also through 「把這件事記起來」)", () => {
     for (const text of ["記住我兒子不喝牛奶", "我兒子不喝牛奶\n把這件事記起來"]) expect(brief(text).at(-1), text).toBe("rejected:third_party");
     expect(brief("我的密碼是 hunter2\n把這件事記起來").at(-1)).toBe("rejected:sensitive");
@@ -329,7 +334,6 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-2 the Mac and the duck at the same
 });
 
 const PRIVACY = "鴨子開了隱私限制，這段對話不能用記憶。";
-const LINK = "還沒收到鴨子的隱私設定，先不用記憶，等一下再說一次。";
 
 describe.skipIf(!realLockAvailable)("DUCK-MEM-2 privacy mode on the duck", () => {
   /** 已經存了「阿哲是我兒子」，gate 可以改。 */
@@ -395,44 +399,20 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-2 privacy mode on the duck", () =>
     await confirm(live, h);
     expect((await facts(h, null)).map(f => f.text)).toEqual(["阿哲是我兒子"]);
   });
-
-  it("unknown (link down or no state yet): a new call carries nothing; during a call it only pauses memory and does not end the call", async () => {
-    const { gate, h } = await withGate();
-    gate.now = "unknown";
-    const early = await startCall(h);
-    expect(early.active).toBe(false);
-    expect(early.block).toBeNull();
-    await say(early.binding, "記住，我不喝咖啡", h);
-    expect(early.call.spoken()).toEqual([refused(LINK)]);
-    early.call.end();
-    advance(h, 60_000);
-    gate.now = "open";
-    const live = await startCall(h);
-    gate.now = "unknown";
-    expect(await recall(live, "阿哲")).toEqual([]);
-    await say(live.binding, "記住，我不喝咖啡", h);
-    expect(live.call.spoken().at(-1)).toBe(refused(LINK));
-    expect(live.call.active).toBe(true);
-    gate.now = "open";
-    expect(await recall(live, "阿哲")).toEqual(["阿哲是我兒子"]);
-  });
 });
 
 describe("DUCK-MEM-2 duckMemoryGate", () => {
-  const link = (state: unknown, extra = {}) => duckMemoryGate({ connected: true, connectedAt: 100, state, stateAt: 150, ...extra });
+  const link = (state: unknown) => duckMemoryGate({ state });
   it("only normal (or an old duck without the field) is open; guest, night, full and unknown values are private", () => {
     expect([{}, { privacy_mode: "normal" }].map(s => link(s))).toEqual(["open", "open"]);
     expect(["guest", "night", "full", "something_new", 3, null].map(m => link({ privacy_mode: m }))).toEqual(Array(6).fill("private"));
   });
 
-  it("no link, no state yet, or only a state from the previous connection: unknown", () => {
-    expect(duckMemoryGate(null)).toBe("unknown");
-    expect(link({ privacy_mode: "normal" }, { connected: false, connectedAt: null })).toBe("unknown");
-    expect(link(null, { stateAt: null })).toBe("unknown");
-    expect(link({ privacy_mode: "normal" }, { stateAt: 99 })).toBe("unknown");
+  it("no hub or no state yet: open (George 2026-12-24: the duck lives at home, a missing link does not block memory)", () => {
+    expect([duckMemoryGate(null), duckMemoryGate(undefined), link(null)]).toEqual(["open", "open", "open"]);
   });
 
-  it("with the real hub and a mock duck: open once a state arrived, unknown after the duck disconnects", async () => {
+  it("with the real hub and a mock duck: open before, during and after the connection; a reported privacy mode is not loosened by a disconnect", async () => {
     const r = await rig();
     try {
       await vi.waitFor(() => expect(r.hub.snapshot().state).not.toBeNull());
@@ -440,7 +420,10 @@ describe("DUCK-MEM-2 duckMemoryGate", () => {
     } finally {
       await r.close();
     }
-    expect(duckMemoryGate(r.hub.snapshot())).toBe("unknown");
+    const after = r.hub.snapshot();
+    expect(after.connected).toBe(false);
+    expect(duckMemoryGate(after)).toBe("open");
+    expect(duckMemoryGate({ ...after, state: { ...after.state!, privacy_mode: "guest" } })).toBe("private");
   });
 });
 

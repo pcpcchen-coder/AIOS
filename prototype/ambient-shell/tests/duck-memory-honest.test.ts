@@ -2,12 +2,13 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../server/config.ts";
 import { DUCK_TOOL } from "../server/integrations/adapters/duck.ts";
-import { DUCK_SENTENCES, isMemoryWrite } from "../server/memory/duck-voice.ts";
+import { DUCK_SENTENCES, inspectBatch, inspectText, isMemoryWrite } from "../server/memory/duck-voice.ts";
 import { DuckNoMemoryPort } from "../server/memory/duck-no-memory.ts";
 import { buildLiveInstructions, buildRealtimeInstructions } from "../server/realtime.ts";
+import { chunkForAppend } from "../shared/frameless.ts";
 import schema from "../shared/duck-link.v0.schema.json" with { type: "json" };
 import { advance, DUCK, FakeCall, facts, hear, line, readLast, refused, rememberOnDuck, say, startCall, typedContext } from "./fixtures/duck-memory.ts";
 import { ctx as duckCtx, rig } from "./fixtures/duck-rig.ts";
@@ -203,15 +204,94 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-1 honest failures on the duck (spo
     expect((await facts(h, null)).map(f => f.text)).toEqual(["週末不用叫我起床"]);
     expect(live.call.spoken().at(-1)).toBe(line("已記住。"));
   });
+});
 
-  it("「你記得我什麼？」 on the duck: neither content nor count is read out; points to the Mac", async () => {
+describe.skipIf(!realLockAvailable)("「你記得我什麼？」 on the duck reads the content out (George 2026-12-24)", () => {
+  const ASK = "你記得我什麼？";
+  const read = (list: string) => line(`你們交代過的事有：${list}。`);
+
+  it("household facts, newest first; the person's own facts only after 「我是 Amy」 on the duck", async () => {
     const h = make();
     await enable(h, "Amy", [CLAUDE, CODEX]);
     await h.turn("記住，我不吃香菜");
+    (await rememberOnDuck(h, "記住，我週末不用叫我起床")).call.end();
+    advance(h, 60_000);
+    (await rememberOnDuck(h, "請記住，阿哲是我兒子")).call.end();
+    advance(h, 60_000);
     const live = await startCall(h);
-    await say(live.binding, "你記得我什麼？", h);
-    expect(live.call.spoken().at(-1)).toBe(line(DUCK_SENTENCES.inspect));
-    expect(live.call.spoken().some(s => s.includes("香菜") || /\d/.test(s))).toBe(false);
+    await say(live.binding, ASK, h);
+    expect(live.call.spoken()).toEqual([read("阿哲是我兒子；週末不用叫我起床")]);
+    advance(h, 60_000);
+    await say(live.binding, "我是 Amy", h);
+    live.call.end();
+    const amy = await startCall(h, { rebuild: true });
+    advance(h, 60_000);
+    await say(amy.binding, ASK, h);
+    expect(amy.call.spoken().at(-1)).toBe(read("阿哲是我兒子；週末不用叫我起床；不吃香菜"));
+  });
+
+  it("nothing stored: says so", async () => {
+    const h = make();
+    await enable(h, null, [CLAUDE, CODEX]);
+    const live = await startCall(h);
+    await say(live.binding, ASK, h);
+    expect(live.call.spoken()).toEqual([line(DUCK_SENTENCES.inspectNone)]);
+  });
+
+  it("a person who has not allowed this voice route is left out; the household facts are still read", async () => {
+    const h = make();
+    await enable(h, "Amy", [CLAUDE, CODEX]);
+    await h.turn("記住，我不吃香菜");
+    (await rememberOnDuck(h, "請記住，阿哲是我兒子")).call.end();
+    advance(h, 60_000);
+    // 記憶管理：只把 Amy 那一份的即時語音同意拿掉，全家共用的留著。
+    await enable(h, "Amy", [CLAUDE]);
+    const live = await startCall(h);
+    await say(live.binding, "我是 Amy", h);
+    live.call.end();
+    const amy = await startCall(h, { rebuild: true });
+    advance(h, 60_000);
+    await say(amy.binding, ASK, h);
+    expect(amy.call.spoken().at(-1)).toBe(read("阿哲是我兒子"));
+    expect(JSON.stringify(amy.call.injected)).not.toContain("香菜");
+  });
+
+  it("the read content is bound to a lease: forgetting it revokes the call", async () => {
+    const h = make();
+    await enable(h, null, [CLAUDE, CODEX]);
+    (await rememberOnDuck(h, "請記住，阿哲是我兒子")).call.end();
+    advance(h, 60_000);
+    const live = await startCall(h);
+    await say(live.binding, ASK, h);
+    expect(live.call.spoken().at(-1)).toBe(read("阿哲是我兒子"));
+    expect(live.call.revokes).toHaveLength(0);
+    const [fact] = await facts(h, null);
+    expect(fact!.text).toBe("阿哲是我兒子");
+    const forget = await h.turn("忘記阿哲是我兒子");
+    expect((forget.receipts as { status: string }[]).map(r => r.status)).toEqual(["forgotten"]);
+    await vi.waitFor(() => expect(live.call.revokes).toHaveLength(1));
+  });
+
+  it("the main window is unchanged: only the count, never the content", async () => {
+    const h = make();
+    await enable(h, "Amy", [CLAUDE, CODEX]);
+    await h.turn("記住，我不吃香菜");
+    const mac = await startCall(h, { page: "main", screenless: false });
+    await say(mac.binding, ASK, h);
+    expect(JSON.stringify(mac.call.injected)).toContain("已在畫面列出 1 筆記憶");
+    expect(JSON.stringify(mac.call.injected)).not.toContain("香菜");
+  });
+
+  it("batching: whole facts only, the first one always, and the sentence fits one append", () => {
+    const facts = Array.from({ length: 12 }, (_, i) => ({ text: `第${i}件：${"字".repeat(25)}` }));
+    const batch = inspectBatch(facts);
+    expect(batch.length).toBeGreaterThan(1);
+    expect(batch).toEqual(facts.slice(0, batch.length));
+    const sentence = DUCK_SENTENCES.inspectMore.replace("{0}", inspectText(batch)).replace("{1}", String(facts.length - batch.length));
+    expect(chunkForAppend(line(sentence))).toHaveLength(1);
+    const long = { text: "長".repeat(400) };
+    expect(inspectBatch([long, facts[0]!])).toEqual([long]);
+    expect(inspectText([{ text: "他說「好」。" }, { text: "不喝咖啡" }])).toBe("他說『好』；不喝咖啡");
   });
 });
 

@@ -76,10 +76,10 @@ export function contextLine(fact: ContextFact): string {
   return JSON.stringify(fact);
 }
 
-/** 權限過濾後排序；回傳要送給模型的 ContextFact（不含任何 ID）。 */
-export function retrieve(input: RetrievalInput): RetrievalResult {
+/** 權限過濾（下面的步驟 1～4）：本次人物與全家共用、有效、而且這個服務帳號已同意的記憶；valid 是還沒看同意的。 */
+export function permitted(input: Omit<RetrievalInput, "query">): { valid: MemoryFact[]; allowed: MemoryFact[] } {
   const { target, now } = input;
-  if (!target || !target.account) return { facts: [], dropped: 0, blockedByConsent: 0, deps: [] };
+  if (!target || !target.account) return { valid: [], allowed: [] };
   // 1. subject：本次人物＋家庭共用（沒有選定人物時只有家庭共用）。
   const inScope = input.facts.filter(f => f.profileId === null || (input.profileId !== null && f.profileId === input.profileId));
   // 2. audience：首版只有 household。3. 有效狀態與期限。
@@ -87,7 +87,13 @@ export function retrieve(input: RetrievalInput): RetrievalResult {
   // 不含連結的任務 ID、標題或成果。任務已不存在的工作決定由 service.ts 在呼叫前先排除（usableFacts）。
   const valid = inScope.filter(f => f.audience === "household" && (f.kind === "preference" || f.kind === "note" || f.kind === "work_summary") && active(f, now));
   // 4. 當前服務＋帳號的同意（依 fact 的歸屬：人物或家庭）。
-  const allowed = valid.filter(f => consentFor(input.consents, f.profileId, target));
+  return { valid, allowed: valid.filter(f => consentFor(input.consents, f.profileId, target)) };
+}
+
+/** 權限過濾後排序；回傳要送給模型的 ContextFact（不含任何 ID）。 */
+export function retrieve(input: RetrievalInput): RetrievalResult {
+  if (!input.target || !input.target.account) return { facts: [], dropped: 0, blockedByConsent: 0, deps: [] };
+  const { valid, allowed } = permitted(input);
   // 5. 相關性：釘選的先放（最多 4 筆），其餘依分數，同分取較新的。
   const topics = questionTopics(input.query);
   // 沒有同意而不能送出的相關記憶（只計數，不送內容）。
