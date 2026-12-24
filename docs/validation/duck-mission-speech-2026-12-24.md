@@ -31,7 +31,7 @@
   | `return_home` 完成、沒有 `docked: true` | 我回來了，但沒有確認接上充電座。 |
   | `cancelled`＋`local_voice` | 好，我停了。 |
   | `voice_not_listening` | 我聽不到停止的指令，所以先停下來了，這次沒有走完。 |
-  | `mission_not_started`、`conversation_ended` | 這次沒有出發。 |
+  | `mission_not_started`、`conversation_ended`、`announce_timeout`、`nav_start_failed`（後兩個 2026-12-24 補：複誦沒播完不出發、導航開不起來） | 這次沒有出發。 |
   | 其他 `cancelled` | 任務被取消了，我停下來了。 |
   | `dock_failed` | 我沒有接上充電座。 |
   | `undock_failed`（2026-12-24 補，Open_Duck_Mini #324：出座時開滿時間上限還沒開出去，`data.detail: undock_timeout`） | 我沒能從充電座開出來，先停著了。 |

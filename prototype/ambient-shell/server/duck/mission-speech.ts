@@ -141,7 +141,8 @@ export class DuckMissionSpeech {
     const why = reason === "cancelled" ? (cause ?? "") : (reason ?? "");
     if (reason === "cancelled" && cause === "local_voice") return text.userStopped;
     if (why === "voice_not_listening") return text.voiceNotListening;
-    if (why === "mission_not_started" || why === "conversation_ended") return text.notStarted;
+    // 都是還沒出發就結束：announce_timeout＝複誦 10 秒內沒播完、不出發；nav_start_failed＝導航開不起來（A 線 duckd voice_mission.py）。
+    if (why === "mission_not_started" || why === "conversation_ended" || why === "announce_timeout" || why === "nav_start_failed") return text.notStarted;
     if (reason === "cancelled") return text.cancelledOther;
     if (reason === "dock_failed") return text.dockFailed;
     // C 線 #324：出座時往前開滿時間上限還沒開出去（data.detail: undock_timeout），車停著、沒有規畫路線。
