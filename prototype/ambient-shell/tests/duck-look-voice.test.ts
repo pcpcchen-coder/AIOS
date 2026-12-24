@@ -51,17 +51,29 @@ describe("方向：一律是鴨子自己的左右（使用者 2026-12-24：「�
 });
 
 describe("症狀一「說沒有頭」：說出真正的原因", () => {
-  it("頭停放中（會在對話時自己接手）：先等，等到頭出力就送出、轉到位", async () => {
+  it("頭停放中（會在對話時自己接手）：鴨子拒絕就等，頭出力了再送一次、轉到位", async () => {
     r = await rig();
     r.duck.setCapability("head", "unsupported", "head parked: torque held, duckd monitoring voltage/temperature; re-engages on conversation");
     await new Promise((resolve) => setTimeout(resolve, 50));
     setTimeout(() => r!.duck.setCapability("head", "mock"), 100);
     const result = await r.adapter.execute(DUCK_TOOL.look, { direction: "left" }, ctx());
     expect(result.status).toBe("confirmed");
-    expect(r.duck.received.some((c) => c.action === "look")).toBe(true);
+    expect(r.duck.received.filter((c) => c.action === "look")).toHaveLength(2);
   });
 
-  it("頭停放中、又是休息時段：等不到也照樣送出，說的是鴨子回的真正原因（休息時段）", async () => {
+  it("手上的 capability 過時（說停放中，其實已經能動）：直接送出，不先等也不先拒絕（A 線 2026-12-24）", async () => {
+    r = await rig({ duck: { stateIntervalMs: 50 } });
+    const snapshot = r.hub.snapshot.bind(r.hub);
+    r.hub.snapshot = () => {
+      const s = snapshot();
+      return s.state ? { ...s, state: { ...s.state, capabilities: { ...s.state.capabilities, head: { status: "unsupported", reason: "head parked: torque held" } } } } : s;
+    };
+    const result = await r.adapter.execute(DUCK_TOOL.look, { direction: "right" }, ctx());
+    expect(result.status).toBe("confirmed");
+    expect(r.duck.received.filter((c) => c.action === "look")).toHaveLength(1);
+  });
+
+  it("頭停放中、又是休息時段：說的是鴨子回的真正原因（休息時段）", async () => {
     r = await rig({ duck: { rejectWith: (c) => (c.action === "look" ? { reason: "unsupported", detail: "head is not engaged (rest period: not a local wake)" } : null) } });
     r.duck.setCapability("head", "unsupported", "head parked: torque held, duckd monitoring voltage/temperature; re-engages on conversation");
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -82,7 +94,7 @@ describe("症狀一「說沒有頭」：說出真正的原因", () => {
     expect(data(result)).toMatchObject({ sent: true });
   });
 
-  it("「對話時讓頭出力」關著：不等，說要到設定頁打開", async () => {
+  it("「對話時讓頭出力」關著：說要到設定頁打開", async () => {
     r = await rig();
     r.duck.setCapability("head", "unsupported", "servo bus not engaged (auto engage on conversation is off; or local engage)");
     await new Promise((resolve) => setTimeout(resolve, 50));

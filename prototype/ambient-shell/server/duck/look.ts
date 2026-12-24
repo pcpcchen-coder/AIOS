@@ -8,7 +8,7 @@ import { DUCK_TEXT } from "./text.ts";
 // 1. 方向＋幅度換成絕對弧度（換算在 Nous adapter，鴨子協定不變）。左右一律是「鴨子自己的」左右（使用者 2026-12-24：
 //    「鴨子自己的右邊」）：右＝負的 head_yaw，照 duckd 的慣例（2026-11-26 實機確認 head_yaw 正＝往鴨子的左、head_pitch 正＝抬頭）。
 // 2. 頭停放中或沒出力（duckd 把 capability head 報成 unsupported）時，說出真正的原因，不說成「沒有這項能力」；
-//    頭會在對話時自己接手的情況，先等一下再送。
+//    頭正在自己接手時，等一下再送一次。
 // 3. 沒到位不算好了；被夾限時照實說只轉到哪裡。
 
 export const LOOK_DIRECTIONS = ["left", "right", "up", "down", "center"] as const;
@@ -16,11 +16,11 @@ export type LookDirection = (typeof LOOK_DIRECTIONS)[number];
 export const LOOK_AMOUNTS = ["a_little", "normal", "max"] as const;
 export type LookAmount = (typeof LOOK_AMOUNTS)[number];
 
-/** 左右的幅度（度）。B 線建議值，使用者還沒定（ADR-0034 §6.2 第 1 題）；未在實機校準。改這裡就好。 */
+/** 左右的幅度（度）。使用者 2026-12-24 決定（「都照建議」，ADR-0034 §6.2）；未在實機校準。改這裡就好。 */
 export const LOOK_AMOUNT_DEG: Readonly<Record<LookAmount, number>> = { a_little: 15, normal: 30, max: 45 };
 /** 上下的幅度（度）。頭往上最多約 17°（duckd 上限），用左右那組會每次「抬頭」都被夾限；一般值照 duckd 內建動作 look_up 的 15°。未校準。 */
 export const LOOK_PITCH_DEG: Readonly<Record<LookAmount, number>> = { a_little: 8, normal: 15, max: 20 };
-/** 頭會在對話時自己接手（停放中、或「對話時讓頭出力」開著）時，最多等這麼久再送。 */
+/** 鴨子說頭還沒出力時，最多等這麼久再送一次。 */
 export const HEAD_ENGAGE_WAIT_MS = 3_000;
 /** duckd 頭部限速的預設值（30°/s，`head.speed_deg_s`）：用來估轉到位要多久、ttl 要給多長。 */
 export const DUCKD_HEAD_SPEED_RAD_S = (30 * Math.PI) / 180;
@@ -91,10 +91,9 @@ function headCapability(snapshot: LinkSnapshot): Capabilities["head"] {
   return (snapshot.state?.capabilities ?? snapshot.hello?.capabilities ?? {}).head;
 }
 
-/** 等到頭不再是 unsupported（或逾時、中止）。fresh：不看手上這則 state（可能已經過時），要等下一則。 */
-export function waitHeadMovable(link: DuckLink, timeoutMs: number, signal?: AbortSignal, fresh = false): Promise<boolean> {
-  if (!fresh && headBlock(headCapability(link.snapshot())) === null) return Promise.resolve(true);
-  if (timeoutMs <= 0 || signal?.aborted) return Promise.resolve(false);
+/** 等下一則 state 說頭不再是 unsupported（或逾時、中止）。不看手上這則：它可能已經過時。 */
+export function waitHeadMovable(link: DuckLink, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
   return new Promise((resolve) => {
     let done = false;
     const finish = (ok: boolean) => {
@@ -163,7 +162,7 @@ export function lookResultReadback(params: Record<string, number>, ttlMs: number
     const verdict = await lookReadback(ctx, params);
     if (verdict === "link_lost" || verdict === "aborted") return verdict;
     const applied = ctx.ack.applied ?? {};
-    const hold = typeof applied.hold_s === "number" ? { hold_s: applied.hold_s } : { hold_s: Math.round(Math.max(ttlMs / 1000, (typeof applied.duration_s === "number" ? applied.duration_s : 0) + DUCKD_LOOK_HOLD_S)), hold_estimated: true };
+    const hold = typeof applied.hold_s === "number" ? { hold_s: applied.hold_s } : { hold_s: Math.round(Math.max(ttlMs / 1000 - (typeof applied.duration_s === "number" ? applied.duration_s : 0), DUCKD_LOOK_HOLD_S)), hold_estimated: true };
     const extra = { applied_deg: appliedDeg(ctx.ack), ...hold };
     const reached = (verdict.data as { reached?: unknown } | undefined)?.reached === true;
     if (verdict.status === "confirmed" && reached) {

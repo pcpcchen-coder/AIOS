@@ -628,8 +628,8 @@ export class DuckAdapter implements IntegrationAdapter {
   }
 
   /**
-   * ADR-0034：轉頭。方向＋幅度在這裡換成絕對弧度；頭會在對話時自己接手（停放中、或自動接手開著）就先等一下再送；
-   * 頭不能動時說出真正的原因（不是「沒有這項能力」）；鴨子拒絕「頭沒出力」而之後頭出力了，就換一個 request_id 再送一次。
+   * ADR-0034：轉頭。方向＋幅度在這裡換成絕對弧度；直接送出，由鴨子決定；
+   * 頭不能動時說出真正的原因（不是「沒有這項能力」）；鴨子拒絕「頭沒出力」時最多等 3 秒，頭出力了就換一個 request_id 再送一次。
    */
   private async look(
     args: Record<string, unknown>,
@@ -643,16 +643,8 @@ export class DuckAdapter implements IntegrationAdapter {
     const headCap = () => (this.link.snapshot().state?.capabilities ?? this.link.snapshot().hello?.capabilities ?? {}).head;
     const unavailable = (message: string, data: Record<string, unknown>) =>
       ({ ...this.wrap("refused", message, this.link.snapshot(), { duck_reason: "unsupported", sent: false, ...data }), reason: "unavailable" as const });
-    // 整個呼叫最多等頭這麼久（送出前與重送前共用），不超過工具時限。
-    const waitUntil = Date.now() + (this.timing.headEngageWaitMs ?? HEAD_ENGAGE_WAIT_MS);
-    const waitLeft = () => waitUntil - Date.now();
-    if (this.link.snapshot().connected) {
-      const block = headBlock(headCap());
-      // 等不到也照樣送出：真正的原因（例如休息時段）只有鴨子知道，由它的拒絕說。
-      if (block === "parked" || block === "auto_engage") await waitHeadMovable(this.link, waitLeft(), ctx.signal);
-      const still = headBlock(headCap());
-      if (still === "no_auto_engage" || still === "other") return unavailable(headBlockText(still), { capability: "head", head_block: still, ...(headCap()?.reason ? { capability_reason: headCap()!.reason } : {}) });
-    }
+    // 不看手上的 capability 決定要不要送：state 每秒才一則，對話剛開始時 capability 可能還是「頭沒出力」，但頭其實已經能動
+    // （A 線 2026-12-24）。能不能動、為什麼不能，由鴨子的 ack 說。
     let retried = false;
     const send = async (requestId?: string): Promise<ToolResult> => {
       const ttlMs = lookTtlMs(this.link.snapshot(), params);
@@ -667,16 +659,21 @@ export class DuckAdapter implements IntegrationAdapter {
           onRejected: (ack) => {
             if (ack.reason !== "unsupported") return null;
             const cause = lookRejectCause(ack);
-            if (!cause) return unavailable(headBlockText(headBlock(headCap()) ?? "other"), { ...(ack.detail ? { detail: ack.detail } : {}), sent: true });
-            if (!retried && (cause === "head_engaging" || (cause === "head_not_engaged" && headBlock(headCap()) !== "no_auto_engage"))) again = true;
-            return unavailable(lookRejectText(cause), { look_reject: cause, ...(ack.detail ? { detail: ack.detail } : {}), sent: true });
+            const block = headBlock(headCap());
+            const reasons = { ...(block ? { head_block: block } : {}), ...(headCap()?.reason ? { capability_reason: headCap()!.reason } : {}) };
+            // 沒有細原因但手上的 state 說會自己接手：一樣等一下再試一次。
+            if (!retried && !cause && (block === "parked" || block === "auto_engage")) again = true;
+            if (!cause) return unavailable(headBlockText(block ?? "other"), { ...reasons, ...(ack.detail ? { detail: ack.detail } : {}), sent: true });
+            if (!retried && (cause === "head_engaging" || (cause === "head_not_engaged" && block !== "no_auto_engage"))) again = true;
+            const text = cause === "head_not_engaged" && block === "no_auto_engage" ? headBlockText(block) : lookRejectText(cause);
+            return unavailable(text, { ...reasons, look_reject: cause, ...(ack.detail ? { detail: ack.detail } : {}), sent: true });
           },
         },
         requestId,
       );
       if (!again) return result;
       retried = true;
-      const ok = await waitHeadMovable(this.link, waitLeft(), ctx.signal, true);
+      const ok = await waitHeadMovable(this.link, this.timing.headEngageWaitMs ?? HEAD_ENGAGE_WAIT_MS, ctx.signal);
       return ok ? send(`${ctx.requestId.slice(0, 60)}-r2`) : result;
     };
     return send();
