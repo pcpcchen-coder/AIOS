@@ -132,20 +132,47 @@ describe("不該動的時候不送出", () => {
     expect(sent()).toHaveLength(0);
   });
 
-  it("鴨子沒宣告 move_limits（舊版，或設定頁的開關關著）：不送、兩種可能都說", async () => {
+  it("move_limits 和 look_relative 都沒有（舊版）：不送、說還不支援", async () => {
     await start({ moveLimits: undefined });
     const result = await move({ direction: "forward" });
     expect(result.status).toBe("refused");
     expect(result.message).toContain("還不支援");
-    expect(result.message).toContain("設定頁的開關");
     expect(sent()).toHaveLength(0);
+  });
+
+  it("只有 look_relative（開關關著）：照送，由鴨子的 cause 說還沒打開；不知道上限就不查、不編上限", async () => {
+    await start({ moveLimits: undefined, lookRelative: true, rejectWith: (c) => (c.action === "move" ? { reason: "unsupported", cause: "move_disabled" } : null) });
+    const result = await move({ direction: "forward", distance_cm: 100 });
+    expect(sent()).toHaveLength(1);
+    expect(result.status).toBe("refused");
+    expect(result.message).toContain("功能開關");
+    expect(result.message).toContain("旁邊有人");
+    expect(data(result)).not.toHaveProperty("limits");
+    expect(data(result)).not.toHaveProperty("limit_cm");
+    const far = await move({ direction: "forward", distance_cm: 300 });
+    expect(far.status).toBe("refused");
+    expect(far.message).toContain("沒有回報上限");
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("鴨子重送 hello（剛打開開關）：下一次就用新的上限", async () => {
+    await start({ moveLimits: undefined });
+    expect((await move({ direction: "forward" })).status).toBe("refused");
+    r!.duck.setMoveLimits(LIMITS);
+    await sleep(60);
+    expect((await move({ direction: "forward" })).status).toBe("confirmed");
   });
 
   it.each([
     ["busy_mission", "我正在路上，要先停下來嗎"],
     ["not_present", "喚醒詞"],
     ["out_of_range", "上限"],
-    ["low_battery", "鴨子拒絕了"],
+    ["low_battery", "電量太低"],
+    ["controller_active", "手把或控制台"],
+    ["voice_not_listening", "聽不到停止的口令"],
+    ["estop_latched", "緊急停止"],
+    ["fallen", "跌倒"],
+    ["expired", "已經過期"],
   ] as const)("鴨子回 %s：refused，照原因說", async (reason, text) => {
     await start({ reject: (c) => (c.action === "move" ? reason : null) });
     const result = await move({ direction: "forward" });
@@ -155,8 +182,8 @@ describe("不該動的時候不送出", () => {
   });
 
   it.each([
-    ["unsupported", "move_disabled", "設定頁打開"],
-    ["unsupported", "move_not_available", "沒有開"],
+    ["unsupported", "move_disabled", "功能開關打開"],
+    ["unsupported", "move_not_available", "沒有開履帶"],
     ["hardware_fault", "not_started", "履帶沒有開起來"],
     ["hardware_fault", "voltage_unknown", "讀不到電壓"],
     ["hardware_fault", "throttled", "供電不穩"],
@@ -174,9 +201,10 @@ describe("不該動的時候不送出", () => {
     expect(data(result).cause).toBe(cause);
   });
 
-  it("ack 晚到（等停止句在聽、等舊的停穩）：照樣等到做完", async () => {
-    await start({ ackDelayMs: (c) => (c.action === "move" ? 330 : 0) });
-    expect((await move({ direction: "forward", distance_cm: 5 })).status).toBe("confirmed");
+  it("ack 在一般的 1.5 秒之後才到（等停止句在聽、等舊的停穩）：用正式的等待時間，仍照 accepted 等到做完", async () => {
+    await start({ ackDelayMs: (c) => (c.action === "move" ? 1_700 : 0) });
+    const adapter = new DuckAdapter(r!.hub, { enableAllTools: true });
+    expect((await adapter.execute(DUCK_TOOL.move, { direction: "forward", distance_cm: 5 }, ctx())).status).toBe("confirmed");
   });
 
   it("只有鴨子終端開始的通話有這個工具；別的頁面叫不動", async () => {

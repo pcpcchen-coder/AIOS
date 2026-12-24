@@ -187,6 +187,12 @@ export class MockDuck {
     return { status: "accepted", applied: { key, direction, value: to }, data: { from, to, changed: from !== to, apply: s.apply ?? "live", effective: false, check_after_s: 2 } };
   }
 
+  /** ADR-0034：設定頁打開或關掉用說的移動，就重送 hello。 */
+  setMoveLimits(limits: MoveLimits | undefined): void {
+    this.options.moveLimits = limits;
+    this.sendHello();
+  }
+
   /** 設定頁改了「喚醒後等你開口」就重送 hello。 */
   setWakeSilence(seconds: unknown): void {
     this.options.wakeSilenceS = seconds;

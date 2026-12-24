@@ -28,21 +28,29 @@ export type MovePlan = { params: { distance_m: number } | { turn_deg: number } }
 
 const cm = (m: number) => Math.round(m * 1000) / 10;
 
-/** 工具參數 → duck-link move 的 params。左右是鴨子自己的左右：左＝正（逆時針）。 */
-export function planMove(args: Record<string, unknown>, limits: MoveLimits): MovePlan {
+/** 協定的格式界限（不是鴨子的上限）：鴨子沒宣告上限時，超過這個連指令都送不出去。 */
+const FORMAT_MAX = { m: 2, deg: 360 };
+
+/**
+ * limits 是 null＝鴨子認得 move、但現在沒宣告上限（開關關著或履帶沒開）：不查上限，由鴨子的 ack 說為什麼不能動。
+ * 工具參數 → duck-link move 的 params。左右是鴨子自己的左右：左＝正（逆時針）。
+ */
+export function planMove(args: Record<string, unknown>, limits: MoveLimits | null): MovePlan {
   const direction = args.direction as MoveDirection;
   const straight = direction === "forward" || direction === "backward";
   if (straight ? args.degrees !== undefined : args.distance_cm !== undefined) return { refuse: DUCK_TEXT.moveMixed };
   if (straight) {
     const want = typeof args.distance_cm === "number" ? args.distance_cm : MOVE_DEFAULT_CM;
     if (!(want > 0)) return { refuse: DUCK_TEXT.moveNotPositive };
-    const max = cm(direction === "forward" ? limits.forward_m : limits.backward_m);
+    if (!limits && want > FORMAT_MAX.m * 100) return { refuse: DUCK_TEXT.moveFarUnknown };
+    const max = !limits ? Infinity : cm(direction === "forward" ? limits.forward_m : limits.backward_m);
     if (want > max) return { refuse: DUCK_TEXT.moveTooFar, data: { requested_cm: want, limit_cm: max, direction } };
     return { params: { distance_m: (direction === "forward" ? 1 : -1) * Number((want / 100).toFixed(4)) } };
   }
   const want = typeof args.degrees === "number" ? args.degrees : MOVE_DEFAULT_TURN_DEG;
   if (!(want > 0)) return { refuse: DUCK_TEXT.moveNotPositive };
-  if (want > limits.turn_deg) return { refuse: DUCK_TEXT.moveTurnTooFar, data: { requested_deg: want, limit_deg: limits.turn_deg, direction } };
+  if (!limits && want > FORMAT_MAX.deg) return { refuse: DUCK_TEXT.moveFarUnknown };
+  if (limits && want > limits.turn_deg) return { refuse: DUCK_TEXT.moveTurnTooFar, data: { requested_deg: want, limit_deg: limits.turn_deg, direction } };
   return { params: { turn_deg: direction === "turn_left" ? want : -want } };
 }
 

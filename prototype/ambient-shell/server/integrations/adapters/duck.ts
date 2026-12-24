@@ -754,11 +754,11 @@ export class DuckAdapter implements IntegrationAdapter {
         return this.look(args, ctx, run, refuse);
       case DUCK_TOOL.move: {
         const snapshot = this.link.snapshot();
-        const limits = snapshot.hello?.move_limits;
-        // 沒連線時交給 runDuckCommand 回「沒有連線」；連著但沒宣告 move_limits 的鴨子不收 move。
-        if (snapshot.connected && !limits) return { ...this.wrap("refused", DUCK_TEXT.moveNotSupported, snapshot, { duck_reason: "unsupported", sent: false }), reason: "unavailable" as const };
-        const caps = limits ?? { forward_m: 2, backward_m: 2, turn_deg: 360, speed_mps: 0.12 };
-        const plan = planMove(args, caps);
+        const limits = snapshot.hello?.move_limits ?? null;
+        // move_limits＝現在可以動；只有 look_relative＝這版鴨子認得 move，但開關關著或履帶沒開（送出去由 ack.cause 說是哪一種，
+        // 整合線 2026-12-24）；兩個都沒有＝舊版，不送。沒連線時交給 runDuckCommand 回「沒有連線」。
+        if (snapshot.connected && !limits && snapshot.hello?.look_relative !== true) return { ...this.wrap("refused", DUCK_TEXT.moveNotSupported, snapshot, { duck_reason: "unsupported", sent: false }), reason: "unavailable" as const };
+        const plan = planMove(args, limits);
         if ("refuse" in plan) {
           const refused = refuse(plan.refuse);
           return plan.data ? { ...refused, data: { ...(refused.data as Record<string, unknown>), ...plan.data } } : refused;
@@ -773,7 +773,7 @@ export class DuckAdapter implements IntegrationAdapter {
           // 任務進行中由鴨子決定（手上的 state 可能舊 1 秒）；句子照使用者 2026-12-24 的決定。
           onRejected: (ack, snap) => {
             const message = moveRejectText(ack);
-            return message ? { ...this.wrap("refused", message, snap, { duck_reason: ack.reason, ...(ack.cause ? { cause: ack.cause } : {}), ...(ack.detail ? { detail: ack.detail } : {}), limits: { forward_cm: Math.round(caps.forward_m * 100), backward_cm: Math.round(caps.backward_m * 100), turn_deg: caps.turn_deg } }), reason: "unavailable" as const } : null;
+            return message ? { ...this.wrap("refused", message, snap, { duck_reason: ack.reason, ...(ack.cause ? { cause: ack.cause } : {}), ...(ack.detail ? { detail: ack.detail } : {}), ...(limits ? { limits: { forward_cm: Math.round(limits.forward_m * 100), backward_cm: Math.round(limits.backward_m * 100), turn_deg: limits.turn_deg } } : {}) }), reason: "unavailable" as const } : null;
           },
         });
       }

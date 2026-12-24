@@ -8,10 +8,11 @@ Date: 2026-12-24, Asia/Taipei. Branch: `claude/duck-voice-move` (stacked on `cla
 
 ## What was done
 
-- **Protocol**: `shared/duck-link.v0.schema.json` and the examples are copied as they are from Open_Duck_Mini v2 `4c87f42` (with `move`, `look.relative` and `ack.cause`, and also ADR-0033's `dock_power`; Nous has no code that sends `dock_power` yet).
+- **Protocol**: `shared/duck-link.v0.schema.json` and the examples are copied as they are from Open_Duck_Mini v2 `0ff49076` (with `move`, `look.relative` and `ack.cause`, and also ADR-0033's `dock_power`; Nous has no code that sends `dock_power` yet).
 - **New tool `app.duck.move`** (`server/duck/move.ts`, new file): forward or back (centimetres), or turn in place to the left or right (degrees). Left and right are the duck's own.
   - **Offered only in conversations started at the duck terminal**. The real presence check runs on the duck, which answers `not_present` when nobody is there.
-  - **The caps are the duck's own `hello.move_limits`**: beyond them the move is refused and the cap is said, never shrunk. To a duck that does not list them nothing is sent, and Nous names both possibilities: its software does not support it yet, or the switch in its settings page is off.
+  - **The caps are the duck's own `hello.move_limits`**: beyond them the move is refused and the cap is said, never shrunk.
+  - **The duck's switch `features.voice_move` is off by default**: the duck then lists no caps but still lists `look_relative` (which means this version knows `move`), so Nous sends the command and lets the duck answer; that is how it can say "not turned on yet, turn it on in the settings page". To an older duck that lists neither, nothing is sent and Nous says it is not supported yet.
   - **No announcement, it moves directly** (the user's decision of 2026-12-24).
   - With no number said: 10 cm forward or back, 45 degrees for a turn. These defaults were set by line B; the user has not decided them separately, and they are not calibrated on hardware.
 - **Only finished is `confirmed`**: it looks only at the `walk_done` with the same `request_id` (`kind: move`, `result: done`).

@@ -8,10 +8,11 @@
 
 ## 做了什麼
 
-- **協定**：`shared/duck-link.v0.schema.json` 與範例從 Open_Duck_Mini v2 `4c87f42` 原樣複製（含 `move`、`look.relative`、`ack.cause`，也含 ADR-0033 的 `dock_power`；Nous 還沒有送 `dock_power` 的程式）。
+- **協定**：`shared/duck-link.v0.schema.json` 與範例從 Open_Duck_Mini v2 `0ff49076` 原樣複製（含 `move`、`look.relative`、`ack.cause`，也含 ADR-0033 的 `dock_power`；Nous 還沒有送 `dock_power` 的程式）。
 - **新工具 `app.duck.move`**（`server/duck/move.ts`，新檔）：往前、往後（公分），或原地向左、向右轉身（度）。左右是鴨子自己的左右。
   - **只在鴨子終端開始的通話提供**。真正的在場檢查在鴨子本機，不在場回 `not_present`。
-  - **上限用鴨子宣告的 `hello.move_limits`**，超過就拒絕並說上限，不自己改小。沒宣告的鴨子不送，並說明兩種可能：程式還不支援，或設定頁的開關沒開。
+  - **上限用鴨子宣告的 `hello.move_limits`**，超過就拒絕並說上限，不自己改小。
+  - **鴨子的開關 `features.voice_move` 預設關**：這時鴨子不宣告上限，但宣告了 `look_relative`（代表這一版認得 `move`），Nous 照送、由鴨子回答，才說得出「還沒打開，請到設定頁打開」。兩個都沒宣告的舊鴨子不送，說還不支援。
   - **不複誦、直接動**（使用者 2026-12-24 的決定）。
   - 沒說數字時：往前後 10 公分、轉身 45 度。這是 B 線定的預設值，使用者沒有另外決定，也未在實機校準。
 - **做完才算 `confirmed`**：只看同一個 `request_id` 的 `walk_done`（`kind: move`、`result: done`）。
