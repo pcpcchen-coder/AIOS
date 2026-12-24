@@ -1,7 +1,7 @@
 import type { DuckLink, LinkSnapshot } from "./link.ts";
 import { HEAD_JOINTS, type AckMessage, type Capabilities } from "../../shared/duck-link.ts";
 import type { ReadbackContext, ReadbackVerdict } from "./exec.ts";
-import { lookReadback } from "./exec.ts";
+import { HEAD_TOLERANCE_RAD, headDistance, lookReadback } from "./exec.ts";
 import { DUCK_TEXT } from "./text.ts";
 
 // ADR-0034（Open_Duck_Mini）：用說的轉頭。
@@ -18,7 +18,7 @@ export type LookAmount = (typeof LOOK_AMOUNTS)[number];
 
 /** 左右的幅度（度）。使用者 2026-12-24 決定（「都照建議」，ADR-0034 §6.2）；未在實機校準。改這裡就好。 */
 export const LOOK_AMOUNT_DEG: Readonly<Record<LookAmount, number>> = { a_little: 15, normal: 30, max: 45 };
-/** 上下的幅度（度）。頭往上最多約 17°（duckd 上限），用左右那組會每次「抬頭」都被夾限；一般值照 duckd 內建動作 look_up 的 15°。未校準。 */
+/** 上下的幅度（度）。B 線定的預設值，使用者沒有另外決定。頭往上最多約 17°（duckd 上限），用左右那組會每次「抬頭」都被夾限；一般值照 duckd 內建動作 look_up 的 15°。未校準。 */
 export const LOOK_PITCH_DEG: Readonly<Record<LookAmount, number>> = { a_little: 8, normal: 15, max: 20 };
 /** 鴨子說頭還沒出力時，最多等這麼久再送一次。 */
 export const HEAD_ENGAGE_WAIT_MS = 3_000;
@@ -26,9 +26,6 @@ export const HEAD_ENGAGE_WAIT_MS = 3_000;
 export const DUCKD_HEAD_SPEED_RAD_S = (30 * Math.PI) / 180;
 /** duckd 現在的 LOOK_HOLD_S（到位後再停 3 s 才交還）。鴨子在 ack.applied 帶 hold_s 時以它為準（#330）。 */
 export const DUCKD_LOOK_HOLD_S = 3;
-/** applied 和送出前的角度差不到這個值，又被夾限：已經在鴨子能轉到的最遠處（A 線 2026-12-24 建議 3°）。 */
-export const AT_LIMIT_RAD = (3 * Math.PI) / 180;
-
 const rad = (deg: number) => (deg * Math.PI) / 180;
 const deg = (r: number) => Math.round((r * 180) / Math.PI);
 const JOINT_KEYS = ["neck_pitch", "head_pitch", "head_yaw", "head_roll"] as const;
@@ -153,12 +150,22 @@ function appliedDeg(ack: AckMessage): Record<string, number> {
  * look 的回讀（包住 lookReadback）：
  *   到位、沒被夾限                → confirmed「轉到位了」
  *   到位、被夾限                  → confirmed，但說只轉到鴨子能到的位置（data.applied_deg）
- *   被夾限、而且幾乎沒動（< 3°）   → confirmed，at_limit：說已經轉到底了
+ *   被夾限、而且送出時就已經在那裡 → confirmed，at_limit：說已經轉到底了
  *   時限內沒到位（還在轉或沒讀到）→ unconfirmed，不能說好了
  * 另外帶 data.hold_s：到位後頭會停幾秒才回到原本的姿勢（鴨子沒在 applied 帶 hold_s 時用 duckd 現況估，hold_estimated）。
  */
 export function lookResultReadback(params: Record<string, number>, ttlMs: number) {
   return async (ctx: ReadbackContext): Promise<ReadbackVerdict | "link_lost" | "aborted"> => {
+    // 起點：送出之後鴨子回的第一則 state（duckd 一接受指令就馬上送一則）。不用送出前手上那則：每秒才一則，可能還是上一次轉到位之前的角度。
+    // 門檻和「算到位」同一個，否則上一次算到位、這一次卻算有動。
+    const targets = Object.fromEntries(JOINT_KEYS.flatMap((k) => (typeof ctx.ack.applied?.[k] === "number" ? [[k, ctx.ack.applied[k] as number]] : [])));
+    const alreadyThere = ctx.link
+      .waitFor((o) => o.kind === "state", { sinceSeq: ctx.sentSeq, timeoutMs: ctx.timing.lookSettleMaxMs, ...(ctx.signal ? { signal: ctx.signal } : {}) })
+      .then((first) => {
+        if (typeof first === "string" || first.kind !== "state") return false;
+        const d = headDistance(first.state.head, targets);
+        return Object.keys(targets).length > 0 && d !== null && d <= HEAD_TOLERANCE_RAD;
+      });
     const verdict = await lookReadback(ctx, params);
     if (verdict === "link_lost" || verdict === "aborted") return verdict;
     const applied = ctx.ack.applied ?? {};
@@ -167,12 +174,7 @@ export function lookResultReadback(params: Record<string, number>, ttlMs: number
     const reached = (verdict.data as { reached?: unknown } | undefined)?.reached === true;
     if (verdict.status === "confirmed" && reached) {
       if (ctx.ack.clamped) {
-        const moved = JOINT_KEYS.reduce((m, k) => {
-          const target = applied[k];
-          const before = ctx.before?.head?.[k];
-          return typeof target === "number" && typeof before === "number" ? Math.max(m, Math.abs(target - before)) : typeof target === "number" ? Infinity : m;
-        }, 0);
-        if (moved < AT_LIMIT_RAD) return { status: "confirmed", message: DUCK_TEXT.lookAtLimit, data: { ...verdict.data, ...extra, at_limit: true } };
+        if (await alreadyThere) return { status: "confirmed", message: DUCK_TEXT.lookAtLimit, data: { ...verdict.data, ...extra, at_limit: true } };
         return { status: "confirmed", message: DUCK_TEXT.lookReachedClamped, data: { ...verdict.data, ...extra } };
       }
       return { status: "confirmed", message: DUCK_TEXT.lookReached, data: { ...verdict.data, ...extra } };

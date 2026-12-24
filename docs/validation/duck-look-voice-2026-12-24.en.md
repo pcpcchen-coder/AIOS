@@ -19,7 +19,7 @@ The user reported that head turns often fail: sometimes the duck says it has no 
   - The command is always sent and the duck answers whether it can move. The duck's state arrives only once a second, so refusing from the last state easily misjudges the start of a conversation.
   - Rest period, being put down, no torque yet, "head torque during conversation" off: one sentence each.
   - With no torque yet, wait up to 3 seconds; once the next state shows the head can move, send once more.
-- **Not in position is not done**: a read-back that is not there yet is now `unconfirmed` (it was `confirmed`). When clamped, Nous says how many degrees it reached (`data.applied_deg`); when it barely moved, it says the head is already at its limit.
+- **Not in position is not done**: a read-back that is not there yet is now `unconfirmed` (it was `confirmed`). When clamped, Nous says how many degrees it reached (`data.applied_deg`); when the head was already there as the command was sent (judged from the first state the duck sends after receiving the command, not the last one at hand, which can be up to 1 second old), it says the head is already at its limit.
 - **`ttl` follows the distance to turn**: it was a fixed 2 seconds, so a large turn stopped halfway.
 - **Hold time**: `data.hold_s`. The duck's own value is used when reported; otherwise it is estimated from current duckd behavior and marked `hold_estimated`.
 - **`mission_id` check**: `mission_status` and `cancel_mission` accept only ids the duck has reported; anything else is refused in Nous and not sent to the duck.

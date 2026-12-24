@@ -151,6 +151,41 @@ describe("症狀二「說好但沒轉」：沒到位不說好了、被夾限照�
     expect(again.message).toContain("轉到底");
   });
 
+  /** 讓 Nous 手上的 state 是過時的角度（實機每秒才一則）；鴨子送來的 state 不受影響。 */
+  function staleHead(yaw: number): void {
+    const hub = r!.hub;
+    const snapshot = hub.snapshot.bind(hub);
+    hub.snapshot = () => {
+      const s = snapshot();
+      return s.state?.head ? { ...s, state: { ...s.state, head: { ...s.state.head, head_yaw: yaw } } } : s;
+    };
+  }
+
+  it("手上的 state 過時（還是轉之前的角度）：已經在底，仍說 at_limit", async () => {
+    r = await rig();
+    await r.adapter.execute(DUCK_TOOL.look, { direction: "right", amount: "max" }, ctx());
+    staleHead(0);
+    const again = await r.adapter.execute(DUCK_TOOL.look, { direction: "right", amount: "max" }, ctx());
+    expect(data(again).at_limit).toBe(true);
+  });
+
+  it("手上的 state 過時（說已經在底，其實在正面）：真的有轉，不說 at_limit", async () => {
+    r = await rig();
+    staleHead(-0.5);
+    const result = await r.adapter.execute(DUCK_TOOL.look, { direction: "right", amount: "max" }, ctx());
+    expect(result.status).toBe("confirmed");
+    expect(data(result).at_limit).toBeUndefined();
+    expect(result.message).toContain("沒有到要求的角度");
+  });
+
+  it("離底還差 3.2°（在「算到位」的 3.4° 以內）：當作已經在底，兩個判斷用同一個門檻", async () => {
+    r = await rig();
+    await r.adapter.execute(DUCK_TOOL.look, { head_yaw: -0.5 + (3.2 * Math.PI) / 180, duration_s: 0.1 }, ctx());
+    await new Promise((done) => setTimeout(done, 200));
+    const again = await r.adapter.execute(DUCK_TOOL.look, { direction: "right", amount: "max" }, ctx());
+    expect(data(again).at_limit).toBe(true);
+  });
+
   it("讀回時還沒到位：unconfirmed，訊息說不要說已經轉好了", async () => {
     r = await rig({ duck: { speed: 0.2 } });
     const result = await r.adapter.execute(DUCK_TOOL.look, { head_yaw: 0.5, duration_s: 0.3 }, ctx());

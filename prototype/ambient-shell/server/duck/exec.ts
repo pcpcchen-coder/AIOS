@@ -211,7 +211,7 @@ export function stateReadback(match: (state: StateMessage) => boolean, text: { c
   };
 }
 
-function headDistance(head: StateMessage["head"] | undefined, targets: Record<string, number>): number | null {
+export function headDistance(head: StateMessage["head"] | undefined, targets: Record<string, number>): number | null {
   if (!head) return null;
   // 回讀太舊（age_ms 超過 1 秒）不算數。
   if (typeof head.age_ms === "number" && head.age_ms > 1_000) return null;
