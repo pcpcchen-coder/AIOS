@@ -5,7 +5,6 @@ import type { AutonomySummary } from "./snapshot.ts";
 // 一輪模型決策（ADR-0036 §3.3）：給狀態摘要，從固定清單選一項。沒有工具、沒有自由文字、沒有多輪。
 // 清單裡沒有 move、go_to、return_home：做不到靠這份清單，不靠提示詞。清單外的回覆一律是 invalid。
 
-export type SayCode = "battery_low" | "mission_done" | "mission_failed";
 export type AutonomyTool = "look" | "express" | "gesture" | "say";
 
 const LOOKS = ["left", "right", "up", "front"] as const;
