@@ -429,6 +429,21 @@ describe("SP-02b in-call voice (通話中辨認說話者)", () => {
     expect(m.offers.at(-1)).toBe(false);
   });
 
+  it("DUCK-MEM-2: the person to compare with is the one for the page that heard the voice", async () => {
+    const m = memoryStub();
+    const c = setup({ speakerInCall: true, memory: m.link });
+    const person = await enroll(c, "Amy", GEORGE);
+    const asked: (string | undefined)[] = [];
+    m.link.currentPersonId = (source) => { asked.push(source); return source === "duck" ? null : person; };
+    const from = (source: string) => c.svc.handle({ op: "call_voice", voiced_ms: 2600, model: VOICE, feature: Array.from(near(GEORGE.utterance, 7, 0.04)) }, { source });
+    await from("main");
+    expect(lastCall(c)).toContain("與本次人物一致");
+    c.clock.now += 1000;
+    await from("duck");
+    expect(lastCall(c)).not.toContain("與本次人物一致");
+    expect(asked).toEqual(["main", "duck"]);
+  });
+
   it("a second speaker before anyone is selected withdraws the voice candidate", async () => {
     const m = memoryStub();
     const c = setup({ speakerInCall: true, memory: m.link });

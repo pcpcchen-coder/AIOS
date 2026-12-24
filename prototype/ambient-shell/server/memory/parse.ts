@@ -21,7 +21,8 @@ export type ParsedSegment =
    */
   | { op: "unselect"; part: number; text: string }
   | { op: "rejected"; part: number; reason: "third_party" | "quote" | "hypothetical" | "joke" | "sensitive" }
-  | { op: "unclear"; part: number; reason: "question" | "uncertain" | "too_long" | "empty" | "about_assistant"; value: string }
+  /** kin_name：只有 duck-parse.ts 會產生（「我兒子是 X」，分不出 X 是不是名字）。 */
+  | { op: "unclear"; part: number; reason: "question" | "uncertain" | "too_long" | "empty" | "about_assistant" | "kin_name"; value: string }
   | { op: "temporary"; part: number; text: string }
   | { op: "chat"; part: number; text: string };
 
@@ -310,6 +311,12 @@ function piece(part: number, raw: string): ParsedSegment[] {
   return [{ op: "chat", part, text }];
 }
 
+/** 整句依句號、問號、驚嘆號、分號與換行切段（duck-parse.ts 也用同一種切法）。 */
+export function memoryPieces(input: string): string[] {
+  const text = input.replace(/　/g, " ").trim();
+  return text.split(/(?<=[。！？!?；;\n])|(?<=\.)\s+/u).map(p => p.replace(/[。！!；;\n.]+$/u, "").trim()).filter(Boolean);
+}
+
 /**
  * 整句解析。依句號、問號、驚嘆號、分號與換行切段，段內再處理「我是 X，記住…」與「…，記住」。
  * 回傳的 part 依序編號（issueParsed 用它對應同一段）。
@@ -318,7 +325,7 @@ export function parseMemoryText(input: string): ParsedSegment[] {
   if (typeof input !== "string") return [];
   const text = input.replace(/　/g, " ").trim();
   if (!text || text.length > 2000) return text ? [{ op: "chat", part: 0, text }] : [];
-  const pieces = text.split(/(?<=[。！？!?；;\n])|(?<=\.)\s+/u).map(p => p.replace(/[。！!；;\n.]+$/u, "").trim()).filter(Boolean);
+  const pieces = memoryPieces(text);
   const out: ParsedSegment[] = [];
   for (const raw of pieces) {
     // 「媽媽不喝咖啡，幫她記住」：逗號後面才是指令，整段一起判斷（piece 內的 THIRD_HELPER 會拒絕）。

@@ -1,7 +1,7 @@
 import { translate, type Locale } from "../../shared/i18n.mjs";
 import { MEMORY_CLAIM, type MemoryReceiptStatus } from "../../shared/memory.ts";
 import type { LiveMemoryReason } from "../../shared/realtime-route.ts";
-import { parseMemoryText } from "./parse.ts";
+import { parseDuckMemoryText, refersToPrevious } from "./duck-parse.ts";
 import { confirmLine, normalizeSpoken, type VoiceAction } from "./spoken.ts";
 
 // DUCK-MEM-1：沒有畫面的鴨子終端（NOUS_DUCK_TERMINAL 那個頁面）上的記憶語音。NOUS_MEMORY_ROUTES 列出 duck 才會用到；沒列出時
@@ -14,13 +14,13 @@ import { confirmLine, normalizeSpoken, type VoiceAction } from "./spoken.ts";
 // 記憶內容從來不經過這裡送到鴨子：這些句子由語音模型念出（聲音在鴨子的瀏覽器頁面播放），duck-link 上沒有任何文字欄位
 // （tests/duck-memory-honest.test.ts 的 canary 檢查）。
 
-/** 這一句（使用者的話）是不是要寫入記憶（記住、更正、忘記、全部忘記）。只用核心的固定 parser，不碰記憶檔。 */
+/** 這一句（使用者的話）是不是要寫入記憶（記住、更正、忘記、全部忘記、把這件事記起來；會被拒絕或說不清楚的也算，才不會沒有回應）。只用核心的固定 parser，不碰記憶檔。 */
 export function isMemoryWrite(text: string): boolean {
-  return parseMemoryText(text).some((s) => s.op === "remember" || s.op === "correct" || s.op === "forget" || s.op === "forget_all");
+  return refersToPrevious(text) || parseDuckMemoryText(text).some((s) => s.op === "remember" || s.op === "correct" || s.op === "forget" || s.op === "forget_all" || s.op === "rejected" || s.op === "unclear");
 }
 
 /** 沒有記住的原因（只有種類，不含內容）。none：這個 Nous 根本沒有記憶層（瀏覽器版、npm start）。 */
-export type DuckRefusal = "off" | "route" | "busy" | "unavailable" | "none";
+export type DuckRefusal = "off" | "route" | "busy" | "unavailable" | "none" | "privacy" | "link";
 
 const TAIL: Record<DuckRefusal, string> = {
   off: "Nous 的記憶還沒打開，要在 Mac 的 Nous「記憶…」打開。",
@@ -28,7 +28,25 @@ const TAIL: Record<DuckRefusal, string> = {
   busy: "另一通通話正在用記憶，等一下再說一次。",
   unavailable: "現在沒辦法保存，等一下再說一次。",
   none: "這個 Nous 沒有記憶功能，記憶只在 Mac 的 Nous App 裡。",
+  privacy: "鴨子開了隱私限制，這段對話不能用記憶。",
+  link: "還沒收到鴨子的隱私設定，先不用記憶，等一下再說一次。",
 };
+
+/** 鴨子的通話現在能不能用記憶：open 可以；private 隱私模式不准；unknown 還不知道鴨子的隱私模式。 */
+export type DuckMemoryGate = "open" | "private" | "unknown";
+
+/**
+ * DUCK-MEM-2：依 duck-link 的連線與鴨子回報的隱私模式（state.privacy_mode，選填）判斷。只往收緊的方向猜：
+ * - 沒有連線，或這次連線之後還沒收到 state：unknown（上一次連線留下的 state 不算）；
+ * - 收到了 state 但沒有這個欄位：舊版的鴨子，照常；
+ * - 只有 normal 照常。guest、night、full 與不認得的值都不准。night 也不准，因為鴨子設定頁的收緊順序是 normal → guest → night → full，
+ *   從 guest 用說的就能切到 night，不能因此打開記憶。
+ */
+export function duckMemoryGate(link: { connected: boolean; connectedAt: number | null; state: unknown; stateAt: number | null } | null | undefined): DuckMemoryGate {
+  if (!link?.connected || !link.state || typeof link.state !== "object" || link.stateAt === null || link.connectedAt === null || link.stateAt < link.connectedAt) return "unknown";
+  const mode = (link.state as { privacy_mode?: unknown }).privacy_mode;
+  return mode === undefined || mode === "normal" ? "open" : "private";
+}
 
 /** 這通沒有記憶規則的原因 → 念給使用者的原因種類。 */
 export function refusalOf(reason: LiveMemoryReason | null): DuckRefusal {
@@ -65,6 +83,9 @@ export const DUCK_SENTENCES = {
   pick: "有好幾筆符合，用說的沒辦法選；請說得更明確一點，或到 Mac 的 Nous 上操作。",
   inspect: "我不在這裡念出記得的內容；要看的話，請到 Mac 的 Nous 上看。",
   claim: "還沒有保存。要保存，請等我問完，再說『確認記住』。",
+  nothing: "沒有記住：我不知道要記哪一件事，請把要記的內容再說一次。",
+  unclear: "沒有記住：我不確定要記什麼，請用一句話直接說。",
+  kinName: "沒有記住：要記家人的名字，請說『叫』，例如『我兒子叫』後面接名字。",
 } as const;
 
 /**
@@ -93,6 +114,8 @@ const NOTICE_SPOKEN: Readonly<Record<string, string>> = {
   "語音確認卡太多了；請稍後再說，或在畫面上操作": "沒有記住：剛剛問太多次了，等一分鐘再說一次。",
   "未成年家人的記憶請由家長在選單列「記憶…」管理；這次沒有保存或改動": DUCK_SENTENCES.minor,
   "這像是轉述別人的事，沒有記在任何人名下；請本人自己說，或由家長在「記憶…」管理": "沒有記住：這像是轉述別人的事，要請本人自己說。",
+  "鴨子的隱私限制：這段對話不使用記憶；這次沒有保存": "沒有記住：鴨子開了隱私限制，這段對話不能用記憶。",
+  "還不知道鴨子的隱私設定；這次沒有保存": "沒有記住：還沒收到鴨子的隱私設定，先不用記憶，等一下再說一次。",
   "引文或別處的話不會自動記成你的偏好；要記住請直接說你自己的偏好": "沒有記住：引用別處的話不會記成你的偏好。",
   "假設的情況不會記住；要記住請直接說": "沒有記住：假設的情況不會記。",
   "玩笑話不會記住": "沒有記住：玩笑話不會記。",
