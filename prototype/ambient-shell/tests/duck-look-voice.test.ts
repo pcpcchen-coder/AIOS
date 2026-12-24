@@ -32,7 +32,11 @@ describe("方向：一律是鴨子自己的左右（使用者 2026-12-24：「�
     expect(planLook({ direction: "up" }, { hello: {}, state: { head: { ...head, age_ms: 5_000 } } } as never)).toEqual({ params: { head_pitch: rad(LOOK_PITCH_DEG.normal) } });
     expect(planLook({ direction: "down" }, { hello: { look_relative: true }, state: { head } } as never)).toEqual({ params: { head_pitch: -rad(LOOK_PITCH_DEG.normal) } });
     expect(planLook({ direction: "down", duration_s: 1 })).toEqual({ params: { head_pitch: -rad(LOOK_PITCH_DEG.normal), duration_s: 1 } });
-    expect(planLook({ direction: "center" })).toEqual({ params: { head_yaw: 0, head_pitch: 0, head_roll: 0 } });
+    // 看前面：頭抬著（對話姿勢）或讀不到時不動俯仰；頭低著才抬回水平。
+    expect(planLook({ direction: "center" })).toEqual({ params: { head_yaw: 0, head_roll: 0 } });
+    expect(planLook({ direction: "center" }, { hello: {}, state: { head } } as never)).toEqual({ params: { head_yaw: 0, head_roll: 0 } });
+    expect(planLook({ direction: "center" }, { hello: {}, state: { head: { head_pitch: -0.3, age_ms: 50 } } } as never)).toEqual({ params: { head_yaw: 0, head_pitch: 0, head_roll: 0 } });
+    expect(planLook({ direction: "center" }, { hello: {}, state: { head: { head_pitch: -0.3, age_ms: 5_000 } } } as never)).toEqual({ params: { head_yaw: 0, head_roll: 0 } });
   });
 
   it("方向和弧度不能一起給；幅度要配方向；舊的弧度參數照舊可用", () => {
