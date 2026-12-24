@@ -964,9 +964,9 @@ function merge(real: Task, shell: Task): Task {
  * 其他任務（含讀不到內容的）一律外殼；沒有同意或沒有記憶層時全部外殼。瀏覽器版照舊。
  * 用在對話提示、即時語音指示與 get_tasks（App 的頁面經 IPC voice_tasks 取得）。
  */
-export function tasksForTarget<T>(store: TaskStore, memory: { taskTitleFilter?(target: T | null): ((task: Pick<Task, "task_id" | "memory">) => boolean) | null } | null, target: T | null): Task[] {
+export function tasksForTarget<T>(store: TaskStore, memory: { taskTitleFilter?(target: T | null, page?: string): ((task: Pick<Task, "task_id" | "memory">) => boolean) | null } | null, target: T | null, page?: string): Task[] {
   if (!store.sealed) return store.publicList();
-  const allow = memory?.taskTitleFilter?.(target) ?? null;
+  const allow = memory?.taskTitleFilter?.(target, page) ?? null;
   if (!allow) return store.publicList();
   // MEM-4c：內容已丟棄的任務只在模型看得到的前幾筆裡才解密標題（TaskStore.modelTasks）。
   return store.modelTasks(allow);

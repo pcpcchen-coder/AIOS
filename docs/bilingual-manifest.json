@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "ad4a1b5145c2f9abea2a5ea1009e6bfe87ba0d3177de201d22e4e7974b075025",
-      "translationSha256": "d7a10247406876484d49cc6280708a88e6cce397502cd8ced646b48a4f220ac7"
+      "sourceSha256": "838ac82e79fbd9086275eeffa0b80dcd13d35a54ff271259c41ba8debcd4095a",
+      "translationSha256": "054cc849a0a0cf42698cb4ca015b89593a2ff0b8aea108e0e448c492f1ee09a8"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -575,6 +575,13 @@
       "translationSha256": "4e73c0687e6b960f3be227b1036c1b6dbc6da92c8df4d44b31f7f787f9fe51cf"
     },
     {
+      "source": "docs/validation/duck-memory-people-2026-12-24.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-memory-people-2026-12-24.en.md",
+      "sourceSha256": "af151a04f3f0051e2e6c2627357fb5147fd6677de6788ecf8d14b68f8f807f42",
+      "translationSha256": "e2c501206d0e768ac9e851c01d436358790b1a0bab47c5533ba821a8dcb84143"
+    },
+    {
       "source": "docs/validation/duck-mission-speech-2026-12-24.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-mission-speech-2026-12-24.en.md",
@@ -596,6 +603,13 @@
       "translationSha256": "7d84212d633528253dfec5cef9719819f7bcfded6d8e2b31d1f32d49af505d4b"
     },
     {
+      "source": "docs/validation/duck-places-page-2026-12-24.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-places-page-2026-12-24.en.md",
+      "sourceSha256": "5f75b0a1d8bcac4e2100acc8b461be73c8145a9d05d4e30732493ad852e2eb44",
+      "translationSha256": "a972c571b524e6164a34531fe18b375bf90034c5345b1f7cb468590a4b67265f"
+    },
+    {
       "source": "docs/validation/duck-speech-emotion-2026-12-04.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-speech-emotion-2026-12-04.en.md",
@@ -613,8 +627,15 @@
       "source": "docs/validation/duck-voice-go-to-2026-12-21.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-voice-go-to-2026-12-21.en.md",
-      "sourceSha256": "d0cc4b65295bb8ecba5929442ad5569a0cf2082cb9661cca3e0e594087512a35",
-      "translationSha256": "6a07c5f7c01ed65da6ecf3398aa08098cde8c15931e6f60963763336c11b0b17"
+      "sourceSha256": "cfb1dcf393b0948f1ca2600d6956a9ca9a5d2ed70111b4f4fe96b3893e3dc1f5",
+      "translationSha256": "fe6535f06bce1f54f3e9fa9300d0acd9e9a467f14c040865ab219d39dc63b685"
+    },
+    {
+      "source": "docs/validation/duck-voice-move-2026-12-24.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-voice-move-2026-12-24.en.md",
+      "sourceSha256": "1ee3e4a5c3721c7fd80c8c7d6462142a56d374ab7070fecf9c54e75b8cdcff54",
+      "translationSha256": "796d27add963978dbadcf37096635454040cdffb84b29bb591465907ebf15321"
     },
     {
       "source": "docs/validation/duck-voice-settings-2026-12-04.md",

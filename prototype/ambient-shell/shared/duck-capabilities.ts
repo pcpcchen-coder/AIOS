@@ -4,6 +4,7 @@ import type { CapabilityName, DuckAction } from "./duck-link.ts";
  * 每個指令需要鴨子的哪些能力（duck-link capabilities 的鍵）。
  * DuckAdapter 用它在送出前檢查「鴨子自己回報 unsupported 的能力」；mock 鴨子用同一張表決定要不要拒絕。
  * 真正的判斷權在鴨子（ack rejected: unsupported）；這張表只是避免送出一定會被拒絕的指令。
+ * go_to、return_home 不看 walk：walk 是雙足步態，拆腿版一律是 unsupported，但它用履帶走（Open_Duck_Mini ADR-0026）。
  * track 依 target 決定，見 capabilitiesFor()。
  */
 const ACTION_CAPABILITIES: Partial<Record<DuckAction, readonly CapabilityName[]>> = {
@@ -15,9 +16,9 @@ const ACTION_CAPABILITIES: Partial<Record<DuckAction, readonly CapabilityName[]>
   sound: ["speaker"],
   where: ["navigation"],
   places: ["navigation"],
-  go_to: ["navigation", "walk"],
+  go_to: ["navigation"],
   find_person: ["navigation", "walk", "camera"],
-  return_home: ["navigation", "walk", "dock"],
+  return_home: ["navigation"],
   follow_me: ["walk", "camera"],
 };
 

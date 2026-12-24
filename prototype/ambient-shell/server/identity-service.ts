@@ -153,7 +153,7 @@ export interface IdentityMemoryLink {
   /** 看著說話取樣時看到多張臉：暫停記憶的本次人物（只能降權）。source：看到的頁面；別的頁面選定的本次人物不受影響。 */
   suspend(reason: "multi_face", source?: string): void;
   /** SP-02b：本次人物連結的家人辨識 person_id（沒有選定或沒有連結時 null）。 */
-  currentPersonId?(): string | null;
+  currentPersonId?(source?: string): string | null;
   /** SP-02b：通話中的聲音認出一位家人、本次人物沒有選定：請這通語音問一次（named＝可以念出名字）。 */
   offerVoiceCandidate?(named: boolean, source?: string): void;
   /** 記憶預設選人（2026-11-02）：還沒選定前，通話中的聲音認出的是和候選不同的家人：不選定，改用全家共用。 */
@@ -1364,7 +1364,7 @@ export class IdentityService {
     const memory = this.options.memory?.() ?? null;
     let current: string | null = null;
     try {
-      current = memory?.currentPersonId?.() ?? null;
+      current = memory?.currentPersonId?.(source) ?? null;
     } catch {
       current = null;
     }
