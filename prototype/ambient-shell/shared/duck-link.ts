@@ -11,6 +11,8 @@ export const DUCK_ACTIONS = [
   "where", "places", "mission_status",
   "settings_get", "settings_change",
   "go_to", "find_person", "return_home", "follow_me", "wait_here", "cancel_mission",
+  // ADR-0034（2026-12-24）：短距離移動。schema 另有 dock_power（ADR-0033），Nous 還沒有送它的程式，由那一批加。
+  "move",
 ] as const;
 export type DuckAction = (typeof DUCK_ACTIONS)[number];
 
@@ -67,6 +69,14 @@ export interface VoiceExpression {
   phrases: string[];
 }
 
+/** ADR-0034：hello.move_limits，鴨子收 move 而且一次最多能動多少（鴨子不夾限，超過就 out_of_range）。 */
+export interface MoveLimits {
+  forward_m: number;
+  backward_m: number;
+  turn_deg: number;
+  speed_mps: number;
+}
+
 export interface HelloMessage extends Base {
   type: "hello";
   role: "duck" | "nous";
@@ -90,6 +100,10 @@ export interface HelloMessage extends Base {
    * 放進鴨子終端頁面的 settings.duck.wake_silence_s；改了鴨子重送 hello，下一通喚醒就用新值。不合法時不用、記一行。
    */
   wake_silence_s?: number;
+  /** ADR-0034：沒有這個欄位的鴨子不收 move。 */
+  move_limits?: MoveLimits;
+  /** ADR-0034：沒有這個欄位的鴨子不收 look.relative。 */
+  look_relative?: true;
 }
 
 export interface HeartbeatMessage extends Base {
@@ -111,6 +125,8 @@ export interface AckMessage extends Base {
   request_id: string;
   status: "accepted" | "rejected";
   reason?: AckReason;
+  /** ADR-0034：比 reason 細的原因（name 格式，只在 rejected）；不認得的值當成沒有。 */
+  cause?: string;
   detail?: string;
   applied?: Record<string, unknown>;
   clamped?: boolean;
