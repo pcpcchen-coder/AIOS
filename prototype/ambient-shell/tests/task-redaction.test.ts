@@ -129,7 +129,7 @@ describe.skipIf(!realLockAvailable)("MEM-4a redaction across every outward chann
     let app!: Awaited<ReturnType<typeof start>>;
     const seen: unknown[] = [];
     const executor: Executor = { mode: "claude", run: async (input, reporter) => { seen.push(input.facts); reporter.planReady([{ title: "s", domain: "language" }], "m"); return { content: "ok", assumptions: [], capability_gaps: [], status: "complete", model: "m" }; } };
-    const h = harness({ dir, key: randomBytes(32), live: CODEX, release: { task: true }, tasks: { sealed: () => app.store.sealed, mode: () => app.runner.mode, target: () => CLAUDE, submit: (input) => app.runner.submitProtected(input) } });
+    const h = harness({ dir, key: randomBytes(32), live: CODEX, duckTerminal: "duck", release: { task: true }, tasks: { sealed: () => app.store.sealed, mode: () => app.runner.mode, target: () => CLAUDE, submit: (input) => app.runner.submitProtected(input) } });
     harnesses.push(h);
     app = await start({ sealed: true, memory: h, executor });
     await enable(h, "George", [CLAUDE]);
@@ -144,6 +144,9 @@ describe.skipIf(!realLockAvailable)("MEM-4a redaction across every outward chann
     expect(Object.values(titles(h.service.routeTarget("live")))).toEqual([PROTECTED_TITLE, PROTECTED_TITLE]);
     // Claude 有同意、本次人物是 George：兩個都看得到。
     expect(titles(CLAUDE)).toMatchObject({ [plain.task_id]: `整理${CANARY}`, [mem!.task.task_id]: "幫我規劃一週晚餐" });
+    // DUCK-MEM-2：同一刻鴨子終端的通話不沿用 Mac 選的 George：他的帶記憶任務是外殼。
+    const onDuck = Object.fromEntries(tasksForTarget(app.store, h.service, CLAUDE, "duck").map(x => [x.task_id, x.title]));
+    expect(onDuck).toMatchObject({ [mem!.task.task_id]: PROTECTED_TITLE });
     // 換成沒有選人：George 的帶記憶任務變外殼，一般任務仍可（全家共用的同意）。
     await selectProfile(h, null);
     expect(titles(CLAUDE)).toMatchObject({ [plain.task_id]: `整理${CANARY}`, [mem!.task.task_id]: PROTECTED_TITLE });
@@ -154,7 +157,7 @@ describe.skipIf(!realLockAvailable)("MEM-4a redaction across every outward chann
     const text = buildLiveInstructions(tasksForTarget(app.store, h.service, null), new Date(), { mcp: [] }, "en");
     expect(text).not.toContain(CANARY);
     const appSource = readFileSync(join(import.meta.dirname, "../server/app.ts"), "utf8");
-    expect(appSource).toContain("tasks: (route) => tasksFor(route ? options.memory?.routeTarget?.(route as VoiceRoute) ?? null : null)");
+    expect(appSource).toContain("tasks: (route, page) => tasksFor(route ? options.memory?.routeTarget?.(route as VoiceRoute) ?? null : null, page)");
     expect(appSource).toContain("realtime.connect(sdp, store.publicList()");
     for (const shellText of [buildRealtimeInstructions(app.store.publicList(), new Date(), { webSearch: true, mcp: [], taskWebSearch: false, home: false }, "zh-TW"), buildCallerInstructions({ webSearch: true, mcp: [], taskWebSearch: false, home: false }, app.store.publicList(), new Date())]) {
       expect(shellText).not.toContain(CANARY);

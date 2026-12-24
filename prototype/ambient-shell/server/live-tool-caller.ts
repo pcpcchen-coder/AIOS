@@ -3,7 +3,7 @@ import { exactApproval } from "../shared/approval.ts";
 import { HOST_TOOL_NAMES, RESULT_UNKNOWN_TEXT, SIDE_EFFECT_TOOLS, type HostToolName } from "../shared/realtime-route.ts";
 import type { Task } from "../shared/types.ts";
 import { CodexError, type CodexInputItem, type CodexResponses, type CodexToolSpec, type FunctionToolSpec } from "./codex-responses.ts";
-import { buildRealtimeTools, realtimeToolRules, taskLines, withPage, type RealtimeCapabilities } from "./realtime.ts";
+import { buildRealtimeTools, realtimeToolRules, SCREENLESS_RECALL_NAME_RULE, taskLines, withPage, type RealtimeCapabilities } from "./realtime.ts";
 import { delegatePolicy, DELEGATE_ONCE_OUTPUT, exactVoiceConfirm, MAX_RECALLS, type VoiceDelegatePort } from "./memory/live.ts";
 import { HOST_TIMEOUT_MS, HostGone, type ApprovalSnapshot, type LiveCallerMemory, type ToolHost } from "./realtime-contracts.ts";
 import { fromWireName } from "../shared/integrations.ts";
@@ -110,6 +110,7 @@ export function buildCallerInstructions(caps: RealtimeCapabilities, tasks: Itera
       : "查詢結果例外：最後一則訊息可以列出編號標題（第一則…第二則…第三則…）並問要看哪一則，或依序念 show_search_result 回傳的 points（每點一句、用那一點開頭的字開始、數字照原文），最多六句短句。"] : []),
     "沒有呼叫工具就不能說做好了；工具失敗照實說；工具回傳 status 是 unknown 時只能說「結果不明，請確認」。",
     ...(caps.memory ? ["保存、更正與忘記記憶由畫面確認卡或使用者說出的確認詞處理；你沒有寫入記憶的工具，不能說已記住或已忘記。"] : []),
+    ...(caps.memory && caps.screenlessMemory ? [SCREENLESS_RECALL_NAME_RULE] : []),
     "needs_confirmation：說要對哪台設備做什麼，請使用者按畫面上的確認卡或說「確認執行」；你不能確認。",
     "一般聊天或不需要工具的問題，直接簡短回答，不要呼叫工具。",
     "使用者要結束對話時呼叫 end_conversation，最後一則訊息寫一句道別。",

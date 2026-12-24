@@ -133,7 +133,7 @@ export interface AppOptions {
     settingsStatus(): MemorySettingsStatus;
     withChat<T>(request: { nonce: unknown; requestId: string; lastUser: string; target: ChatTarget | null; historyLength?: number }, run: (ctx: MemoryContext) => Promise<T>): Promise<T>;
     /** MEM-4a：哪些任務可以把真實標題給這個模型目標（沒有同意回 null＝全部外殼）。 */
-    taskTitleFilter?(target: ChatTarget | null): ((task: Pick<Task, "task_id" | "memory">) => boolean) | null;
+    taskTitleFilter?(target: ChatTarget | null, page?: string): ((task: Pick<Task, "task_id" | "memory">) => boolean) | null;
     /** MEM-4a：即時語音路徑的同意對象（live：codex；api_key：openai_realtime）。 */
     routeTarget?(route: VoiceRoute): ChatTarget | null;
   } & Partial<TerminalMemoryPort>;
@@ -317,7 +317,7 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
         routes,
         preference: () => options.realtimePrefs?.view().route ?? "auto",
         // MEM-4a：即時語音（兩條路徑）的指示只在那條路徑的記憶同意成立時放真實標題，其餘外殼（瀏覽器版不加密，照舊）。
-        tasks: (route) => tasksFor(route ? options.memory?.routeTarget?.(route as VoiceRoute) ?? null : null),
+        tasks: (route, page) => tasksFor(route ? options.memory?.routeTarget?.(route as VoiceRoute) ?? null : null, page),
         liveAccount: codexAuth ? () => codexAuth.info() : undefined,
         send: (clientId, event) => {
           const res = clients.get(clientId)?.response;
@@ -337,7 +337,7 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
         ...(options.voiceSessionObserver ? { onSessionEvent: options.voiceSessionObserver } : {}),
       })
     : null;
-  const tasksFor = (target: ChatTarget | null) => tasksForTarget(store, options.memory ?? null, target);
+  const tasksFor = (target: ChatTarget | null, page?: string) => tasksForTarget(store, options.memory ?? null, target, page);
   const cameraEnableStrict = options.cameraEnable === "main_process";
   const settings = {
     view: (source = pageSource(undefined)): SettingsView => {

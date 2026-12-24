@@ -56,6 +56,7 @@ import { MemoryStore, type MemorySecretBox } from "./memory/store.ts";
 import { claudeAccountKey, codexTarget, openaiRealtimeTarget } from "./providers.ts";
 import { MemoryBoundary } from "./memory/boundary.ts";
 import { DuckNoMemoryPort } from "./memory/duck-no-memory.ts";
+import { duckGuestMode } from "./memory/duck-voice.ts";
 import type { LiveMemoryPort } from "./memory/live.ts";
 import { SealedVault, VaultError, type VaultFailure } from "./sealed-vault.ts";
 import type { MemoryLockProvider } from "./memory/store.ts";
@@ -384,6 +385,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // DUCK-MEM-1：NOUS_MEMORY_ROUTES 列出 duck（而且 NOUS_DUCK 打開）時，鴨子終端頁面的通話是「沒有畫面」：記憶的結果照實念出、
   // 沒有記憶時模型不能說記住了（server/memory/duck-voice.ts）。沒列出時一律 false，兩條路徑和之前一個位元組都不差。
   const duckMemoryHonest = config.memoryRoutes.duck && config.duck.enabled;
+  // DUCK-MEM-2：鴨子的隱私模式（state.privacy_mode）。斷線時沿用最後一次收到的值（不因為斷線就放寬）。
+  const duckGuest = (): boolean => duckGuestMode(duckLink?.snapshot().state);
   const duckScreenless = (page: string | undefined): boolean => duckMemoryHonest && page === config.duck.terminal;
   const realtime = new RealtimeBridge({
     apiKey: config.openaiApiKey,
@@ -424,7 +427,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     followUp: (sessionId: string) => proactive.followUp(sessionId),
     // MEM-4b：voice（受保護的語音交辦）只改 delegate_task 的處理，不影響說明與工具表。
     caller: (ctx, mem, voice) =>
-      new LiveToolCaller({ locale: ctx.locale, responses: codex, caps: () => ({ ...liveCaps(), memory: !!mem }), host: ctx.host, tasks: ctx.tasks, approval: ctx.approval, now: ctx.now, log, ...(mem ? { memory: mem } : {}), ...(voice ? { voice } : {}), ...(ail ? { integrations: { dispatcher: ail.dispatcher, sessionId: ctx.sessionId, ...(ctx.page ? { page: ctx.page } : {}) } } : {}) }),
+      new LiveToolCaller({ locale: ctx.locale, responses: codex, caps: () => ({ ...liveCaps(), memory: !!mem, ...(duckScreenless(ctx.page) ? { screenlessMemory: true } : {}) }), host: ctx.host, tasks: ctx.tasks, approval: ctx.approval, now: ctx.now, log, ...(mem ? { memory: mem } : {}), ...(voice ? { voice } : {}), ...(ail ? { integrations: { dispatcher: ail.dispatcher, sessionId: ctx.sessionId, ...(ctx.page ? { page: ctx.page } : {}) } } : {}) }),
     // MEM-2：每通通話一個記憶 binding（server/memory/live.ts）；瀏覽器版沒有記憶層。
     // MEM-3：頁面的確認卡（MCP、家電）開著時不開語音記憶卡（兩條路徑一致）。
     // DUCK-MEM-1：鴨子終端的通話帶 screenless；沒有記憶層（瀏覽器版）時鴨子終端改用 DuckNoMemoryPort（只照實說記不了）。
@@ -555,6 +558,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
         suggest: config.memoryRoutes.suggest,
         // MEM-5b：工作決定連到任務（NOUS_MEMORY_ROUTES 列出 work_summary；預設關閉）。
         workSummary: config.memoryRoutes.work_summary,
+        // DUCK-MEM-2：鴨子終端用自己的一份本次人物（NOUS_MEMORY_ROUTES 列出 duck；預設關閉）。
+        ...(duckMemoryHonest ? { duckTerminal: config.duck.terminal, duckGuest } : {}),
         // MEM-4a：受保護交辦的任務端（同意對象沿用目前任務引擎的 claude／chatgpt 同意；模擬引擎不帶記憶）與撤銷傳播。
         // MEM-5b：scopedList（工作決定卡與記憶清單的連結標題；撤回中與讀不到的給外殼）、taskState（不解密，只看在不在）。
         tasks: {
@@ -580,6 +585,15 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
         onChange: () => notify(),
       })
     : null;
+  if (duckMemoryHonest && duckLink && memory) {
+    let guest = duckGuest();
+    duckLink.onState((state) => {
+      if (duckGuestMode(state) === guest) return;
+      guest = !guest;
+      log(`鴨子：訪客模式${guest ? "開" : "關"}（記憶${guest ? "停用" : "恢復"}）`);
+      memory.duckGuestChanged();
+    });
+  }
   const terminals = new TerminalPresence({
     onChange: (status) => {
       log(status.connected ? `終端機已連線：${status.terminals.map((t) => t.id).join("、")}` : "終端機已斷線（心跳逾時）");
