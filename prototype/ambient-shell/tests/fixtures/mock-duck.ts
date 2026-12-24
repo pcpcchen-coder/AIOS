@@ -1,6 +1,6 @@
 import { WebSocket } from "ws";
 import { capabilitiesFor } from "../../shared/duck-capabilities.ts";
-import { HEAD_JOINTS, PROTOCOL_VERSION, type AckMessage, type AckReason, type Capabilities, type CapabilityName, type CommandMessage, type DuckAction, type DuckEventName, type DuckMode, type DuckMove, type HeadJoint, type MoveLimits, type VoiceExpression, type VoiceSetting, type PresenceState, type StateMessage } from "../../shared/duck-link.ts";
+import { HEAD_JOINTS, PROTOCOL_VERSION, type AckMessage, type AckReason, type Capabilities, type CapabilityName, type CommandMessage, type DuckAction, type DuckErrand, type DuckErrandUnattended, type DuckEventName, type DuckMode, type DuckMove, type HeadJoint, type MoveLimits, type VoiceExpression, type VoiceSetting, type PresenceState, type StateMessage } from "../../shared/duck-link.ts";
 import { createValidator, type DuckLinkValidator } from "../../server/duck/schema.ts";
 
 // ⚠️ DUCK-1：MOCK 鴨子（fixture）。只用來測 duck-link hub、DuckAdapter 與 presence。
@@ -86,6 +86,11 @@ export interface MockDuckOptions {
   muteHeartbeatEcho?: boolean;
   /** ADR-0033：hello 宣告 dock_power，並收下 dock_power 指令。預設不宣告（照 duckd 批 2 之前）。 */
   dockPower?: boolean;
+  /**
+   * ADR-0035：hello 宣告 errands，並收下委託單的指令（照 protocol README 與 A 線的對照表；記憶體裡的假存檔）。
+   * 沒給就不宣告，指令回 invalid（照舊版 duckd）。
+   */
+  errands?: { list?: DuckErrand[]; unattended?: DuckErrandUnattended };
   /** ADR-0033：state 帶的電量欄位（合成值）。預設 battery 是 { source: "none", charging: null }、沒有 pi_power。 */
   battery?: StateMessage["battery"];
   piPower?: StateMessage["pi_power"];
@@ -138,6 +143,10 @@ export class MockDuck {
   private mission: { mission_id: string; kind: "go_to" | "find_person" | "return_home" | "follow_me"; phase: string; progress: number } | null = null;
   private place: string | null = "living_room";
   private onDock = false;
+  /** ADR-0035：假的委託單存檔。 */
+  readonly errands = new Map<string, DuckErrand>();
+  unattended: DuckErrandUnattended = { enabled: false, changed_at_ms: 0 };
+  private errandSeq = 0;
   /** 收到的每一則指令（測試檢查用）。 */
   readonly received: CommandMessage[] = [];
   /** 收到的 Nous hello（連線時一則，之後重送的也記；測回讀用）。 */
@@ -233,6 +242,7 @@ export class MockDuck {
       ...(this.options.dockPower ? { dock_power: true } : {}),
       ...(this.options.moveLimits ? { move_limits: this.options.moveLimits } : {}),
       ...(this.options.lookRelative ? { look_relative: true } : {}),
+      ...(this.options.errands ? { errands: { max: 50 } } : {}),
     });
   }
 
@@ -241,6 +251,8 @@ export class MockDuck {
     this.speed = options.speed ?? 1;
     this.capabilities = { ...DEFAULT_CAPABILITIES, ...options.capabilities };
     this.mode = options.startPaused ? "paused" : "standing";
+    for (const e of options.errands?.list ?? []) this.errands.set(e.errand_id, { ...e });
+    if (options.errands?.unattended) this.unattended = { ...options.errands.unattended };
   }
 
   get connected(): boolean {
@@ -308,6 +320,47 @@ export class MockDuck {
     this.failMission("fell");
     this.emitEvent("fell");
     this.sendState();
+  }
+
+  /** ADR-0035：單子改變（例如設定頁新增、結束）。silent＝不送事件（斷線期間的變動）。 */
+  setErrand(errand: DuckErrand, silent = false): void {
+    this.errands.set(errand.errand_id, { ...errand });
+    if (!silent) this.emitEvent("errand_changed", { data: { ...errand } });
+  }
+
+  setUnattended(unattended: DuckErrandUnattended, silent = false): void {
+    const { reason: _reason, ...rest } = unattended;
+    this.unattended = rest;
+    if (!silent) this.emitEvent("errand_unattended_changed", { data: { ...unattended } });
+  }
+
+  private errandCommand(action: DuckAction, params: Record<string, unknown>): Omit<AckMessage, "protocol_version" | "type" | "sent_at_ms" | "request_id"> {
+    if (!this.options.errands) return this.reject("invalid", `unknown action ${action}`);
+    const no = (reason: AckReason, cause: string, data?: Record<string, unknown>) => ({ ...this.reject(reason, cause), cause, ...(data ? { data } : {}) });
+    const pending = (e: DuckErrand) => ["active", "preparing", "running"].includes(e.state);
+    if (action === "errand_list") return { status: "accepted", data: { errands: [...this.errands.values()], unattended: this.unattended } };
+    if (action === "errand_unattended_off") {
+      if (this.unattended.enabled) this.setUnattended({ enabled: false, changed_at_ms: Date.now(), reason: "nous" });
+      return { status: "accepted", data: { unattended: this.unattended } };
+    }
+    if (action === "errand_create") {
+      const same = [...this.errands.values()].find((e) => pending(e) && e.place === params.place && Math.floor(e.due_at_ms / 60_000) === Math.floor(Number(params.due_at_ms) / 60_000));
+      if (same) return no("not_allowed", "errand_duplicate", { errand_id: same.errand_id });
+      const errand: DuckErrand = { errand_id: `mock_errand_${++this.errandSeq}`, kind: String(params.kind), place: String(params.place), due_at_ms: Number(params.due_at_ms), state: "active", source: "voice" };
+      this.setErrand(errand);
+      return { status: "accepted", data: { errand } };
+    }
+    const e = this.errands.get(String(params.errand_id));
+    if (!e) return no("unknown_name", "errand_unknown");
+    if (action === "errand_notice") {
+      if (!pending(e)) return no("unknown_name", "errand_closed");
+      this.setErrand({ ...e, notice_accepted: true });
+      return { status: "accepted" };
+    }
+    if (e.state !== "cancelled" && !pending(e)) return no("unknown_name", "errand_closed");
+    // 已經出發的：先回 running，結束由測試用 setErrand 送。
+    if (e.state === "active") this.setErrand({ ...e, state: "cancelled", reason: "cancelled" });
+    return { status: "accepted", data: { errand: this.errands.get(e.errand_id)! } };
   }
 
   setCapability(name: CapabilityName, status: "mock" | "unsupported" | "degraded", reason?: string): void {
@@ -563,6 +616,12 @@ export class MockDuck {
         if (typeof params.mission_id === "string" && params.mission_id !== this.mission.mission_id) return this.reject("no_mission", "mission_id does not match");
         this.failMission("cancelled");
         return { status: "accepted" };
+      case "errand_list":
+      case "errand_create":
+      case "errand_cancel":
+      case "errand_notice":
+      case "errand_unattended_off":
+        return this.errandCommand(action, params);
       case "dock_power":
         if (this.options.dockPower) return { status: "accepted" };
         // 沒有宣告 dock_power 時照 duckd 批 2 之前的行為：不認得的指令過不了 schema，回 invalid。

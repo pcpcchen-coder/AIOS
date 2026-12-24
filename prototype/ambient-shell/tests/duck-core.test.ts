@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { DuckLinkHub } from "../server/duck/link.ts";
 import { createIntegrations } from "../server/integrations/index.ts";
-import { startNous, type NousHandle } from "../server/nous.ts";
+import { startNous, type NousHandle, type NousOptions } from "../server/nous.ts";
 import type { IntegrationStatusView } from "../shared/integrations.ts";
 import { MockDuck } from "./fixtures/mock-duck.ts";
 
@@ -34,7 +34,7 @@ function freePort(): Promise<number> {
   });
 }
 
-async function boot(env: Record<string, string>): Promise<{ handle: NousHandle; logs: string[] }> {
+async function boot(env: Record<string, string>, extra: Partial<NousOptions> = {}): Promise<{ handle: NousHandle; logs: string[] }> {
   root = mkdtempSync(join(tmpdir(), "nous-duck-"));
   const dist = join(root, "dist");
   mkdirSync(dist, { recursive: true });
@@ -47,6 +47,7 @@ async function boot(env: Record<string, string>): Promise<{ handle: NousHandle; 
     fallbackPort: true,
     overrides: { NOUS_CONFIG_DIR: join(root, "config"), NOUS_PROVIDER: "mock", PORT: String(await freePort()), NOUS_CAMERA: "off", OPENAI_API_KEY: "", NOUS_WAKE: "off", ...env },
     log: (line) => logs.push(line),
+    ...extra,
   });
   return { handle: core, logs };
 }
@@ -141,5 +142,33 @@ describe("through the real Dispatcher (fixture duck)", () => {
     } finally {
       await hub.stop();
     }
+  });
+});
+
+describe("NOUS_DUCK_ERRANDS（ADR-0035，預設關）", () => {
+  const errand = { errand_id: "a", kind: "wake", place: "brother_room", due_at_ms: Date.now() + 3_600_000, state: "active", source: "settings_page" };
+  const connect = async (env: Record<string, string>, extra: Partial<NousOptions> = {}) => {
+    const { handle } = await boot({ NOUS_DUCK: "on", NOUS_AIL: "on", NOUS_AIL_SERVICES: "duck", ...env }, extra);
+    duck = new MockDuck({ url: `ws://127.0.0.1:${handle.port}/duck-link`, errands: { list: [errand] } });
+    await duck.connect();
+    await until(() => duck!.nousHellos.length > 0);
+    const status = (await (await fetch(`${handle.url}/api/integrations/status`)).json()) as IntegrationStatusView;
+    return JSON.stringify(status);
+  };
+
+  it("關著：hello 不帶 errands、不送委託單指令、沒有工具", async () => {
+    const status = await connect({});
+    await new Promise((r) => setTimeout(r, 100));
+    expect(duck!.nousHellos[0]).not.toHaveProperty("errands");
+    expect(duck!.received.filter((c) => c.action.startsWith("errand_"))).toEqual([]);
+    expect(status).not.toContain("errand");
+  });
+
+  it("打開：hello 帶 errands、連上就讀清單、通知收下後回報鴨子（假的通知）", async () => {
+    const shown: string[] = [];
+    await connect({ NOUS_DUCK_ERRANDS: "on" }, { duckNotify: async (n) => (shown.push(n.body), true) });
+    expect(duck!.nousHellos[0]).toHaveProperty("errands", {});
+    await until(() => duck!.errands.get("a")!.notice_accepted === true);
+    expect(shown).toHaveLength(1);
   });
 });

@@ -11,6 +11,7 @@ import { MOVE_DEFAULT_CM, MOVE_DEFAULT_TURN_DEG, MOVE_ACK_TIMEOUT_MS, MOVE_DIREC
 import { headBlock, headBlockText, HEAD_ENGAGE_WAIT_MS, LOOK_AMOUNT_DEG, LOOK_AMOUNTS, LOOK_DIRECTIONS, LOOK_PITCH_DEG, lookRejectCause, lookRejectText, lookResultReadback, lookTtlMs, planLook, waitHeadMovable } from "../../duck/look.ts";
 import type { DuckPlacesFile } from "../../duck/places.ts";
 import type { DuckMissionSpeech } from "../../duck/mission-speech.ts";
+import { errandToolDefinitions, type ErrandTools } from "../../duck/errand-tools.ts";
 import { DEFAULT_DUCK_TERMINAL } from "../../../shared/duck-terminal.ts";
 
 // DUCK-1：DuckAdapter，service = "duck"。把 app.duck.* 工具轉成 duck-link 指令，交給一隻會動的機器鴨（Nous Duck repo（pcpcchen-coder/Open_Duck_Mini））。
@@ -408,6 +409,11 @@ export interface DuckAdapterOptions {
   missions?: Pick<DuckMissionSpeech, "track" | "recent" | "markTold">;
   /** ADR-0033：充電座插座監看與充電紀錄（NOUS_DUCK_DOCK_PLUG=on 才有）；app.duck.battery 用。 */
   power?: Pick<DockPlugService, "status" | "charging">;
+  /**
+   * ADR-0035：叫人起床的預約（NOUS_DUCK_ERRANDS=on 才有）。有給才多出 app.duck.errand* 五個工具；它們不在 DUCK_TOOLS
+   * 與靜態總表（DUCK_CATALOG）裡，因為預設關閉，而且兩端都還沒有實機驗證。
+   */
+  errands?: Pick<ErrandTools, "execute">;
 }
 
 /** DUCK-4：具名動作的指令時效。具名動作可能有停留（例如抬頭停 2 秒再回正），比動作庫的動作長。 */
@@ -538,7 +544,8 @@ export class DuckAdapter implements IntegrationAdapter {
     this.timing = { ...DUCK_TIMING, ...options.timing };
     const terminal = options.terminal ?? DEFAULT_DUCK_TERMINAL;
     const tools = DUCK_TOOLS.map((tool) => (tool.pages ? { ...tool, pages: [terminal] } : tool));
-    this.definitions = options.enableAllTools ? tools.map((tool) => ({ ...tool, enabled: true })) : tools;
+    this.definitions = [...(options.enableAllTools ? tools.map((tool) => ({ ...tool, enabled: true })) : tools), ...(options.errands ? errandToolDefinitions(terminal) : [])];
+    this.errands = options.errands;
     this.log = options.log;
     this.places = options.places;
     this.missions = options.missions;
@@ -566,6 +573,7 @@ export class DuckAdapter implements IntegrationAdapter {
 
   private readonly missions: DuckAdapterOptions["missions"];
   private readonly power: DuckAdapterOptions["power"];
+  private readonly errands: DuckAdapterOptions["errands"];
 
   /** DUCK-9：go_to／return_home 拿到 mission_id 就交給任務紀錄追蹤（工具結果已經是失敗時，之後的事件不再講）。 */
   private trackMission(result: ToolResult, kind: "go_to" | "return_home", place: string | null): ToolResult {
@@ -737,6 +745,8 @@ export class DuckAdapter implements IntegrationAdapter {
   }
 
   async execute(toolId: IntegrationToolId, args: Record<string, unknown>, ctx: ExecutionContext): Promise<ToolResult> {
+    const errand = await this.errands?.execute(toolId, args, ctx);
+    if (errand) return this.mock ? { ...errand, message: `${DUCK_TEXT.mockPrefix}${errand.message}`, data: { mock: true, ...(errand.data as Record<string, unknown> | undefined) } } : errand;
     const base = { signal: ctx.signal, requestId: ctx.requestId };
     const run = (spec: Omit<CommandSpec, "signal" | "requestId">, requestId?: string) => {
       if (spec.action !== "presence") this.log?.(`鴨子：送出 ${spec.action}${spec.params ? ` ${JSON.stringify(spec.params).slice(0, 200)}` : ""}`);

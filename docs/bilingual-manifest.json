@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "b48d0ca42fd1c1d28ddc3a32032b16740b755327bd52f738a659b3db635f3334",
-      "translationSha256": "acd3c57875822e10167e2d7ba20b6e29a1224dbdb5445c5b20925ce2b3b965df"
+      "sourceSha256": "459c7d8fc8cff65c0a08c2731ab9ef7946d55669b61e7a529a82c9f23e4f3750",
+      "translationSha256": "695bdaffa72b68aa04890ccb75db36b7317d8c1b51a433892ee2dcdb38bdafa9"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -573,6 +573,13 @@
       "translation": "docs/validation/duck-dock-plug-2026-12-24.en.md",
       "sourceSha256": "2f5954544d80afe6128c205f9cb0ae7a6c47cac04fb582933be77b1484143912",
       "translationSha256": "7f6426bbb543c281f268d84ab9dc533aa17a9d514ab613dd92ac3c0900f75e54"
+    },
+    {
+      "source": "docs/validation/duck-errands-2026-12-24.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-errands-2026-12-24.en.md",
+      "sourceSha256": "a925da1aa1b7444cfc0706b21a03c5232cc38a9e4481b8979daa27b879e3442e",
+      "translationSha256": "225beef3b73c6136f8813b13dd3867676834dc8d0145913c57bfbfe6c530b78a"
     },
     {
       "source": "docs/validation/duck-link-2026-11-26.md",
