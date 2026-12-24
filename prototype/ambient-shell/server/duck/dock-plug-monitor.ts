@@ -15,7 +15,7 @@
 // 退讓：中控回 429 等 15 s；Tuya 拒絕（tuya_cloud_rejected）或連兩次讀不到就停 30 分鐘；每天最多 maxRefreshPerDay 次。
 // 數字全部是設定值、暫定、未量測。
 
-import { classify, DOCK_PLUG_DEFAULTS, INITIAL_CLASSIFIER, parsePlugDevice, pathOf, type ClassifierState, type DockPath, type DockPlugSettings, type DockPowerParams, type PlugInput } from "./dock-plug.ts";
+import { classify, DOCK_PLUG_DEFAULTS, INITIAL_CLASSIFIER, parsePlugDevice, pathOf, type ClassifierState, type DockPath, type DockPlugSettings, type DockPowerParams, type PlugInput, type PlugReading } from "./dock-plug.ts";
 
 export type HubResult = { kind: "ok"; body: unknown } | { kind: "http"; status: number; body: unknown } | { kind: "unreachable" };
 
@@ -136,7 +136,8 @@ export class DockPlugMonitor {
   private nextChargingRefreshMs = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
   private busy = false;
-  private readonly listeners = new Set<(report: DockPowerParams) => void>();
+  private lastReading: PlugReading | null = null;
+  private readonly listeners = new Set<(report: DockPowerParams, reading: PlugReading | null) => void>();
 
   constructor(options: DockPlugMonitorOptions) {
     this.o = options;
@@ -156,7 +157,8 @@ export class DockPlugMonitor {
     this.timer = null;
   }
 
-  onReport(listener: (report: DockPowerParams) => void): () => void {
+  /** 每次分類後通知（充電紀錄用）；reading 是這次讀到的原始值，讀不到時是 null。 */
+  onReport(listener: (report: DockPowerParams, reading: PlugReading | null) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
@@ -187,7 +189,7 @@ export class DockPlugMonitor {
     try {
       const report = await this.poll();
       this.last = report;
-      for (const l of this.listeners) l(report);
+      for (const l of this.listeners) l(report, this.lastReading);
       if (this.o.duckSupports()) {
         try {
           await this.o.send(report);
@@ -205,6 +207,7 @@ export class DockPlugMonitor {
     const now = this.now();
     if (!this.o.deviceId) {
       this.classifier = INITIAL_CLASSIFIER;
+      this.lastReading = null;
       return classify(this.classifier, { kind: "not_configured" }, now).report;
     }
     if (this.window && this.window.untilMs <= now) this.window = null;
@@ -214,6 +217,7 @@ export class DockPlugMonitor {
     if (!result) result = await this.o.client.getDevice(this.o.deviceId);
 
     const input = this.toInput(result);
+    this.lastReading = input.kind === "reading" ? input.reading : null;
     if (input.kind === "reading") this.path = pathOf(input.reading.source) ?? this.path;
     const out = classify(this.classifier, input, this.now(), this.o.settings ?? DOCK_PLUG_DEFAULTS);
     this.classifier = out.state;
