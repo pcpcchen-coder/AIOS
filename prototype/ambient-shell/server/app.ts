@@ -53,6 +53,8 @@ import { tasksForTarget, type TaskStore } from "./store.ts";
 import type { VoiceRoute } from "./memory/live.ts";
 import { forgetHistoryArtifact, HistoryQueryError, parseHistoryQuery, searchHistory, type HistorySource } from "./history.ts";
 import type { HistoryDetail } from "../shared/history.ts";
+import { DUCK_PLACES_API, DUCK_PLACES_KEY_HEADER, DUCK_PLACES_PATH } from "../shared/duck-places.ts";
+import type { DuckPlacesEditor } from "./duck/places-editor.ts";
 import type { Integrations } from "./integrations/index.ts";
 import { liveCatalog } from "./integrations/catalog.ts";
 import { IntegrationRegistry } from "./integrations/registry.ts";
@@ -237,6 +239,8 @@ export interface AppOptions {
     /** DUCK-7：Nous 說話時頁面依逐字稿判斷的「這句話的情緒」與這句估計念多久（秒）。只有名稱與秒數，沒有文字。 */
     onEmotion?(sessionId: string, expression: DuckSpeechEmotion, durationS: number): void;
   };
+  /** 地點叫法編輯頁（DUCK-8 補）：只有 NOUS_DUCK 打開時有；沒有時頁面與 API 都是 404。 */
+  duckPlaces?: Pick<DuckPlacesEditor, "allowed" | "view" | "save">;
   /** DN-3：終端機的螢幕狀態（頁面回報、Pi 的 aios-display 讀）。未提供時兩條路由 404。 */
   terminalDisplay?: { report(id: string, screen: ScreenState): void; requestWindow(id: string, mode: WindowMode): void; view(id: string): { screen: ScreenState; fresh: boolean; window: WindowMode | null } };
   /**
@@ -426,6 +430,9 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
         // ok 時只給清單上、雜湊相符的檔案。
         serveWakeRuntime(res, req.method ?? "GET", url.pathname, options.wake?.runtime() === "ok" ? options.wakeRuntimeDir : null);
       } else {
+        // 地點叫法編輯頁：旗標關閉時不存在（不落到 SPA fallback）。頁面本身沒有任何叫法，資料要帶鑰匙向 API 拿。
+        const placesPage = url.pathname === DUCK_PLACES_PATH || url.pathname === `${DUCK_PLACES_PATH}.html`;
+        if (placesPage && !options.duckPlaces) throw new HttpError(404, "not found");
         // 喚醒只有在引擎核對通過時才需要編譯 wasm（WK-01a 清單是空的，所以 CSP 和旗標關閉時相同）。
         serveStatic(res, url.pathname, options.distDir, !!options.camera?.view().enabled, options.wake?.runtime() === "ok");
       }
@@ -441,6 +448,16 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
   async function handleApi(req: IncomingMessage, res: ServerResponse, path: string, params: URLSearchParams): Promise<void> {
     const method = req.method ?? "GET";
     if (method === "GET" && path === "/api/settings") return sendSettings(req, res);
+    if (options.duckPlaces && path === DUCK_PLACES_API) {
+      const places = options.duckPlaces;
+      // GET 也要鑰匙：鴨子經 SSH 通道打得到這個埠，叫法不能給 Pi 上的程式讀。
+      if (!places.allowed(req.headers[DUCK_PLACES_KEY_HEADER])) throw new HttpError(403, "places page key required");
+      if (method === "GET") return sendJson(res, 200, await places.view());
+      if (method !== "POST") throw new HttpError(405, "method not allowed");
+      const result = places.save(await readJson(req));
+      if (!result) throw new HttpError(400, "places must be a list of { id, names }");
+      return sendJson(res, result.ok ? 200 : result.why === "invalid" ? 422 : 409, result);
+    }
     // 設定寫入（POST /api/settings/*）：路由表在 server/routes/settings.ts；寫入成功後回整份設定。
     const settingsWrite = findSettingsWrite(method, path);
     if (settingsWrite && (await settingsWrite(options, () => readJson(req)))) return sendSettings(req, res);
@@ -1229,13 +1246,14 @@ function serveStatic(res: ServerResponse, pathname: string, distDir: string | nu
   }
   // 成果紀錄的獨立網頁（HIST-1）：只有使用者自己打開 /history 才提供，不是預設頁。
   if (pathname === "/history" || pathname === "/history/") pathname = "/history.html";
+  if (pathname === DUCK_PLACES_PATH) pathname = `${DUCK_PLACES_PATH}.html`;
   const relative = normalize(decodeURIComponent(pathname)).replace(/^([/\\])+/, "");
   let file = join(distDir, relative);
   if (!file.startsWith(distDir + sep) && file !== distDir) throw new HttpError(403, "forbidden");
   if (!existsSync(file) || statSync(file).isDirectory()) file = join(distDir, "index.html");
   const type = CONTENT_TYPES[extname(file)] ?? "application/octet-stream";
   const headers: Record<string, string> = { "Content-Type": type };
-  if (type.startsWith("text/html")) Object.assign(headers, file.endsWith(`${sep}history.html`) ? historyPageHeaders() : pageHeaders(camera, wake), { "Cache-Control": "no-cache" });
+  if (type.startsWith("text/html")) Object.assign(headers, file.endsWith(`${sep}history.html`) || file.endsWith(`${sep}duck-places.html`) ? historyPageHeaders() : pageHeaders(camera, wake), { "Cache-Control": "no-cache" });
   if (type.startsWith("text/javascript")) Object.assign(headers, scriptHeaders());
   res.writeHead(200, headers);
   res.end(readFileSync(file));
