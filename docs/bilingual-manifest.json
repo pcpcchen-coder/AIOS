@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "94ca7ac106f517394e592bc6742252a56df85ff45eed2ab057d8ef12ebd661e5",
-      "translationSha256": "19dde84e167ce6bce9598419b4269fc06a804d87cb132439e65f48ffd0c69618"
+      "sourceSha256": "c1781587bd3c5f4eb34c6b9daf718f13e61ce756bcfa203c809989c26ffe4cf4",
+      "translationSha256": "2120fa9ed8743083c9ef3c2b5b48cd783fd4066b81b5e4c2e88c27330706ed46"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -587,6 +587,13 @@
       "translation": "docs/validation/duck-moves-2026-11-29.en.md",
       "sourceSha256": "7c3afb3a350cdb3e14eb395e087a3883dc596308afe89a8e26bf507c01d7ef76",
       "translationSha256": "7d84212d633528253dfec5cef9719819f7bcfded6d8e2b31d1f32d49af505d4b"
+    },
+    {
+      "source": "docs/validation/duck-places-page-2026-12-24.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-places-page-2026-12-24.en.md",
+      "sourceSha256": "5f75b0a1d8bcac4e2100acc8b461be73c8145a9d05d4e30732493ad852e2eb44",
+      "translationSha256": "a972c571b524e6164a34531fe18b375bf90034c5345b1f7cb468590a4b67265f"
     },
     {
       "source": "docs/validation/duck-speech-emotion-2026-12-04.md",
