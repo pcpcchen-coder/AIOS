@@ -1,7 +1,7 @@
 // 鴨子依自己的判斷使用身體（Open_Duck_Mini ADR-0036）的規則閘門：純函式，不花模型用量。
 // 大部分的事在這裡就擋掉；「什麼時候絕對不想」由程式保證，不靠提示詞。
 
-/** shadow：只想不做。live：真的執行（還沒有任何程式會用它；先把兩條路的差別寫死並用測試固定）。 */
+/** shadow：只想不做（service.ts）。live：真的執行（act.ts）。 */
 export type AutonomyRun = "shadow" | "live";
 
 export type AutonomyTrigger = "battery_warn" | "battery_critical" | "charging_started" | "charging_stopped" | "mission_done" | "mission_failed" | "tick";
@@ -61,8 +61,16 @@ const HOUR_MS = 3_600_000;
 
 export const isAwake = (hour: number): boolean => hour >= AWAKE_FROM_H && hour < AWAKE_TO_H;
 
-/** 冷卻用的分類。電量變低另外只在升級時觸發一次（service.ts），兩級各算各的。 */
+/** 冷卻用的分類。電量變低另外只在升級時觸發一次（triggers.ts），兩級各算各的。 */
 const family = (t: AutonomyTrigger): string => (t.startsWith("charging_") ? "charging" : t);
+
+/** 「現在」的條件：想之前擋一次；真的執行時，模型想完到送出之前再擋一次。 */
+export function blockedNow(i: Pick<GateInput, "connected" | "stateAgeMs" | "hour" | "inCall">): "disconnected" | "stale_state" | "resting" | "in_call" | null {
+  if (!i.connected) return "disconnected";
+  if (i.stateAgeMs === null || i.stateAgeMs > STATE_STALE_MS) return "stale_state";
+  if (!isAwake(i.hour)) return "resting";
+  return i.inCall ? "in_call" : null;
+}
 
 /**
  * 能不能想這一輪。
@@ -72,10 +80,8 @@ const family = (t: AutonomyTrigger): string => (t.startsWith("charging_") ? "cha
 export function gate(i: GateInput): GateResult {
   const no = (reason: GateBlock): GateResult => ({ pass: false, reason });
   if (i.trigger === "tick" && i.run !== "shadow") return no("tick_shadow_only");
-  if (!i.connected) return no("disconnected");
-  if (i.stateAgeMs === null || i.stateAgeMs > STATE_STALE_MS) return no("stale_state");
-  if (!isAwake(i.hour)) return no("resting");
-  if (i.inCall) return no("in_call");
+  const blocked = blockedNow(i);
+  if (blocked) return no(blocked);
   if (i.busy) return no("busy");
   if (i.quotaLow) return no("quota");
   if (i.roundsToday >= ROUNDS_PER_DAY) return no("daily_limit");

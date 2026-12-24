@@ -36,6 +36,11 @@ export class CallDirectory {
     return found;
   }
 
+  /** 有沒有任何頁面的通話還開著（ADR-0036：Mac 在通話時鴨子也不主動做事）。 */
+  anyActive(): boolean {
+    return [...this.entries.values()].some((entry) => entry.call.active);
+  }
+
   get size(): number {
     return this.entries.size;
   }

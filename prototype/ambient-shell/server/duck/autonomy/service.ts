@@ -1,27 +1,19 @@
-import type { EventMessage, StateMessage } from "../../../shared/duck-link.ts";
 import { localToday } from "../../local-date.ts";
-import type { DuckLink } from "../link.ts";
 import type { CodexResponses } from "../../codex-responses.ts";
 import { createDecide, optionsFor, type Decide } from "./decide.ts";
-import { gate, QUOTA_PAUSE_MS, QUOTA_STOP_PCT, TICK_MS, type AutonomyTrigger } from "./gate.ts";
+import { gate, QUOTA_PAUSE_MS, QUOTA_STOP_PCT, type AutonomyTrigger } from "./gate.ts";
 import { AutonomyLog, type AutonomyRecord } from "./log.ts";
-import { summarize, voltageFresh } from "./snapshot.ts";
+import { summarize } from "./snapshot.ts";
+import { watchTriggers, type AutonomyLink } from "./triggers.ts";
 
 // 影子模式（ADR-0036 階段 0）：觸發、閘門、模型決策照跑，只留紀錄。不動、不出聲、不送任何指令。
 // 「不執行」由結構保證：這裡拿到的 link 型別上沒有 sendCommand，也沒有工具的 dispatcher。
-// 真的執行（live）還沒有做；到時候是另一個服務，不是在這裡加一個開關。
+// 真的執行是另一個服務（act.ts），不是在這裡加一個開關。
 
-export type AutonomyLink = Pick<DuckLink, "snapshot" | "onState" | "onEvent">;
+export type { AutonomyLink };
 
 /** 主動說話一天最多幾次（使用者 2026-12-24）。影子模式不會真的說，只記下超過了。 */
 export const SAY_PER_DAY = 6;
-
-const EVENT_TRIGGERS: Partial<Record<EventMessage["event"], AutonomyTrigger>> = {
-  charging_started: "charging_started",
-  charging_stopped: "charging_stopped",
-  mission_done: "mission_done",
-  mission_failed: "mission_failed",
-};
 
 export interface AutonomyShadowOptions {
   configDir: string;
@@ -116,30 +108,12 @@ export function startAutonomyShadow(o: AutonomyShadowOptions): AutonomyShadow | 
   // 觸發來自 hub 的監聽器與計時器：這裡的錯誤不能往外丟。錯誤內容不進 log。
   const fire = (trigger: AutonomyTrigger): void => void run(trigger).catch(() => o.log("自主（影子模式）：這一輪出錯，略過"));
 
-  // 電量：看鴨子自己的預警等級，每次變低只觸發一次；讀值新鮮而且回到 ok 才重置（沒讀過電壓時等級也是 ok）。
-  let level = 0;
-  const onState = (state: StateMessage): void => {
-    const alert = state.battery?.alert_level;
-    if (alert === "ok" && voltageFresh(state)) level = 0;
-    const next = alert === "critical" ? 2 : alert === "warn" ? 1 : 0;
-    if (next <= level) return;
-    level = next;
-    fire(next === 2 ? "battery_critical" : "battery_warn");
-  };
-  const offState = o.link.onState(onState);
-  const offEvent = o.link.onEvent((event) => {
-    const trigger = EVENT_TRIGGERS[event.event];
-    if (trigger) fire(trigger);
-  });
-  const timer = setInterval(() => fire("tick"), TICK_MS);
-  timer.unref?.();
+  const unwatch = watchTriggers(o.link, fire, { tick: true });
 
   function stop(): void {
     if (stopped) return;
     stopped = true;
-    clearInterval(timer);
-    offState();
-    offEvent();
+    unwatch();
     abort.abort();
     records.flush();
   }

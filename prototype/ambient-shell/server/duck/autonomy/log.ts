@@ -4,12 +4,15 @@ import { writeAtomic } from "../../fs-atomic.ts";
 import { localToday } from "../../local-date.ts";
 import type { AutonomyTool, DecideError } from "./decide.ts";
 import type { AutonomyTrigger, GateBlock } from "./gate.ts";
+import type { ToolResult } from "../../../shared/integrations.ts";
 
-// 影子模式的紀錄（ADR-0036 階段 0）：只在 Nous 本機 <configDir>/duck/autonomy.jsonl，一行一筆，權限 0600，留 30 天。
+// 自主的紀錄（ADR-0036）：影子模式只在 Nous 本機 <configDir>/duck/autonomy.jsonl，一行一筆，權限 0600，留 30 天。
 // at 只供統計（一天幾輪、哪個時段）。沒有人、地點、對話、模型的自由文字、權杖或錯誤訊息原文；
 // 以後鴨子送來的人臉資料也不寫進這個檔。要加欄位先改 RECORD_KEYS。
 
 export const AUTONOMY_LOG_FILE = join("duck", "autonomy.jsonl");
+/** 真的執行（act.ts）用另一個檔，不混進影子模式的統計。 */
+export const AUTONOMY_ACT_LOG_FILE = join("duck", "autonomy-act.jsonl");
 export const AUTONOMY_KEEP_DAYS = 30;
 
 export interface AutonomyRecord {
@@ -38,8 +41,21 @@ export interface AutonomyRecord {
 
 export const RECORD_KEYS = ["at", "trigger", "gate", "would_block", "decision", "tool", "choice", "model", "input_chars", "output_chars", "input_tokens", "output_tokens", "quota_primary_pct", "quota_secondary_pct", "ms", "error", "repeats"] as const satisfies readonly (keyof AutonomyRecord)[];
 
+/** 真的執行的紀錄：多了送出後的結果。只有 confirmed 才是有回讀確認（ToolResult 的語意）。 */
+export interface AutonomyActRecord extends AutonomyRecord {
+  /** 模型想完之後、送出之前又被擋下的原因；沒有被擋是 null。 */
+  skipped: GateBlock | "mission" | "not_ready" | "stopped" | null;
+  /** 工具結果的狀態與原因種類（不留訊息與 data）；沒有送出是 null。 */
+  result: ToolResult["status"] | null;
+  result_reason: NonNullable<ToolResult["reason"]> | null;
+}
+
+export const ACT_RECORD_KEYS = [...RECORD_KEYS, "skipped", "result", "result_reason"] as const satisfies readonly (keyof AutonomyActRecord)[];
+
 export interface AutonomyLogOptions {
   dir: string;
+  /** 相對於 dir；預設是影子模式的檔。 */
+  file?: string;
   now?: () => number;
   log?(message: string): void;
 }
@@ -64,7 +80,7 @@ export class AutonomyLog {
   private lastBlocked: string | null = null;
 
   constructor(private readonly options: AutonomyLogOptions) {
-    this.file = join(options.dir, AUTONOMY_LOG_FILE);
+    this.file = join(options.dir, options.file ?? AUTONOMY_LOG_FILE);
     this.now = options.now ?? Date.now;
   }
 
@@ -108,7 +124,7 @@ export class AutonomyLog {
     try {
       writeAtomic(this.file, kept.length ? `${kept.join("\n")}\n` : "", { mode: 0o600, chmodTemp: true, removeTempOnError: true });
     } catch {
-      this.options.log?.("自主（影子模式）：清掉過期紀錄失敗，舊紀錄沒有動");
+      this.options.log?.("自主：清掉過期紀錄失敗，舊紀錄沒有動");
     }
   }
 
