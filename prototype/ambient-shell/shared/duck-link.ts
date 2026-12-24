@@ -175,7 +175,11 @@ export interface BatteryState {
   refuse_v?: number | null;
   charging_source?: "dock_plug" | "contacts" | null;
   charging_age_s?: number | null;
-  charging_why?: "not_supported" | "no_report" | "expired" | "plug_unknown" | "foreign_load" | "away_from_dock" | null;
+  /**
+   * charging 是 null 的原因。schema 是開放字串，不是列舉；已知值：not_supported、no_report、expired、plug_unknown、
+   * foreign_load、away_from_dock、in_mission、await_reading。不認得的值當成原因不明。
+   */
+  charging_why?: string | null;
   dock_power?: (Omit<DockPowerParams, "reading_age_s"> & { received_age_s?: number | null }) | null;
 }
 

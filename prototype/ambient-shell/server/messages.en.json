@@ -1053,5 +1053,13 @@
   "這個距離或角度太大，沒有送出。鴨子一次只能動一小段，而且現在沒有回報上限；照實說，不要自己猜上限。": "That distance or angle is too large; nothing was sent. The duck only moves a little at a time and is not reporting its cap right now; say so plainly and do not guess the cap.",
   "向右看": "Look right",
   "往右看一點": "Look a bit to the right",
-  "看前面": "Look ahead"
+  "看前面": "Look ahead",
+  "鴨子的電量回報。照 data.say 說，伏特數要念出來；使用者要詳細時再說其他欄位。": "The duck's battery report. Say data.say and include the volts; give the other fields only when the user wants details.",
+  "鴨子沒有連線，讀不到電池；只有充電座插座的讀值。照 data.say 說。": "The duck is not connected, so its battery cannot be read; only the dock plug reading is available. Say data.say.",
+  "鴨子沒有連線，讀不到電量。": "The duck is not connected, so its battery cannot be read.",
+  "鴨子連著，但沒有新的狀態，讀不到電池；只有充電座插座的讀值。照 data.say 說。": "The duck is connected but has sent no recent state, so its battery cannot be read; only the dock plug reading is available. Say data.say.",
+  "鴨子連著，但沒有新的狀態，讀不到電量。": "The duck is connected but has sent no recent state, so its battery cannot be read.",
+  "查鴨子的電池電壓、供電狀態與有沒有在充電。": "Reads the duck's battery voltage, power state and whether it is charging.",
+  "鴨子還有多少電？": "How much battery does the duck have?",
+  "鴨子有在充電嗎？": "Is the duck charging?"
 }

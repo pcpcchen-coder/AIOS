@@ -87,6 +87,11 @@ export class ChargingLog {
     this.now = options.now ?? Date.now;
   }
 
+  /** 正在記的這一段從什麼時候開始（epoch ms）。 */
+  get since(): number | null {
+    return this.open?.startMs ?? null;
+  }
+
   /** 是不是正在記一段充電。 */
   get charging(): boolean {
     return this.open !== null;
