@@ -15,6 +15,8 @@ export const DUCK_ACTIONS = [
   "dock_power",
   // ADR-0034（2026-12-24）：短距離移動。
   "move",
+  // ADR-0035（2026-12-24）：叫人起床的委託單。沒有「執行」，也沒有打開總開關的指令。
+  "errand_list", "errand_create", "errand_cancel", "errand_notice", "errand_unattended_off",
 ] as const;
 export type DuckAction = (typeof DUCK_ACTIONS)[number];
 
@@ -108,6 +110,32 @@ export interface HelloMessage extends Base {
   move_limits?: MoveLimits;
   /** ADR-0034：沒有這個欄位的鴨子不收 look.relative。 */
   look_relative?: true;
+  /** ADR-0035：鴨子帶了＝收得下委託單的指令（max：還沒結束的最多幾張）；Nous 帶 {}＝看得懂委託單的事件。 */
+  errands?: { max?: number };
+}
+
+/** ADR-0035：一張委託單（$defs/errand）。kind、state、source、reason 是開放的名稱，不認得的 state 要當成「不知道」。 */
+export interface DuckErrand {
+  errand_id: string;
+  kind: string;
+  place: string;
+  due_at_ms: number;
+  state: string;
+  source: string;
+  notice_accepted?: boolean;
+  reason?: string;
+}
+
+/** ADR-0035：「沒人在場也能出發」的總開關（$defs/errand_unattended）。reason 只在事件裡有。 */
+export interface DuckErrandUnattended {
+  enabled: boolean;
+  changed_at_ms: number;
+  reason?: string;
+}
+
+export interface DuckErrandListData {
+  errands: DuckErrand[];
+  unattended: DuckErrandUnattended;
 }
 
 export interface HeartbeatMessage extends Base {
@@ -224,6 +252,7 @@ export const DUCK_EVENTS = [
   "mission_progress", "mission_done", "mission_failed",
   "wake_word", "docked", "undocked", "charging_started", "charging_stopped",
   "privacy_switch", "capability_changed",
+  "errand_changed", "errand_unattended_changed",
 ] as const;
 export type DuckEventName = (typeof DUCK_EVENTS)[number];
 

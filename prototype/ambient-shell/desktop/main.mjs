@@ -163,6 +163,8 @@ async function startCore() {
       onRingStart: (ring) => showAlarmNotification(ring),
       onAwakeChange: (needed) => syncAlarmBlocker(needed),
     },
+    // ADR-0035：鴨子預約的系統通知（NOUS_DUCK_ERRANDS=on 才會用到）。
+    duckNotify: (note) => showDuckNotification(note),
     identity: {
       dir: identityDir,
       secretBox: identitySecretBox,
@@ -647,6 +649,25 @@ function showAlarmNotification(ring) {
     }
   });
   note.show();
+}
+
+/**
+ * ADR-0035：鴨子預約的系統通知。macOS 收下（show 事件）回 true；回錯誤或 5 秒內沒有消息回 false，核心之後再試。
+ * 收下不代表跳出來：專注模式、提示樣式設成「無」、螢幕鎖定時可能看不到。
+ */
+function showDuckNotification({ title, body, args }) {
+  if (!Notification.isSupported()) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const note = new Notification({ title: t(title), body: t(body, ...args.map((a) => t(a))), silent: false });
+    const timer = setTimeout(() => resolve(false), 5_000);
+    const done = (ok) => {
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    note.once("show", () => done(true));
+    note.once("failed", () => done(false));
+    note.show();
+  });
 }
 
 /** 選單列用的終端狀態：每次直接問核心（逾時計時器晚到時也不會沿用舊的「已連線」）。 */

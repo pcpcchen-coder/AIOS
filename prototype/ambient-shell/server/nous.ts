@@ -9,6 +9,9 @@ import { createApp } from "./app.ts";
 import { startDockPlug } from "./duck/dock-plug-service.ts";
 import { sendDuckPresence, sendDuckSpeechEmotion } from "./duck/exec.ts";
 import { DuckLinkHub } from "./duck/link.ts";
+import { DuckErrands } from "./duck/errands.ts";
+import { ErrandReporter, type DuckNotification } from "./duck/errand-reporter.ts";
+import { ErrandTools } from "./duck/errand-tools.ts";
 import { DuckPlacesFile } from "./duck/places.ts";
 import { DuckPlacesEditor } from "./duck/places-editor.ts";
 import { DuckMissionSpeech } from "./duck/mission-speech.ts";
@@ -139,6 +142,11 @@ export interface NousOptions {
    * （App 據此阻止系統閒置睡眠）。未提供時只在頁面響。
    */
   alarms?: { onRingStart?(ring: RingRecord): void; onAwakeChange?(needed: boolean): void };
+  /**
+   * ADR-0035：鴨子預約的系統通知（只有 macOS App 注入；NOUS_DUCK_ERRANDS=on 才會用到）。macOS 收下、沒有回錯誤回 true，
+   * 不代表使用者看到了。沒有注入時不通知，也不對鴨子說 Mac 收下了。
+   */
+  duckNotify?(note: DuckNotification): Promise<boolean>;
 }
 
 export interface TasksInjection {
@@ -364,7 +372,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // 鴨子設定頁的「喚醒後等你開口」（hello.wake_silence_s）：以鴨子的為準；值變了就推給鴨子終端的頁面（下一通喚醒就用新值，
   // 進行中的通話不變）。回讀：Nous 自己的 hello 帶「現在在用的秒數」，和鴨子上次收到的不同就重送（鴨子設定頁靠它顯示已生效）。
   const duckWakeSilence = (): { seconds: number; source: "duck" | "config" } => resolveDuckWakeSilence(duckLink?.snapshot().hello?.wake_silence_s, config.duck.wakeSilenceS);
-  duckLink?.setHelloFields(() => ({ wake_silence_s: duckWakeSilence().seconds }));
+  duckLink?.setHelloFields(() => ({ wake_silence_s: duckWakeSilence().seconds, ...(config.duck.errands ? { errands: {} } : {}) }));
   let duckWakeSilenceSeen: number | null = null;
   duckLink?.onHello((hello) => {
     const raw = hello.wake_silence_s;
@@ -387,7 +395,11 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // 編輯頁（/duck-places）：完整網址（含這次啟動的鑰匙）只寫進設定目錄的 0600 檔。
   const duckPlacesEditor = duckLink ? new DuckPlacesEditor({ dir: config.configDir, isText: isMoveText, link: duckLink }) : null;
   const duckMissions = duckLink && duckCalls && duckPlaces ? new DuckMissionSpeech({ link: duckLink, calls: duckCalls, terminal: config.duck.terminal, placeName: (place) => duckPlaces.spokenName(place), log }) : null;
-  const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, ...(duckPlaces ? { duckPlaces } : {}), ...(duckMissions ? { duckMissions } : {}), ...(dockPlug ? { duckPower: dockPlug } : {}) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
+  // ADR-0035：叫人起床的預約（NOUS_DUCK_ERRANDS=on 才建立）。關著時 hello 不帶 errands，鴨子不會送事件，也沒有工具。
+  const duckErrands = duckLink && config.duck.errands ? new DuckErrands({ link: duckLink, log: (line) => log(`鴨子：${line}`) }) : null;
+  const duckErrandTools = duckErrands ? new ErrandTools({ errands: duckErrands, ...(duckPlaces ? { places: duckPlaces } : {}) }) : null;
+  const duckErrandReporter = duckErrands ? new ErrandReporter({ errands: duckErrands, configDir: config.configDir, terminal: config.duck.terminal, log: (line) => log(`鴨子：${line}`), ...(options.duckNotify ? { show: options.duckNotify } : {}), ...(duckCalls ? { calls: duckCalls } : {}), ...(duckPlaces ? { placeName: (place: string) => duckPlaces.spokenName(place) } : {}) }) : null;
+  const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, ...(duckPlaces ? { duckPlaces } : {}), ...(duckMissions ? { duckMissions } : {}), ...(dockPlug ? { duckPower: dockPlug } : {}), ...(duckErrandTools ? { duckErrands: duckErrandTools } : {}) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
   // PRO-2：CAL-1 有註冊時，認出行程擁有者（George）才說今天的行程（核心自己讀，不經模型）。
   const calendarReader = calendarReaderFrom(ail?.registry);
   const proactive = new ProactiveBriefing({ settings: proactiveSettings, log: new ProactiveDailyLog({ dir: config.configDir, log }), weather, calendar: calendarReader, logLine: log });
@@ -617,9 +629,16 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     cameraEnable: options.cameraEnable ?? "http",
     terminals,
     memoriesHold: (terminal, report) => memoriesHoldLog.note(terminal, report),
-    ...(duckBridge ? { voiceSessionObserver: (event) => duckBridge.observe(event) } : {}),
+    ...(duckBridge ? { voiceSessionObserver: (event) => {
+      // 鴨子終端開始新的一通：上一通念過的預約草稿作廢。
+      if (event.kind === "started" && event.page === config.duck.terminal) duckErrandTools?.dropDraft();
+      duckBridge.observe(event);
+    } } : {}),
     // DUCK-2：鴨子當語音終端。喚醒權杖的核對與鴨子終端頁面回報的語音狀態（→ presence，有真的 speaking）。
-    ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: () => duckWakeSilence().seconds, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => duckBridge.observe({ kind: "phase", sessionId, phase }), onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }) } } : {}),
+    ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: () => duckWakeSilence().seconds, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => {
+      duckErrandTools?.onPhase(phase);
+      duckBridge.observe({ kind: "phase", sessionId, phase });
+    }, onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }) } } : {}),
     ...(duckPlacesEditor ? { duckPlaces: duckPlacesEditor } : {}),
     terminalDisplay: new TerminalDisplay(),
     store,
@@ -764,6 +783,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
         duckPresence?.stop();
         dockPlug?.stop();
         duckAutonomy?.stop();
+        duckErrandReporter?.stop();
+        duckErrands?.dispose();
         void duckLink?.stop();
         alarms.dispose();
         // MEM-4c：結束 App 時丟棄解密內容與索引（只是放掉參照，不是安全抹除）。
