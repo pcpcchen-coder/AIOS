@@ -6,6 +6,7 @@ import type { Locale } from "../../../shared/i18n.mjs";
 import { compactState, DUCK_TIMING, isMock, lookReadback, missionReadback, NAV_ACK_TIMEOUT_MS, navReadback, runDuckCommand, sendDuckPresence, stateReadback, type CommandSpec, type DuckTiming, type ReadbackContext, type ReadbackVerdict } from "../../duck/exec.ts";
 import { DUCK_TEXT } from "../../duck/text.ts";
 import type { DuckPlacesFile } from "../../duck/places.ts";
+import type { DuckMissionSpeech } from "../../duck/mission-speech.ts";
 import { DEFAULT_DUCK_TERMINAL } from "../../../shared/duck-terminal.ts";
 
 // DUCK-1：DuckAdapter，service = "duck"。把 app.duck.* 工具轉成 duck-link 指令，交給一隻會動的機器鴨（Nous Duck repo（pcpcchen-coder/Open_Duck_Mini））。
@@ -222,8 +223,8 @@ const ALL_TOOLS: readonly ToolDefinition[] = [
   },
   {
     id: DUCK_TOOL.missionStatus,
-    description: "查詢鴨子目前任務（去某地、找人、回充電座、跟隨）的狀態與進度。",
-    descriptionEn: "Read the state and progress of the duck's current mission (go to a place, find a person, return to dock, follow).",
+    description: "查詢鴨子目前任務（去某地、找人、回充電座、跟隨）的狀態與進度。有 data.voice_missions 時是最近用說的叫鴨子出發的結果（新的在前）：told 是 false 的還沒告訴使用者，照它的 sentence 照實說；不要說成已在充電。",
+    descriptionEn: "Read the state and progress of the duck's current mission (go to a place, find a person, return to dock, follow). data.voice_missions, when present, holds the latest results of missions started by voice (newest first): those with told false have not been told to the user yet, so say their sentence truthfully; never say it is charging.",
     inputSchema: { type: "object", properties: { mission_id: { type: "string", description: "任務編號（可省略＝目前的任務）", minLength: 1, maxLength: 64 } }, additionalProperties: false },
     effect: "read",
     enabled: true,
@@ -360,6 +361,8 @@ export interface DuckAdapterOptions {
   terminal?: string;
   /** DUCK-8：家裡地點的名稱對照（Nous 本機設定目錄的 duck-places.json）；沒有時 go_to 只有地點 ID。 */
   places?: Pick<DuckPlacesFile, "view" | "spokenName">;
+  /** DUCK-9：語音出發任務的結果（通話還開著就轉告，否則記在任務紀錄；mission_status 回 data.voice_missions）。 */
+  missions?: Pick<DuckMissionSpeech, "track" | "recent" | "markTold">;
 }
 
 /** DUCK-4：具名動作的指令時效。具名動作可能有停留（例如抬頭停 2 秒再回正），比動作庫的動作長。 */
@@ -493,6 +496,16 @@ export class DuckAdapter implements IntegrationAdapter {
     this.definitions = options.enableAllTools ? tools.map((tool) => ({ ...tool, enabled: true })) : tools;
     this.log = options.log;
     this.places = options.places;
+    this.missions = options.missions;
+  }
+
+  private readonly missions: DuckAdapterOptions["missions"];
+
+  /** DUCK-9：go_to／return_home 拿到 mission_id 就交給任務紀錄追蹤（工具結果已經是失敗時，之後的事件不再講）。 */
+  private trackMission(result: ToolResult, kind: "go_to" | "return_home", place: string | null): ToolResult {
+    const missionId = (result.data as { mission_id?: unknown } | undefined)?.mission_id;
+    if (this.missions && typeof missionId === "string") this.missions.track(missionId, kind, place, result.status === "failed");
+    return result;
   }
 
   private readonly places: DuckAdapterOptions["places"];
@@ -578,6 +591,14 @@ export class DuckAdapter implements IntegrationAdapter {
   /** 連進來的鴨子自稱是模擬（hello.mock 或 state.mock）時為 true；結果與狀態一律標示。 */
   get mock(): boolean {
     return isMock(this.link.snapshot());
+  }
+
+  /** DUCK-9：mission_status 讀到結果時附上最近的語音任務紀錄（只有讀回成功才附；讀過就算告訴使用者了）。 */
+  private withVoiceMissions(result: ToolResult): ToolResult {
+    const records = this.missions?.recent() ?? [];
+    if (!records.length || (result.status !== "confirmed" && result.status !== "unconfirmed")) return result;
+    this.missions!.markTold();
+    return { ...result, data: { ...(result.data ?? {}), voice_missions: records } };
   }
 
   tools(): readonly ToolDefinition[] {
@@ -708,13 +729,13 @@ export class DuckAdapter implements IntegrationAdapter {
           // 沒有任務時，有的鴨子端實作回 accepted＋空資料，有的回 rejected: no_mission（協定沒有規定，見
           // 已在 Nous Duck repo 提出）。兩種都是「讀到了：沒有任務」，不是失敗。
           onRejected: (ack: AckMessage, snap: LinkSnapshot) => (ack.reason === "no_mission" && args.mission_id === undefined && snap.state && !snap.state.mission ? this.wrap("confirmed", DUCK_TEXT.cancelNothing, snap, { mission: null }) : null),
-        });
+        }).then((result) => this.withVoiceMissions(result));
       case DUCK_TOOL.goTo: {
         const place = String(args.place);
         if (!NAME.test(place)) return refuse(DUCK_TEXT.badName);
         // DUCK-8：複誦用的名稱（使用者在 Nous 本機設定的第一個叫法）放 data.place_name；message 照慣例是不含使用者內容的固定句。
         const placeName = this.places?.spokenName(place) ?? null;
-        const result = await run({ action: "go_to", params: { place }, ttlMs: 5_000, ackTimeoutMs: this.timing.navAckTimeoutMs ?? NAV_ACK_TIMEOUT_MS, readback: (c) => navReadback(c, { confirmed: DUCK_TEXT.missionStarted }) });
+        const result = this.trackMission(await run({ action: "go_to", params: { place }, ttlMs: 5_000, ackTimeoutMs: this.timing.navAckTimeoutMs ?? NAV_ACK_TIMEOUT_MS, readback: (c) => navReadback(c, { confirmed: DUCK_TEXT.missionStarted }) }), "go_to", place);
         return result.status === "confirmed" && placeName ? { ...result, data: { ...(result.data ?? {}), place_name: placeName } } : result;
       }
       case DUCK_TOOL.findPerson: {
@@ -722,7 +743,7 @@ export class DuckAdapter implements IntegrationAdapter {
         return run({ action: "find_person", params: given(args, ["person"]), ttlMs: 5_000, readback: (c) => missionReadback(c, { confirmed: DUCK_TEXT.findStarted }) });
       }
       case DUCK_TOOL.returnHome:
-        return run({ action: "return_home", ttlMs: 5_000, ackTimeoutMs: this.timing.navAckTimeoutMs ?? NAV_ACK_TIMEOUT_MS, readback: (c) => navReadback(c, { confirmed: DUCK_TEXT.homeStarted }) });
+        return this.trackMission(await run({ action: "return_home", ttlMs: 5_000, ackTimeoutMs: this.timing.navAckTimeoutMs ?? NAV_ACK_TIMEOUT_MS, readback: (c) => navReadback(c, { confirmed: DUCK_TEXT.homeStarted }) }), "return_home", null);
       case DUCK_TOOL.followMe:
         return run({ action: "follow_me", params: { target: "speaker", ...given(args, ["distance_m"]) }, ttlMs: 5_000, readback: (c) => missionReadback(c, { confirmed: DUCK_TEXT.followStarted }) });
       case DUCK_TOOL.cancelMission:

@@ -3,6 +3,7 @@ import { billingLine, unavailableText, type RouteOption } from "../shared/realti
 import { connectApiKey, type ApiKeyBridge } from "./apikey-call.ts";
 import type { LiveMemoryPort } from "./memory/live.ts";
 import type { CallFollowUp } from "./proactive-calendar.ts";
+import type { CallDirectory } from "./call-directory.ts";
 import { RealtimeError, type RealtimeBridge } from "./realtime.ts";
 import { RouteStartError, type Readiness, type RealtimeRoute, type RouteCall, type SessionContext } from "./realtime-contracts.ts";
 
@@ -21,6 +22,8 @@ export interface ApiKeyRouteOptions {
   log?: (line: string) => void;
   /** PRO-2：主動提醒的行程問句（核心旁路聽回答）。 */
   followUp?: (sessionId: string) => CallFollowUp | null;
+  /** DUCK-9：進行中的通話名冊（只有 NOUS_DUCK 打開時才傳）。 */
+  calls?: CallDirectory;
   /** 等 session.updated 的時限（測試用；預設 3 秒）。 */
   updateAckMs?: number;
 }
@@ -60,7 +63,7 @@ export class ApiKeyRoute implements RealtimeRoute {
     // 記憶工作階段需要 SSE 串流（核心送事件、工具呼叫與撤銷給頁面）；沒有時不帶記憶。
     const memory = ctx.events ? this.options.memory?.(ctx) ?? null : null;
     try {
-      return await connectApiKey(this.bridge, offerSdp, ctx, memory, { log: this.options.log, updateAckMs: this.options.updateAckMs, ...(this.options.followUp ? { followUp: this.options.followUp } : {}) });
+      return await connectApiKey(this.bridge, offerSdp, ctx, memory, { log: this.options.log, updateAckMs: this.options.updateAckMs, ...(this.options.followUp ? { followUp: this.options.followUp } : {}), ...(this.options.calls ? { calls: this.options.calls } : {}) });
     } catch (err) {
       if (err instanceof RouteStartError) throw err;
       if (err instanceof RealtimeError) throw new RouteStartError(err.status === 409 ? "no_api_key" : "api_key_rejected", err.status, err.message, false);
