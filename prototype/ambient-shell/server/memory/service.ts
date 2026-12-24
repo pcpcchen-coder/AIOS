@@ -1810,7 +1810,7 @@ export class MemoryService implements LiveMemoryService {
   // ─────────────── MEM-2：ChatGPT 方案即時語音（只給核心，不是 IPC、HTTP 或模型工具） ───────────────
 
   /** 每通 live 通話建立一個 binding（server/live-route.ts 經 server/nous.ts 呼叫）；同時只有一通。 */
-  openLive(options: { lookToTalk: boolean; rebuild: boolean; now: () => number; locale?: Locale; approvalOpen?: () => boolean; page?: string }): LiveMemoryBinding {
+  openLive(options: { lookToTalk: boolean; rebuild: boolean; now: () => number; locale?: Locale; approvalOpen?: () => boolean; page?: string; screenless?: boolean }): LiveMemoryBinding {
     return this.openVoice("live", options);
   }
 
