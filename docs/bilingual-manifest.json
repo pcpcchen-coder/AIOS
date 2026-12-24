@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "ad4a1b5145c2f9abea2a5ea1009e6bfe87ba0d3177de201d22e4e7974b075025",
-      "translationSha256": "d7a10247406876484d49cc6280708a88e6cce397502cd8ced646b48a4f220ac7"
+      "sourceSha256": "0fc8cbcdd6228df3d8bec76bc9d8591539ab3d55e3b9524b9ee96dab3fab6fad",
+      "translationSha256": "2c1a991e78da519854776848e061da9b5f702574bcd1a39ad21de2afd508d090"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -545,6 +545,13 @@
       "translation": "docs/validation/day-night-volume-2026-11-07.en.md",
       "sourceSha256": "4d6a895524da787b049245ac9d3f3e744c9dfc16a8bd1050f94cc09e1e03aa34",
       "translationSha256": "8e7ac983a3fa97ed7f06aff1e70cf2bdf6701857ad351b00f0f5242ae8720c0b"
+    },
+    {
+      "source": "docs/validation/duck-battery-report-2026-12-24.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-battery-report-2026-12-24.en.md",
+      "sourceSha256": "80e14da5c0dd3535ee685da2b6eb7fa9cd5088742b853a3c96947d8dffa0ccb5",
+      "translationSha256": "3da087c27c574137b5b1fad85dbae90c16ad69c05b17bd99fad026826f9de949"
     },
     {
       "source": "docs/validation/duck-dock-plug-2026-12-24.md",
@@ -1159,8 +1166,8 @@
       "source": "prototype/ambient-shell/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "prototype/ambient-shell/README.en.md",
-      "sourceSha256": "63b96157d89c496fa8c22191e6517daa1120d06051c04c78babba8401876c29c",
-      "translationSha256": "23b2859ea63ecc0742efa4fe160cde322f39ac8af46a1523161f89ce8cc6b0bc"
+      "sourceSha256": "5e821ed0c3c380ed40e7ec32d4261e6a217bd0e0d7c9eb4f6409e0d183b7c461",
+      "translationSha256": "f3d0cd3481138189bb01e30f9da86a643e8d42a4e343a1b79c8a1267384e29be"
     },
     {
       "source": "prototype/ambient-shell/desktop/README.md",

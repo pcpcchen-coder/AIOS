@@ -215,6 +215,7 @@ This section is generated from the capability catalog (server/integrations/catal
 | Service | Ask | Possible AI action | Conditions |
 |---|---|---|---|
 | Duck | 「鴨子現在怎麼樣？」「鴨子有連線嗎？」 | Checks the duck's status and which capabilities it can use right now. | Requires realtime; the duck must be powered on and connected to Nous. |
+| Duck | 「鴨子還有多少電？」「鴨子有在充電嗎？」 | Reads the duck's battery voltage, power state and whether it is charging. | Requires realtime; the duck must be powered on and connected to Nous. |
 | Duck | 「鴨子停」「鴨子不要動」 | Stops the duck right away. | Requires realtime; the duck must be powered on and connected to Nous. |
 | Duck | 「鴨子看左邊」「向右看」「往右看一點」「鴨子抬頭」「看前面」 | Turns the duck's head toward a direction (left and right are the duck's own). | Requires realtime; the duck must be powered on and connected to Nous. |
 | Duck | 「鴨子點點頭」「鴨子搖頭」 | Makes the duck nod, shake its head or play another pre-recorded gesture. | Requires realtime; the duck must be powered on and connected to Nous. |

@@ -101,6 +101,8 @@ export interface DockPlugMonitorOptions {
 
 export interface DockPlugStatus {
   last: DockPowerParams | null;
+  /** last 是什麼時候算出來的（它的 reading_age_s 從這時起算）。 */
+  lastAtMs: number | null;
   path: DockPath | null;
   refreshesToday: number;
   suspendedUntilMs: number | null;
@@ -128,6 +130,7 @@ export class DockPlugMonitor {
   private readonly day: (ms: number) => string;
   private classifier: ClassifierState = INITIAL_CLASSIFIER;
   private last: DockPowerParams | null = null;
+  private lastAtMs: number | null = null;
   private path: DockPath | null = null;
   private window: Window | null = null;
   private lastRefreshMs = -Infinity;
@@ -203,6 +206,7 @@ export class DockPlugMonitor {
     const now = this.now();
     return {
       last: this.last,
+      lastAtMs: this.lastAtMs,
       path: this.path,
       refreshesToday: this.refreshDay === this.day(now) ? this.refreshesToday : 0,
       suspendedUntilMs: this.suspendedUntilMs > now ? this.suspendedUntilMs : null,
@@ -243,6 +247,7 @@ export class DockPlugMonitor {
     try {
       const report = await this.poll();
       this.last = report;
+      this.lastAtMs = this.now();
       for (const l of this.listeners) l(report, this.lastReading);
       if (this.o.duckSupports()) {
         try {

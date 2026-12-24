@@ -997,5 +997,11 @@
   "讓鴨子的頭轉向某個方向（左右是鴨子自己的左右）。": "Turns the duck's head toward a direction (left and right are the duck's own).",
   "向右看": "Look right",
   "往右看一點": "Look a bit to the right",
-  "看前面": "Look ahead"
+  "看前面": "Look ahead",
+  "鴨子的電量回報。照 data.say 說，伏特數要念出來；使用者要詳細時再說其他欄位。": "The duck's battery report. Say data.say and include the volts; give the other fields only when the user wants details.",
+  "鴨子沒有連線，讀不到電池；只有充電座插座的讀值。照 data.say 說。": "The duck is not connected, so its battery cannot be read; only the dock plug reading is available. Say data.say.",
+  "鴨子沒有連線，讀不到電量。": "The duck is not connected, so its battery cannot be read.",
+  "查鴨子的電池電壓、供電狀態與有沒有在充電。": "Reads the duck's battery voltage, power state and whether it is charging.",
+  "鴨子還有多少電？": "How much battery does the duck have?",
+  "鴨子有在充電嗎？": "Is the duck charging?"
 }
