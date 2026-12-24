@@ -31,9 +31,10 @@ Date: 2026-12-24, Asia/Taipei. Branch: `claude/duck-mission-speech` (based on ma
   | `return_home` done without `docked: true` | I'm back, but I couldn't confirm I'm connected to the dock. |
   | `cancelled` + `local_voice` | OK, I've stopped. |
   | `voice_not_listening` | I couldn't hear the stop command, so I stopped and didn't finish this time. |
-  | `mission_not_started`, `conversation_ended` | I didn't set off this time. |
+  | `mission_not_started`, `conversation_ended`, `announce_timeout`, `nav_start_failed` (the last two added 2026-12-24: the announcement did not finish so it did not set off; navigation failed to start) | I didn't set off this time. |
   | Other `cancelled` | The mission was cancelled, and I've stopped. |
   | `dock_failed` | I didn't manage to connect to the dock. |
+  | `undock_failed` (added 2026-12-24, Open_Duck_Mini #324: driving off the dock hit its time limit, `data.detail: undock_timeout`) | I couldn't drive off the dock, so I'm staying put. |
   | `blocked` / `lost` / `timeout` | The way was blocked… / I'm not sure where I am… / It was taking too long… |
   | Other failures | I didn't make it to <name> this time, so I stopped. |
 
