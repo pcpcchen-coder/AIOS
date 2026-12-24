@@ -30,6 +30,7 @@ export const TOOL_RESULT_REASONS = [
   "not_registered",
   "disabled",
   "route_not_supported",
+  "page_not_supported",
   "invalid_arguments",
   "rate_limited",
   "confirmation_unavailable",

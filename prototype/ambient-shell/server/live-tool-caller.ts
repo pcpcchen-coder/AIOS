@@ -3,7 +3,7 @@ import { exactApproval } from "../shared/approval.ts";
 import { HOST_TOOL_NAMES, RESULT_UNKNOWN_TEXT, SIDE_EFFECT_TOOLS, type HostToolName } from "../shared/realtime-route.ts";
 import type { Task } from "../shared/types.ts";
 import { CodexError, type CodexInputItem, type CodexResponses, type CodexToolSpec, type FunctionToolSpec } from "./codex-responses.ts";
-import { buildRealtimeTools, realtimeToolRules, taskLines, type RealtimeCapabilities } from "./realtime.ts";
+import { buildRealtimeTools, realtimeToolRules, taskLines, withPage, type RealtimeCapabilities } from "./realtime.ts";
 import { delegatePolicy, DELEGATE_ONCE_OUTPUT, exactVoiceConfirm, MAX_RECALLS, type VoiceDelegatePort } from "./memory/live.ts";
 import { HOST_TIMEOUT_MS, HostGone, type ApprovalSnapshot, type LiveCallerMemory, type ToolHost } from "./realtime-contracts.ts";
 import { fromWireName } from "../shared/integrations.ts";
@@ -201,7 +201,8 @@ export class LiveToolCaller {
     /** 失敗的話；之前已經有確定的工具結果時，先說那些結果。 */
     const failed = (text: string) => (executed.length ? `已經執行：${done()}。不過${text}` : text);
     try {
-      const caps = { ...this.options.caps(), memory: !!this.options.memory && !!this.options.caps().memory };
+      // DUCK-8：工具表只列這通的頁面能用的整合工具（Dispatcher 執行時也會再擋一次）。
+      const caps = withPage({ ...this.options.caps(), memory: !!this.options.memory && !!this.options.caps().memory }, this.options.integrations?.page);
       const memory = caps.memory ? this.options.memory! : null;
       const instructions = buildCallerInstructions(caps, this.options.tasks(), new Date(this.now()), this.options.locale);
       const specs = liveCallerTools(caps, this.options.locale);

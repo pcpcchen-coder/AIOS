@@ -111,6 +111,7 @@
 | [用說的改鴨子設定與叫表情 DUCK-6](duck-voice-settings-2026-12-04.md) | `NOUS_DUCK`（預設關閉）：`app.duck.settings_get`、`app.duck.settings_change`，說明依鴨子的 `hello.voice_settings`／`voice_expressions` 動態產生；改完等 `check_after_s` 用 `settings_get` 讀到新值且生效才 confirmed；拒絕照原因回；對 mock 鴨子的整合測試；**沒有實機、沒有真的語音辨識** |
 | [鴨子說話時眼睛跟著那句話的情緒換表情 DUCK-7](duck-speech-emotion-2026-12-04.md) | `NOUS_DUCK`（預設關閉）：鴨子終端的頁面依逐字稿逐句判斷情緒（關鍵詞規則）、照估計的時間點送 `express until: speech_end`；鴨子沒宣告 `speech_emotions` 就不送；單元測試（假時鐘）與對 mock 鴨子的整合測試；**沒有瀏覽器、沒有真的語音模型、沒有實機**，念字速度未校準 |
 | [鴨子喚醒後等你開口的秒數](duck-wake-silence-2026-12-04.md) | `NOUS_DUCK`（預設關閉）：鴨子喚醒的通話「沒人出聲就結束」從寫死的 5 秒改成預設 10 秒（鴨子叫醒後要先抬頭約 4 秒），可在鴨子設定頁調 10～60 秒（`hello.wake_silence_s`，優先於 `NOUS_DUCK_WAKE_SILENCE_S`），改了下一通就生效，核心經 `settings.duck.wake_silence_s` 給頁面；單元測試與 fixture（假鴨子），鴨子端 PR #153 還沒合併；Nous 的 hello 回報在用的秒數（回讀）；**頁面沒有在瀏覽器裡跑過、沒有實機** |
+| [用說的叫鴨子去家裡某處 DUCK-8](duck-voice-go-to-2026-12-21.md) | `NOUS_DUCK`（預設關閉）：`ToolDefinition.pages` 讓工具只給鴨子終端開始的通話（工具表不列、Dispatcher 回 `page_not_supported`）；`go_to`／`return_home` 讀到 `announcing` 才 confirmed（已受理、正在複誦，還沒出發），ack 等 22 秒；地點叫法只在本機 `duck-places.json`；duck-link 新增 10 個拒絕原因；對 mock 鴨子的測試；**沒有實機、沒有真的語音模型**；到了／失敗不會主動講 |
 
 「真實中控程式」不必然有真實設備與帳號；「真瀏覽器」也可能在帳號、相機或音訊邊界使用 fixture。判讀時要讀每份紀錄的完整限制。
 
