@@ -37,7 +37,7 @@ The gate does not look at `privacy_mode`: on 2026-12-24 the user decided there w
 
 The hourly limits for events and for the timed check are separate (agreed by the integration session on 2026-12-24): at most 4 event rounds an hour plus 1 timed check, with at most 34 rounds a day in total.
 
-The path for really acting differs from shadow mode in one way: it has no timed check. No code uses that path today.
+The path for really acting differs from shadow mode in one way: it has no timed check. That path is used by a separate service, off by default; see [really acting](duck-autonomy-act-2026-12-24.en.md).
 
 **What the model can choose** is a fixed list: do nothing; look left, right, up or front; four expressions; four gestures; three sentence codes (battery low, mission done, mission failed). Gestures and expressions are only those in both this list and the list the duck reports. There is no moving, going somewhere or returning home. A reply outside the list is recorded as `invalid`.
 

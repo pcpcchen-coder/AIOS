@@ -27,11 +27,15 @@ export function optionsFor(hello: Pick<HelloMessage, "gestures" | "expressions">
   ];
 }
 
-export const AUTONOMY_SYSTEM = `You decide whether a small home robot duck should do something on its own right now.
+const system = (say: boolean) => `You decide whether a small home robot duck should do something on its own right now.
 You get one JSON status summary and must call choose_action exactly once with one action from its list. Do not write any text.
 Pick "none" unless there is a clear reason to act. The duck lives with a family, so needless movement or talk is annoying.
-look turns the head, express changes the eyes, gesture plays a short head move, say speaks one fixed sentence that the program writes.
+look turns the head, express changes the eyes, gesture plays a short head move${say ? ", say speaks one fixed sentence that the program writes" : ""}.
 A null value means the reading is not known. Never treat an unknown reading as a problem.`;
+
+export const AUTONOMY_SYSTEM = system(true);
+/** 真的執行還不會說話（ADR-0036 §3.4 的實測沒過之前），說明裡也不提。 */
+export const AUTONOMY_ACT_SYSTEM = system(false);
 
 /** 收答案用的格式；名稱不對、呼叫超過一次或沒有呼叫都是 invalid。 */
 const CHOOSE = "choose_action";
@@ -54,9 +58,9 @@ export interface Decision {
 export type Decide = (summary: AutonomySummary, options: string[], signal: AbortSignal) => Promise<Decision>;
 
 /** 這個功能交給 Codex 連線的完整內容（連線層另外加模型名稱與固定參數）。測試逐欄檢查它。 */
-export function requestFor(summary: AutonomySummary, options: string[]): Pick<CodexTurnRequest, "instructions" | "input" | "tools"> {
+export function requestFor(summary: AutonomySummary, options: string[], instructions = AUTONOMY_SYSTEM): Pick<CodexTurnRequest, "instructions" | "input" | "tools"> {
   return {
-    instructions: AUTONOMY_SYSTEM,
+    instructions,
     input: [{ role: "user", content: JSON.stringify(summary) }],
     tools: [{ type: "function", name: CHOOSE, description: "Report the chosen action.", strict: false, parameters: { type: "object", properties: { action: { type: "string", enum: options } }, required: ["action"], additionalProperties: false } }],
   };
@@ -80,9 +84,9 @@ export function parseChoice(calls: CodexTurn["calls"], options: readonly string[
   return { decision: "act", tool, choice, error: null };
 }
 
-export function createDecide(responses: Pick<CodexResponses, "turn">): Decide {
+export function createDecide(responses: Pick<CodexResponses, "turn">, instructions = AUTONOMY_SYSTEM): Decide {
   return async (summary, options, signal) => {
-    const request = requestFor(summary, options);
+    const request = requestFor(summary, options, instructions);
     const inputChars = JSON.stringify(request).length;
     try {
       const turn = await responses.turn({ ...request, signal });

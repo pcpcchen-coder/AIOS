@@ -16,6 +16,7 @@ import { DuckPlacesFile } from "./duck/places.ts";
 import { DuckPlacesEditor } from "./duck/places-editor.ts";
 import { DuckMissionSpeech } from "./duck/mission-speech.ts";
 import { CallDirectory } from "./call-directory.ts";
+import { startAutonomyAct } from "./duck/autonomy/act.ts";
 import { startAutonomyShadow } from "./duck/autonomy/service.ts";
 import { isMoveText } from "./integrations/adapters/duck.ts";
 import { PresenceDriver } from "./duck/presence.ts";
@@ -400,6 +401,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   const duckErrandTools = duckErrands ? new ErrandTools({ errands: duckErrands, ...(duckPlaces ? { places: duckPlaces } : {}) }) : null;
   const duckErrandReporter = duckErrands ? new ErrandReporter({ errands: duckErrands, configDir: config.configDir, terminal: config.duck.terminal, log: (line) => log(`鴨子：${line}`), ...(options.duckNotify ? { show: options.duckNotify } : {}), ...(duckCalls ? { calls: duckCalls } : {}), ...(duckPlaces ? { placeName: (place: string) => duckPlaces.spokenName(place) } : {}) }) : null;
   const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, ...(duckPlaces ? { duckPlaces } : {}), ...(duckMissions ? { duckMissions } : {}), ...(dockPlug ? { duckPower: dockPlug } : {}), ...(duckErrandTools ? { duckErrands: duckErrandTools } : {}) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
+  // ADR-0036 階段 1：鴨子自己轉頭、換表情、做動作（NOUS_DUCK_AUTONOMY_ACT=on 才建立）。動作一律經整合層的 Dispatcher。
+  const duckAct = duckLink && duckCalls && config.duck.autonomyAct ? startAutonomyAct({ configDir: config.configDir, link: { snapshot: () => duckLink.snapshot(), onState: (l) => duckLink.onState(l), onEvent: (l) => duckLink.onEvent(l) }, inCall: () => duckCalls.anyActive(), responses: codex, tools: ail?.dispatcher ?? null, shadow: config.duck.autonomy === "shadow", log: (line) => log(`鴨子：${line}`) }) : null;
   // PRO-2：CAL-1 有註冊時，認出行程擁有者（George）才說今天的行程（核心自己讀，不經模型）。
   const calendarReader = calendarReaderFrom(ail?.registry);
   const proactive = new ProactiveBriefing({ settings: proactiveSettings, log: new ProactiveDailyLog({ dir: config.configDir, log }), weather, calendar: calendarReader, logLine: log });
@@ -785,6 +788,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
         duckAutonomy?.stop();
         duckErrandReporter?.stop();
         duckErrands?.dispose();
+        duckAct?.stop();
         void duckLink?.stop();
         alarms.dispose();
         // MEM-4c：結束 App 時丟棄解密內容與索引（只是放掉參照，不是安全抹除）。

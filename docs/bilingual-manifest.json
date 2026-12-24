@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "bd38c6c618137d7063992a01256e4781109311f3827c911204aa10be0335fdba",
-      "translationSha256": "af93722fff89212030acbe2f2dce88e64ffc864fdca23591b40d5131907b9803"
+      "sourceSha256": "459c7d8fc8cff65c0a08c2731ab9ef7946d55669b61e7a529a82c9f23e4f3750",
+      "translationSha256": "695bdaffa72b68aa04890ccb75db36b7317d8c1b51a433892ee2dcdb38bdafa9"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -547,11 +547,18 @@
       "translationSha256": "8e7ac983a3fa97ed7f06aff1e70cf2bdf6701857ad351b00f0f5242ae8720c0b"
     },
     {
+      "source": "docs/validation/duck-autonomy-act-2026-12-24.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-autonomy-act-2026-12-24.en.md",
+      "sourceSha256": "43ec1c309d822f210802aef4b36706e4b984c168029fe51fb92310c495809e2d",
+      "translationSha256": "ee4246f982f271c4414c8ddb45467027e1cd5ed1405b4e7ba6860d2eb6a90161"
+    },
+    {
       "source": "docs/validation/duck-autonomy-shadow-2026-12-24.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-autonomy-shadow-2026-12-24.en.md",
-      "sourceSha256": "8b064783a481bc1345011abd00050e565b035714dd058b3f0de9520f536c83cd",
-      "translationSha256": "83f5d7104ed8402272ef9152f0e0f62cb068b9d778045d9ba7f52dff55e135c4"
+      "sourceSha256": "254013e75c457f1a757b8f8ae606673a2f771922e3996b61ba7091fcfa6fb013",
+      "translationSha256": "ca71626bee5ceda58a7d398cd5ed6c4f9697938876cc623011385e79ea1df548"
     },
     {
       "source": "docs/validation/duck-battery-report-2026-12-24.md",
