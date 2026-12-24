@@ -30,10 +30,33 @@ const rad = (deg: number) => (deg * Math.PI) / 180;
 const deg = (r: number) => Math.round((r * 180) / Math.PI);
 const JOINT_KEYS = ["neck_pitch", "head_pitch", "head_yaw", "head_roll"] as const;
 
-export type LookPlan = { params: Record<string, number> } | { refuse: string };
+/** relative：params 的角度是相對鴨子目前頭部目標的位移（弧度），不是絕對角度。 */
+export type LookPlan = { params: Record<string, number>; relative?: true } | { refuse: string };
 
-/** 工具參數 → duck-link look 的 params（絕對弧度）。 */
-export function planLook(args: Record<string, unknown>): LookPlan {
+/**
+ * 工具參數 → duck-link look 的 params。一般是絕對弧度；more（「再往右一點」）是相對位移：
+ * 鴨子宣告 hello.look_relative 就送 relative，舊的鴨子用目前讀到的角度換算成絕對弧度（讀不到就不送）。
+ */
+export function planLook(args: Record<string, unknown>, snapshot?: LinkSnapshot): LookPlan {
+  if (args.more !== true) return planAbsolute(args);
+  const direction = args.direction as LookDirection | undefined;
+  if (direction === undefined || direction === "center") return { refuse: DUCK_TEXT.lookMoreNeedsDirection };
+  // 「再往右」沒說多少時當成一點（B 線定的預設值）。
+  const plan = planAbsolute({ ...args, amount: args.amount ?? "a_little" });
+  if ("refuse" in plan) return plan;
+  if (snapshot?.hello?.look_relative === true) return { ...plan, relative: true };
+  const head = snapshot?.state?.head;
+  const params: Record<string, number> = { ...plan.params };
+  for (const k of JOINT_KEYS) {
+    if (params[k] === undefined) continue;
+    const now = head?.[k];
+    if (typeof now !== "number" || (head?.age_ms ?? 0) > 1_000) return { refuse: DUCK_TEXT.lookMoreNoPose };
+    params[k] = now + params[k];
+  }
+  return { params };
+}
+
+function planAbsolute(args: Record<string, unknown>): LookPlan {
   const joints: Record<string, number> = {};
   for (const k of JOINT_KEYS) if (typeof args[k] === "number") joints[k] = args[k] as number;
   const duration: Record<string, number> = typeof args.duration_s === "number" ? { duration_s: args.duration_s } : {};
@@ -54,12 +77,16 @@ export function planLook(args: Record<string, unknown>): LookPlan {
 }
 
 /** 依目前頭的角度估轉到位要多久（秒）；讀不到目前角度時當成要轉 90°。 */
-export function estimateLookSeconds(snapshot: LinkSnapshot, params: Record<string, number>): number {
+export function estimateLookSeconds(snapshot: LinkSnapshot, params: Record<string, number>, relative = false): number {
   const head = snapshot.state?.head;
   let worst = 0;
   for (const k of JOINT_KEYS) {
     const target = params[k];
     if (typeof target !== "number") continue;
+    if (relative) {
+      worst = Math.max(worst, Math.abs(target));
+      continue;
+    }
     const now = head?.[k];
     worst = Math.max(worst, typeof now === "number" ? Math.abs(target - now) : Math.PI / 2);
   }
@@ -67,14 +94,14 @@ export function estimateLookSeconds(snapshot: LinkSnapshot, params: Record<strin
 }
 
 /** ttl：要蓋住轉到位的時間（duckd 在 ttl 到時把頭停在當下的位置），再多 1 s。 */
-export function lookTtlMs(snapshot: LinkSnapshot, params: Record<string, number>): number {
-  const seconds = Math.max(typeof params.duration_s === "number" ? params.duration_s : 0, estimateLookSeconds(snapshot, params));
+export function lookTtlMs(snapshot: LinkSnapshot, params: Record<string, number>, relative = false): number {
+  const seconds = Math.max(typeof params.duration_s === "number" ? params.duration_s : 0, estimateLookSeconds(snapshot, params, relative));
   return Math.min(60_000, Math.round((seconds + 1) * 1000));
 }
 
 export type HeadBlock = "parked" | "auto_engage" | "no_auto_engage" | "other";
 
-/** duckd 的 capability head 為什麼是 unsupported（比對 duckd core.py 的英文原因字串；#330 的 ack.cause 上線前的過渡做法）。 */
+/** duckd 的 capability head 為什麼是 unsupported（比對 duckd core.py 的英文原因字串；capability 沒有 cause 欄位）。 */
 export function headBlock(cap: Capabilities["head"]): HeadBlock | null {
   if (!cap || cap.status !== "unsupported") return null;
   const reason = cap.reason ?? "";
@@ -122,7 +149,7 @@ export type LookReject = "head_not_engaged" | "head_engaging" | "head_releasing"
 /** duckd 拒絕 look 的細原因：先看 #330 的 ack.cause，沒有再比對 duckd 的 detail 字串。 */
 export function lookRejectCause(ack: AckMessage): LookReject | null {
   if (ack.reason !== "unsupported") return null;
-  const cause = (ack as AckMessage & { cause?: unknown }).cause;
+  const cause = ack.cause;
   if (cause === "head_not_engaged" || cause === "head_engaging" || cause === "head_releasing" || cause === "rest_period") return cause;
   const detail = ack.detail ?? "";
   if (detail.includes("rest period")) return "rest_period";
@@ -154,8 +181,10 @@ function appliedDeg(ack: AckMessage): Record<string, number> {
  *   時限內沒到位（還在轉或沒讀到）→ unconfirmed，不能說好了
  * 另外帶 data.hold_s：到位後頭會停幾秒才回到原本的姿勢（鴨子沒在 applied 帶 hold_s 時用 duckd 現況估，hold_estimated）。
  */
-export function lookResultReadback(params: Record<string, number>, ttlMs: number) {
+export function lookResultReadback(params: Record<string, number>, ttlMs: number, relative = false) {
   return async (ctx: ReadbackContext): Promise<ReadbackVerdict | "link_lost" | "aborted"> => {
+    // 相對位移不能當目標比對：鴨子要在 applied 回絕對目標；沒回就沒辦法確認。
+    if (relative && !JOINT_KEYS.some((k) => typeof ctx.ack.applied?.[k] === "number")) return { status: "unconfirmed", message: DUCK_TEXT.lookUnconfirmed, data: { reached: false } };
     // 起點：送出之後鴨子回的第一則 state（duckd 一接受指令就馬上送一則）。不用送出前手上那則：每秒才一則，可能還是上一次轉到位之前的角度。
     // 門檻和「算到位」同一個，否則上一次算到位、這一次卻算有動。
     const targets = Object.fromEntries(JOINT_KEYS.flatMap((k) => (typeof ctx.ack.applied?.[k] === "number" ? [[k, ctx.ack.applied[k] as number]] : [])));

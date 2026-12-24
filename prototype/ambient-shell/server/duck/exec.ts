@@ -27,6 +27,8 @@ export interface DuckTiming {
   lookSettleMaxMs: number;
   /** ADR-0034：頭會在對話時自己接手時，送 look 前最多等多久（沒給時 3 s）。 */
   headEngageWaitMs?: number;
+  /** ADR-0034：等 move 的 walk_done 時，在估計時間之外多等的時間（沒給時 5 s）。 */
+  moveMarginMs?: number;
   /** 預錄動作的回讀（gesture_done 事件）最多等多久。 */
   /** DUCK-5：等 gesture_done 時，在 ack 的 applied.duration_s 之外多等的時間。 */
   gestureReadbackMs: number;

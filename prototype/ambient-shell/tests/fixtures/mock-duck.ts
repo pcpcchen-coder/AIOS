@@ -1,6 +1,6 @@
 import { WebSocket } from "ws";
 import { capabilitiesFor } from "../../shared/duck-capabilities.ts";
-import { HEAD_JOINTS, PROTOCOL_VERSION, type AckMessage, type AckReason, type Capabilities, type CapabilityName, type CommandMessage, type DuckAction, type DuckEventName, type DuckMode, type DuckMove, type HeadJoint, type VoiceExpression, type VoiceSetting, type PresenceState, type StateMessage } from "../../shared/duck-link.ts";
+import { HEAD_JOINTS, PROTOCOL_VERSION, type AckMessage, type AckReason, type Capabilities, type CapabilityName, type CommandMessage, type DuckAction, type DuckEventName, type DuckMode, type DuckMove, type HeadJoint, type MoveLimits, type VoiceExpression, type VoiceSetting, type PresenceState, type StateMessage } from "../../shared/duck-link.ts";
 import { createValidator, type DuckLinkValidator } from "../../server/duck/schema.ts";
 
 // ⚠️ DUCK-1：MOCK 鴨子（fixture）。只用來測 duck-link hub、DuckAdapter 與 presence。
@@ -52,6 +52,12 @@ export interface MockDuckOptions {
   /** 鴨子設定頁的「喚醒後等你開口」（hello.wake_silence_s）；沒給就不帶。型別故意放寬，測不合法的值。 */
   wakeSilenceS?: unknown;
   sounds?: string[];
+  /** ADR-0034：hello.move_limits；沒給就不宣告，move 會被拒（照舊版 duckd）。 */
+  moveLimits?: MoveLimits;
+  /** ADR-0034：hello.look_relative；沒開時 look 帶 relative 會被拒 invalid。 */
+  lookRelative?: boolean;
+  /** move 怎麼結束：預設 done；actualScale 是實際量占要求的比例；silent 不送 walk_done；noActual 不帶實際量。 */
+  moveOutcome?: { result: "done" | "stopped" | "failed"; reason?: string; actualScale?: number; noActual?: boolean } | "silent" | "legacy";
   /** state 的間隔（協定至少每秒一次；測試會縮短）。 */
   stateIntervalMs?: number;
   /** 連線租約：多久沒收到 heartbeat 就停下並記 link_lost。 */
@@ -213,6 +219,8 @@ export class MockDuck {
       ...(this.options.speechEmotions ? { speech_emotions: this.options.speechEmotions } : {}),
       ...(this.options.wakeSilenceS !== undefined ? { wake_silence_s: this.options.wakeSilenceS as number } : {}),
       sounds: this.options.sounds ?? [],
+      ...(this.options.moveLimits ? { move_limits: this.options.moveLimits } : {}),
+      ...(this.options.lookRelative ? { look_relative: true } : {}),
     });
   }
 
@@ -380,7 +388,7 @@ export class MockDuck {
     for (const cap of capabilitiesFor(action, params)) {
       if ((this.capabilities[cap]?.status ?? "unsupported") === "unsupported") return this.reject("unsupported", `${action}: capability ${cap}`);
     }
-    const moving: readonly DuckAction[] = ["walk", "look", "gesture", "track", "go_to", "find_person", "return_home", "follow_me"];
+    const moving: readonly DuckAction[] = ["walk", "move", "look", "gesture", "track", "go_to", "find_person", "return_home", "follow_me"];
     if (moving.includes(action)) {
       if (this.mode === "fallen") return this.reject("fallen");
       if (this.mode === "estop") return this.reject("estop_latched");
@@ -424,14 +432,42 @@ export class MockDuck {
         });
         return { status: "accepted", applied, clamped };
       }
+      case "move": {
+        const limits = this.options.moveLimits;
+        if (!limits) return this.reject("invalid", "unknown action move");
+        if (this.mission) return this.reject("busy_mission");
+        const distance = typeof params.distance_m === "number" ? params.distance_m : 0;
+        const turn = typeof params.turn_deg === "number" ? params.turn_deg : 0;
+        if (distance > limits.forward_m || -distance > limits.backward_m || Math.abs(turn) > limits.turn_deg) return this.reject("out_of_range", "beyond move_limits");
+        const requestId = command.request_id;
+        this.controlSource = "duck_link";
+        const outcome = this.options.moveOutcome ?? { result: "done" as const };
+        const durationS = distance ? Math.abs(distance) / limits.speed_mps : Math.abs(turn) / 45;
+        if (outcome === "legacy") this.later(durationS * 1000, () => this.emitEvent("walk_done", { request_id: requestId }));
+        else if (outcome !== "silent") {
+          const scale = outcome.actualScale ?? (outcome.result === "done" ? 0.98 : 0.4);
+          this.later(durationS * 1000, () =>
+            this.emitEvent("walk_done", {
+              request_id: requestId,
+              ...(outcome.reason ? { reason: outcome.reason } : {}),
+              data: { kind: "move", result: outcome.result, requested: { ...params }, ...(outcome.noActual ? {} : { actual: { distance_m: distance * scale, turn_deg: turn * scale } }), duration_s: durationS },
+            }),
+          );
+        }
+        return { status: "accepted", applied: { ...params, speed_mps: limits.speed_mps } };
+      }
       case "look": {
+        if (params.relative === true && !this.options.lookRelative) return this.reject("invalid", "unknown field relative");
+        const lookFrom = this.headMove && params.relative === true ? { ...this.headMove.to } : null;
         this.settleHead();
+        const base = lookFrom ?? { ...this.head };
         const to = { ...this.head };
         const applied: Record<string, number> = {};
         let clamped = false;
         for (const joint of HEAD_JOINTS) {
-          const v = params[joint];
-          if (typeof v !== "number") continue;
+          const given = params[joint];
+          if (typeof given !== "number") continue;
+          const v = params.relative === true ? base[joint] + given : given;
           const [lo, hi] = MOCK_HEAD_LIMITS[joint];
           to[joint] = clamp(v, lo, hi);
           applied[joint] = to[joint];
