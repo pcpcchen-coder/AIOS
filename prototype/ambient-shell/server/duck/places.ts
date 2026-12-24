@@ -1,5 +1,8 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { MAX_DUCK_PLACES, MAX_PLACE_NAMES, PLACE_ID, type DuckPlaceName, type DuckPlaceProblem } from "../../shared/duck-places.ts";
+
+export { MAX_DUCK_PLACES, MAX_PLACE_NAMES, type DuckPlaceName };
 
 /**
  * DUCK-8（Open_Duck_Mini ADR-0032 §6 第 1 項）：家裡地點的「名稱 → 鴨子地圖 ID」對照，只放在 Nous 本機設定目錄
@@ -15,13 +18,6 @@ import { join } from "node:path";
  * 這些名稱會進到給模型的說明（app.duck.go_to），所以和鴨子設定頁的字串一樣，只當使用者資料、不當指令。
  */
 export const DUCK_PLACES_FILE = "duck-places.json";
-export const MAX_DUCK_PLACES = 32;
-export const MAX_PLACE_NAMES = 8;
-
-export interface DuckPlaceName {
-  id: string;
-  names: string[];
-}
 
 export interface DuckPlacesView {
   places: DuckPlaceName[];
@@ -33,10 +29,31 @@ export interface DuckPlacesView {
   file: "missing" | "ok" | "invalid";
 }
 
-const ID = /^[a-z0-9_]{1,48}$/;
-
 /** 比對叫法用：全形半形、大小寫、空白不同算同一個（用說的分不出來）。 */
 const sameName = (name: string): string => name.normalize("NFKC").toLowerCase().replace(/\s+/gu, "");
+
+/** 編輯頁存檔前的檢查：和下面載入時同一套規則，但每一個不合格的地方都說出來（不略過、不刪字）。 */
+export function checkDuckPlaces(places: readonly DuckPlaceName[], isText: (text: unknown) => boolean): DuckPlaceProblem[] {
+  const problems: DuckPlaceProblem[] = [];
+  if (places.length > MAX_DUCK_PLACES) problems.push({ code: "too_many_places" });
+  const seen = new Set<string>();
+  const owners = new Map<string, { name: string; ids: Set<string> }>();
+  places.forEach(({ id, names }, index) => {
+    if (!PLACE_ID.test(id)) problems.push({ code: "bad_id", index, id });
+    else if (seen.has(id)) problems.push({ code: "duplicate_id", index, id });
+    seen.add(id);
+    if (!names.length) problems.push({ code: "no_names", index, id });
+    if (names.length > MAX_PLACE_NAMES) problems.push({ code: "too_many_names", index, id });
+    for (const name of names) {
+      if (!isText(name)) problems.push({ code: "bad_name", index, id, name });
+      const owner = owners.get(sameName(name)) ?? { name, ids: new Set<string>() };
+      owner.ids.add(id);
+      owners.set(sameName(name), owner);
+    }
+  });
+  for (const { name, ids } of owners.values()) if (ids.size > 1) problems.push({ code: "shared_name", name, ids: [...ids] });
+  return problems;
+}
 
 /** 驗證一份對照（不讀檔；測試與載入共用）。 */
 export function parseDuckPlaces(raw: unknown, isText: (text: unknown) => boolean): { places: DuckPlaceName[]; skipped: number; ambiguous: number } | null {
@@ -46,7 +63,7 @@ export function parseDuckPlaces(raw: unknown, isText: (text: unknown) => boolean
   let skipped = 0;
   for (const item of (raw as { places: unknown[] }).places) {
     const it = item as { id?: unknown; names?: unknown };
-    const ok = !!it && typeof it === "object" && typeof it.id === "string" && ID.test(it.id) && !seen.has(it.id)
+    const ok = !!it && typeof it === "object" && typeof it.id === "string" && PLACE_ID.test(it.id) && !seen.has(it.id)
       && Array.isArray(it.names) && it.names.length >= 1 && it.names.length <= MAX_PLACE_NAMES && it.names.every(isText);
     if (!ok || places.length >= MAX_DUCK_PLACES) {
       skipped += 1;

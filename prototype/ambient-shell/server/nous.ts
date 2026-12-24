@@ -9,6 +9,7 @@ import { createApp } from "./app.ts";
 import { sendDuckPresence, sendDuckSpeechEmotion } from "./duck/exec.ts";
 import { DuckLinkHub } from "./duck/link.ts";
 import { DuckPlacesFile } from "./duck/places.ts";
+import { DuckPlacesEditor } from "./duck/places-editor.ts";
 import { DuckMissionSpeech } from "./duck/mission-speech.ts";
 import { CallDirectory } from "./call-directory.ts";
 import { isMoveText } from "./integrations/adapters/duck.ts";
@@ -374,6 +375,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // DUCK-9：語音出發任務的結果。通話名冊只在 NOUS_DUCK 打開時建立並傳給兩條路徑；關閉時兩條路徑和之前一樣。
   const duckCalls = duckLink ? new CallDirectory() : null;
   const duckPlaces = duckLink ? new DuckPlacesFile(config.configDir, isMoveText, (line) => log(line)) : null;
+  // 編輯頁（/duck-places）：完整網址（含這次啟動的鑰匙）只寫進設定目錄的 0600 檔。
+  const duckPlacesEditor = duckLink ? new DuckPlacesEditor({ dir: config.configDir, isText: isMoveText, link: duckLink }) : null;
   const duckMissions = duckLink && duckCalls && duckPlaces ? new DuckMissionSpeech({ link: duckLink, calls: duckCalls, terminal: config.duck.terminal, placeName: (place) => duckPlaces.spokenName(place), log }) : null;
   const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, ...(duckPlaces ? { duckPlaces } : {}), ...(duckMissions ? { duckMissions } : {}) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
   // PRO-2：CAL-1 有註冊時，認出行程擁有者（George）才說今天的行程（核心自己讀，不經模型）。
@@ -583,6 +586,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     ...(duckBridge ? { voiceSessionObserver: (event) => duckBridge.observe(event) } : {}),
     // DUCK-2：鴨子當語音終端。喚醒權杖的核對與鴨子終端頁面回報的語音狀態（→ presence，有真的 speaking）。
     ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: () => duckWakeSilence().seconds, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => duckBridge.observe({ kind: "phase", sessionId, phase }), onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }) } } : {}),
+    ...(duckPlacesEditor ? { duckPlaces: duckPlacesEditor } : {}),
     terminalDisplay: new TerminalDisplay(),
     store,
     runner,
@@ -668,6 +672,13 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   log(`即時語音：${rt?.route ? `${rt.billing_line}（路徑偏好：${pref}）` : `不可用，${rt?.detail ?? "未設定"}（路徑偏好：${pref}）`}`);
   for (const option of rt?.routes ?? []) log(`  - ${option.id === "live" ? "ChatGPT 方案（Codex）" : "OpenAI API key"}：${option.available ? "可用" : "不可用"}，${option.detail}`);
   if (duckLink) log(`鴨子：duck-link 已開在 ws://127.0.0.1:${port}/duck-link（只聽本機；等鴨子經 SSH 通道連進來）；語音終端頁面：http://localhost:${port}/?terminal=${config.duck.terminal}`);
+  if (duckPlacesEditor) {
+    try {
+      log(`鴨子：地點叫法編輯頁的網址在 ${duckPlacesEditor.writeUrl(port)}（只有這台 Mac 的使用者讀得到；每次啟動都會換）`);
+    } catch (err) {
+      log(`鴨子：地點叫法編輯頁的網址寫不進設定目錄（${(err as NodeJS.ErrnoException).code ?? "未知原因"}），這次打不開編輯頁`);
+    }
+  }
   log(`武陵居中控：${home.available ? "已設定" : "未設定"}，${home.detail}`);
   const cam = camera.view();
   log(`雙目鏡頭：${cam.enabled ? `啟用（${cam.label}，影像只在本機處理${cam.active ? "" : "；使用者已在設定關閉"}）` : "未啟用（NOUS_CAMERA=on 開啟）"}`);
