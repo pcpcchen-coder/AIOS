@@ -13,6 +13,7 @@ import { DuckPlacesFile } from "./duck/places.ts";
 import { DuckPlacesEditor } from "./duck/places-editor.ts";
 import { DuckMissionSpeech } from "./duck/mission-speech.ts";
 import { CallDirectory } from "./call-directory.ts";
+import { startAutonomyShadow } from "./duck/autonomy/service.ts";
 import { isMoveText } from "./integrations/adapters/duck.ts";
 import { PresenceDriver } from "./duck/presence.ts";
 import { createPresenceBridge } from "./duck/session-bridge.ts";
@@ -380,6 +381,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   const dockPlug = duckLink && config.duck.dockPlug ? startDockPlug({ configDir: config.configDir, link: duckLink, hub: { url: config.smarthomeUrl, token: config.smarthomeToken }, log: (line) => log(`鴨子：${line}`) }) : null;
   // DUCK-9：語音出發任務的結果。通話名冊只在 NOUS_DUCK 打開時建立並傳給兩條路徑；關閉時兩條路徑和之前一樣。
   const duckCalls = duckLink ? new CallDirectory() : null;
+  // ADR-0036：自主的影子模式（NOUS_DUCK_AUTONOMY=shadow 才建立）。只記錄想做什麼；只給 link 的唯讀部分，送不出指令。
+  const duckAutonomy = duckLink && duckCalls && config.duck.autonomy.mode === "shadow" ? startAutonomyShadow({ configDir: config.configDir, link: { snapshot: () => duckLink.snapshot(), onState: (l) => duckLink.onState(l), onEvent: (l) => duckLink.onEvent(l) }, inCall: () => duckCalls.activeOnPage(config.duck.terminal) !== null, model: config.duck.autonomy.model, apiKey: config.duck.autonomy.apiKey, log: (line) => log(`鴨子：${line}`) }) : null;
   const duckPlaces = duckLink ? new DuckPlacesFile(config.configDir, isMoveText, (line) => log(line)) : null;
   // 編輯頁（/duck-places）：完整網址（含這次啟動的鑰匙）只寫進設定目錄的 0600 檔。
   const duckPlacesEditor = duckLink ? new DuckPlacesEditor({ dir: config.configDir, isText: isMoveText, link: duckLink }) : null;
@@ -760,6 +763,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
         duckBridge?.dispose();
         duckPresence?.stop();
         dockPlug?.stop();
+        duckAutonomy?.stop();
         void duckLink?.stop();
         alarms.dispose();
         // MEM-4c：結束 App 時丟棄解密內容與索引（只是放掉參照，不是安全抹除）。
