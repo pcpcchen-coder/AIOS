@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "c1781587bd3c5f4eb34c6b9daf718f13e61ce756bcfa203c809989c26ffe4cf4",
-      "translationSha256": "2120fa9ed8743083c9ef3c2b5b48cd783fd4066b81b5e4c2e88c27330706ed46"
+      "sourceSha256": "838ac82e79fbd9086275eeffa0b80dcd13d35a54ff271259c41ba8debcd4095a",
+      "translationSha256": "054cc849a0a0cf42698cb4ca015b89593a2ff0b8aea108e0e448c492f1ee09a8"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -545,6 +545,13 @@
       "translation": "docs/validation/day-night-volume-2026-11-07.en.md",
       "sourceSha256": "4d6a895524da787b049245ac9d3f3e744c9dfc16a8bd1050f94cc09e1e03aa34",
       "translationSha256": "8e7ac983a3fa97ed7f06aff1e70cf2bdf6701857ad351b00f0f5242ae8720c0b"
+    },
+    {
+      "source": "docs/validation/duck-dock-plug-2026-12-24.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-dock-plug-2026-12-24.en.md",
+      "sourceSha256": "2f5954544d80afe6128c205f9cb0ae7a6c47cac04fb582933be77b1484143912",
+      "translationSha256": "7f6426bbb543c281f268d84ab9dc533aa17a9d514ab613dd92ac3c0900f75e54"
     },
     {
       "source": "docs/validation/duck-link-2026-11-26.md",
