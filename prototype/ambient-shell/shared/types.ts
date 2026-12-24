@@ -1,3 +1,4 @@
+import type { DuckSpeakAction } from "./duck-speak-only.ts";
 import type { AlarmsView } from "./alarm.ts";
 import type { FaceTuningView } from "./face-tuning.ts";
 import type { Locale } from "./i18n.mjs";
@@ -221,6 +222,8 @@ export type ServerEvent =
    * （duck-link 的 wake_word 事件）。duck_wake 是核心發的一次性權杖，頁面在 /api/realtime/start 帶回去。
    */
   | { type: "voice.request"; sequence: number; action: "start"; source: "wake_word"; duck_wake: string }
+  /** DUCK-12：只播不收（NOUS_DUCK_SPEAK_ONLY 打開時才有）。只送給鴨子終端的頁面；token 是核心發的一次性權杖。沒有要念的內容。 */
+  | { type: "duck.speak"; sequence: number; action: DuckSpeakAction; token: string }
   | RealtimeServerEvent;
 
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
