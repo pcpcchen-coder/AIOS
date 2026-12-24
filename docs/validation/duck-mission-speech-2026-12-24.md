@@ -34,6 +34,7 @@
   | `mission_not_started`、`conversation_ended` | 這次沒有出發。 |
   | 其他 `cancelled` | 任務被取消了，我停下來了。 |
   | `dock_failed` | 我沒有接上充電座。 |
+  | `undock_failed`（2026-12-24 補，Open_Duck_Mini #324：出座時開滿時間上限還沒開出去，`data.detail: undock_timeout`） | 我沒能從充電座開出來，先停著了。 |
   | `blocked`／`lost`／`timeout` | 路被擋住了…／我不確定自己在哪裡…／走太久還沒到… |
   | 其他失敗 | 這次沒有走到〈名稱〉，我先停下來了。 |
 

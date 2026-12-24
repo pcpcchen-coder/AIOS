@@ -144,6 +144,8 @@ export class DuckMissionSpeech {
     if (why === "mission_not_started" || why === "conversation_ended") return text.notStarted;
     if (reason === "cancelled") return text.cancelledOther;
     if (reason === "dock_failed") return text.dockFailed;
+    // C 線 #324：出座時往前開滿時間上限還沒開出去（data.detail: undock_timeout），車停著、沒有規畫路線。
+    if (reason === "undock_failed") return text.undockFailed;
     if (reason === "blocked") return text.blocked;
     if (reason === "lost") return text.lost;
     if (reason === "timeout") return text.timeout;

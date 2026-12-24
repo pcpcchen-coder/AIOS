@@ -120,6 +120,7 @@ describe("通話還開著：送一句固定句進鴨子終端的通話", () => {
       ["blocked", {}, DUCK_MISSION_SPEECH.blocked],
       ["lost", {}, DUCK_MISSION_SPEECH.lost],
       ["timeout", {}, DUCK_MISSION_SPEECH.timeout],
+      ["undock_failed", { detail: "undock_timeout", moved_m: 0.05 }, DUCK_MISSION_SPEECH.undockFailed],
       ["voice_not_listening", {}, DUCK_MISSION_SPEECH.voiceNotListening],
       ["cancelled", { cause: "voice_not_listening" }, DUCK_MISSION_SPEECH.voiceNotListening],
       ["cancelled", { cause: "mission_not_started" }, DUCK_MISSION_SPEECH.notStarted],
