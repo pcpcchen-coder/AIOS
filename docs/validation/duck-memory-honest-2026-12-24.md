@@ -27,7 +27,7 @@ N 線 2026-12-24 的盤點（fixture）發現：
 | `server/memory/duck-voice.ts`（新） | 鴨子念的固定句（只說原因的種類，不含記憶內容、筆數或人物名）；`DuckHonesty`（沒有記憶規則的通話：聽到「記住…」念「沒有記住：〈原因〉」，模型自稱記住了念更正） |
 | `server/memory/duck-no-memory.ts`（新） | `DuckNoMemoryPort`（沒有記憶層時，ChatGPT 方案路徑上鴨子終端的通話用它） |
 | `server/memory/spoken.ts`（新） | `normalizeSpoken`、`confirmLine`、`VoiceAction` 從 `live.ts` 原樣搬過來（`live.ts` 照原名再匯出），避免 `live.ts` ↔ `duck-voice.ts` 的 import 環 |
-| `server/memory/live.ts` | binding 選項 `screenless`。開著時：寫入失敗、確認詞沒被採用、超時、卡片失效、另一張確認卡開著、拒絕原因都念出來；「有好幾筆」「你記得我什麼？」改成請使用者到 Mac 上看（不念內容也不念筆數）；模型自稱記住了時念「還沒有保存。要保存，請等我問完，再說『確認記住』。」；這通沒有記憶規則時由 `DuckHonesty` 處理，看不到的畫面卡直接作廢。等待確認時又念了一句含確認詞的話，就把那句當成新的問句（`rearm`：要等它念完並播完才收確認詞，避免鴨子自己的聲音被當成確認） |
+| `server/memory/live.ts` | binding 選項 `screenless`。開著時：寫入失敗、確認詞沒被採用、超時、卡片失效、另一張確認卡開著、拒絕原因都念出來；「有好幾筆」「你記得我什麼？」改成請使用者到 Mac 上看（不念內容也不念筆數）（2026-12-24 稍晚已改，見 [duck-memory-open-2026-12-24](duck-memory-open-2026-12-24.md)）；模型自稱記住了時念「還沒有保存。要保存，請等我問完，再說『確認記住』。」；這通沒有記憶規則時由 `DuckHonesty` 處理，看不到的畫面卡直接作廢。等待確認時又念了一句含確認詞的話，就把那句當成新的問句（`rearm`：要等它念完並播完才收確認詞，避免鴨子自己的聲音被當成確認） |
 | `server/memory/service.ts` | `openLive` 的選項型別多 `screenless` |
 | `server/realtime.ts` | `screenlessMemory`：記憶開著時記憶規則不提「畫面上也有確認卡」；記憶沒開時多一條「不能說記住了、照實說記不了」。API key 路徑沒有記憶時沒有核心旁路，核心聽不到逐字稿，只能靠這條指示（**沒有核心更正**） |
 | `server/nous.ts` | `duckScreenless(page)`＝旗標開著而且頁面是 `NOUS_DUCK_TERMINAL`；只有這時才傳 `screenless`、`screenlessMemory`，沒有記憶層時才用 `DuckNoMemoryPort` |
@@ -49,7 +49,7 @@ N 線 2026-12-24 的盤點（fixture）發現：
 | 另一通正在用記憶（busy）、API key 路徑沒放行（route_off）→ 念原因 | 通過 |
 | 確認詞說太早、超過 15 秒、轉述別人的事、敏感資料 → 都念出來，沒有「畫面」 | 通過 |
 | 重念含確認詞的句子之後：鴨子自己的聲音（還沒念完、播完）被聽成「確認記住」→ 不採用；念完、播完之後才說 → 採用 | 通過 |
-| 「你記得我什麼？」→ 不念內容也不念筆數，請使用者到 Mac 上看 | 通過 |
+| 「你記得我什麼？」→ 不念內容也不念筆數，請使用者到 Mac 上看（2026-12-24 稍晚已改，見 [duck-memory-open-2026-12-24](duck-memory-open-2026-12-24.md)） | 通過 |
 | 沒有記憶層（`DuckNoMemoryPort`）：照常連線、不帶記憶；「記住…」→ 念原因（8 秒內不重念）；照念核心句子不算自稱；自稱記住了 → 更正；通話結束後不再送 | 通過 |
 | 旗標關（binding 沒有 `screenless`）：記憶沒開、沒有同意時和 MEM-2 一樣什麼都不念 | 通過 |
 | 指示：沒有 `screenlessMemory` 時文字和之前相同；有的時候記憶規則不提畫面、多「不能說記住了」 | 通過 |

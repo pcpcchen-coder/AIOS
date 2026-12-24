@@ -128,10 +128,14 @@ function note(value: string): ParsedSegment {
 }
 
 /** 一段：先試鴨子多認得的句型，其餘交給 parseMemoryText。 */
+/** 「你記得我什麼？」的其他問法（parse.ts 只認得「你記得我什麼」「你記得什麼」等）；整句才算，「你記得什麼時候…」不算。 */
+const WHAT_REMEMBERED = /^你(?:還|都|還都|都還)?(?:記得|記住了|記了)(?:了)?(?:我們?|關於我們?)?(?:的)?(?:什麼|哪些|些什麼)(?:事|事情|東西)?(?:嗎|呢|啊)?[?？]?$/;
+
 function piece(raw: string): ParsedSegment[] {
   const stripped = address(raw);
   const text = stripped ? stripped : raw;
   if (refersToPrevious(text)) return [NOTHING];
+  if (WHAT_REMEMBERED.test(text)) return [{ op: "inspect", part: 0 }];
   if (/[?？]$|嗎$/.test(text)) return parseMemoryText(text);
   for (const pattern of PREFIXES) {
     const m = pattern.exec(text);

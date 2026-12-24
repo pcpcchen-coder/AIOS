@@ -578,15 +578,22 @@
       "source": "docs/validation/duck-memory-honest-2026-12-24.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-memory-honest-2026-12-24.en.md",
-      "sourceSha256": "f392e30331406990d2b9889c0f6e61d89aea65f6b0b612e2884199df21ebfc01",
-      "translationSha256": "4e73c0687e6b960f3be227b1036c1b6dbc6da92c8df4d44b31f7f787f9fe51cf"
+      "sourceSha256": "0209ad421c3096385dc74e4cd26fec0ae28d32828ca4cee07bad7eabff3e089c",
+      "translationSha256": "a1414182a32dde6ab47106942525acbf1f79024818059e590143273810d9494f"
+    },
+    {
+      "source": "docs/validation/duck-memory-open-2026-12-24.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-memory-open-2026-12-24.en.md",
+      "sourceSha256": "2afb8ddcc7ae3e14adf0f488124edc78808df8433596a14b6e226f490724a734",
+      "translationSha256": "214b0fc926fba4bbcf1e83abe0a7607825a08c0bf5b9ac31be7743a8fefb3ec2"
     },
     {
       "source": "docs/validation/duck-memory-people-2026-12-24.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-memory-people-2026-12-24.en.md",
-      "sourceSha256": "af151a04f3f0051e2e6c2627357fb5147fd6677de6788ecf8d14b68f8f807f42",
-      "translationSha256": "e2c501206d0e768ac9e851c01d436358790b1a0bab47c5533ba821a8dcb84143"
+      "sourceSha256": "42905b557b78d6c4c04723f0ffcce7357777dd69a000a6ce76c10f2daef413eb",
+      "translationSha256": "d58a41c1c629a7878d0fb717f7557690a7ec186320f30cfab25ad6d1f3534642"
     },
     {
       "source": "docs/validation/duck-mission-speech-2026-12-24.md",

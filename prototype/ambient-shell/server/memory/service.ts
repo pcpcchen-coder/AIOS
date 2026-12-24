@@ -33,7 +33,7 @@ import {
 import { literalCommand, MemoryBoundary, type ContextLease, type InputVia, type MemoryCommand, type MemorySession, type ParsedMemoryCommand, type Subject } from "./boundary.ts";
 import { LiveMemoryBinding, VOICE_CARDS_PER_MINUTE, type CandidateAnswer, type CarriedDefault, type LiveBindingOptions, type LiveContextResult, type LiveMemoryService, type RevokeWhy, type VoiceAction, type VoiceRoute, type VoiceTurnOutcome } from "./live.ts";
 import { chatText, keyOf, parseMemoryText, topicOf, workDecision, type ParsedSegment } from "./parse.ts";
-import { relevance, retrieve, type ChatTarget, type ContextFact } from "./retrieve.ts";
+import { permitted, relevance, retrieve, type ChatTarget, type ContextFact } from "./retrieve.ts";
 import { SuggestionBook, suggestFrom, suggestionBodies, SUGGEST_TTL_MS, type PendingSuggestion } from "./suggest.ts";
 import type { Locale } from "../../shared/i18n.mjs";
 import type { LiveMemoryReason } from "../../shared/realtime-route.ts";
@@ -554,16 +554,16 @@ export class MemoryService implements LiveMemoryService {
     return this.presence.subject.kind === "person" && this.presence.subject.profileId === profileId;
   }
 
-  /** 目前在鴨子的範圍裡，而且這段對話不能用記憶（隱私模式，或還不知道鴨子的隱私模式）。 */
-  private guest(): "privacy" | "link" | null {
+  /** 目前在鴨子的範圍裡，而且這段對話不能用記憶（鴨子回報了隱私模式）。 */
+  private guest(): "privacy" | null {
     return this.slot === this.mainSlot ? null : this.duckBlocked();
   }
 
   /** 鴨子的通話不能用記憶的原因。這段對話只要出現過隱私限制，就一直到下一次喚醒才恢復。 */
-  private duckBlocked(): "privacy" | "link" | null {
+  private duckBlocked(): "privacy" | null {
     const gate = this.options.duckGate?.() ?? "open";
     if (gate === "private") this.duckPrivate = true;
-    return this.duckPrivate ? "privacy" : gate === "unknown" ? "link" : null;
+    return this.duckPrivate ? "privacy" : null;
   }
 
   /** 鴨子切到不能用記憶的隱私模式：鴨子那一份回到全家共用並換世代，帶著記憶的鴨子通話撤銷後重建（重建的通話不帶記憶）。 */
@@ -2192,7 +2192,7 @@ export class MemoryService implements LiveMemoryService {
     if (!segments.some(s => s.op !== "chat" && s.op !== "temporary" && s.op !== "unclear") && !writes) return none;
     const notice = (message: string, speak: string | null = null): VoiceTurnOutcome => ({ kind: "notice", message, speak });
     const blocked = this.guest();
-    if (blocked) return writes ? notice(blocked === "privacy" ? "鴨子的隱私限制：這段對話不使用記憶；這次沒有保存" : "還不知道鴨子的隱私設定；這次沒有保存") : none;
+    if (blocked) return writes ? notice("鴨子的隱私限制：這段對話不使用記憶；這次沒有保存") : none;
     const open = this.storeState === "ready" || (this.hint() && await this.ensureOpen());
     if (!open) return writes ? notice("記憶沒有開啟或目前不可用；這次沒有保存") : none;
     return this.exclusive(async () => {
@@ -2273,7 +2273,11 @@ export class MemoryService implements LiveMemoryService {
             const profile = this.currentProfileId();
             const count = this.activeFacts(data, f => shownKind(f) && (f.profileId === null || (profile !== null && f.profileId === profile))).length;
             const card = this.newCard({ kind: "inspect" }, text, seg.part, seg.part + 1, requestId, {}, "live");
-            return { kind: "inspect", card: card.id, count };
+            if (this.slot === this.mainSlot) return { kind: "inspect", card: card.id, count };
+            // 鴨子直接念內容：只給這條路徑的服務帳號已同意的（人物與全家共用分開同意），和 recall_memory 同一套過濾。
+            const { allowed } = permitted({ facts: this.usableFacts(data.facts), consents: data.consents, profileId: profile, target: this.targetFor(route), now: this.now() });
+            const facts = allowed.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.source.at.localeCompare(a.source.at)).map(f => ({ text: f.value }));
+            return { kind: "inspect", card: card.id, count, read: { session: this.presence.session, facts } };
           }
           case "unclear":
             // DUCK-MEM-2：鴨子沒有澄清卡，要記的內容不清楚時照實說沒有記住（其他頁面照舊當一般對話）。

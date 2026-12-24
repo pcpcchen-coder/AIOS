@@ -9,7 +9,7 @@ import type { ContextLease, MemorySession } from "./boundary.ts";
 import { parseMemoryText, toTraditional, unselectPhrase } from "./parse.ts";
 import type { ContextFact } from "./retrieve.ts";
 import { MAIN_SOURCE } from "../../shared/terminal.ts";
-import { confirmPhrase, DUCK_SENTENCES, DuckHonesty, duckNoticeSentence, duckReceiptSentence, isMemoryWrite, refusalOf, type DuckRefusal } from "./duck-voice.ts";
+import { confirmPhrase, DUCK_SENTENCES, DuckHonesty, duckNoticeSentence, duckReceiptSentence, inspectBatch, inspectText, isMemoryWrite, refusalOf, type DuckRefusal } from "./duck-voice.ts";
 import { refersToPrevious, withPrevious } from "./duck-parse.ts";
 import { confirmLine, normalizeSpoken, type VoiceAction } from "./spoken.ts";
 
@@ -309,7 +309,8 @@ export type VoiceTurnOutcome =
   | { kind: "confirm"; card: string; action: VoiceAction; value: string; name: string | null; scope: "subject" | "household"; replaces: boolean; replaced: string | null }
   /** 有好幾筆可能的目標：只出畫面挑選卡，不能用語音確認。 */
   | { kind: "pick"; card: string; replaced: string | null }
-  | { kind: "inspect"; card: string; count: number }
+  /** read：只有鴨子終端有（沒有畫面，直接念）：這條路徑可以用的記憶內容，釘選的先、新的先。 */
+  | { kind: "inspect"; card: string; count: number; read?: { session: MemorySession; facts: { text: string }[] } }
   /** 固定句型（拒絕原因、未成年、已經記得…）；speak 是要模型照念的一句（沒有就不念）。 */
   | { kind: "notice"; message: string; speak: string | null };
 
@@ -434,7 +435,7 @@ export interface LiveBindingOptions {
    */
   screenless?: boolean;
   /** DUCK-MEM-2：這段鴨子對話不能用記憶的原因（只影響念出的句子；不取用、不寫入由 MemoryService 執行）。 */
-  blocked?: () => "privacy" | "link" | null;
+  blocked?: () => "privacy" | null;
 }
 
 const SENTENCES = {
@@ -1409,9 +1410,9 @@ export class LiveMemoryBinding implements LiveMemoryPort {
         return;
       case "inspect":
         // 只說筆數（核心算的數字），不念內容；內容只在畫面上的卡。沒有同意時不說筆數。
-        // DUCK-MEM-1：鴨子沒有畫面，不在這裡念內容或筆數，請使用者到 Mac 上看（Open_Duck_Mini ADR-0011 §3.2 第 6 點）。
+        // 鴨子沒有畫面，直接念出內容（使用者 2026-12-24 決定，取代原本的「請到 Mac 上看」）。
         if (speakable) {
-          if (this.honesty) this.say(this.text(DUCK_SENTENCES.inspect));
+          if (outcome.read) this.readFacts(outcome.read);
           else this.notice(this.text("已在畫面列出 {0} 筆記憶。", String(outcome.count)));
         }
         call.emit({ kind: "memory_card", card: outcome.card, open: true });
@@ -1426,6 +1427,19 @@ export class LiveMemoryBinding implements LiveMemoryPort {
       case "none":
         return;
     }
+  }
+
+  /** 鴨子上念出記得的內容。內容會送給語音模型，所以和 recall 一樣先拿 lease：之後忘記、更正或撤回同意時，這通才撤得回。 */
+  private readFacts(read: { session: MemorySession; facts: { text: string }[] }): void {
+    if (read.facts.length === 0) return this.say(this.text(DUCK_SENTENCES.inspectNone));
+    if (!this.ensureLease(read.session)) return this.emitStatus();
+    const batch = inspectBatch(read.facts);
+    const more = read.facts.length - batch.length;
+    const sentence = more > 0 ? this.text(DUCK_SENTENCES.inspectMore, inspectText(batch), String(more)) : this.text(DUCK_SENTENCES.inspect, inspectText(batch));
+    if (!this.lease!.deliver(() => this.say(sentence))) return;
+    this.used += batch.length;
+    this.why = null;
+    this.emitStatus();
   }
 
   private closeReplaced(replaced: string | null): void {
