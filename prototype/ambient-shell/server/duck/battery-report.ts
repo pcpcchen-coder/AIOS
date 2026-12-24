@@ -156,6 +156,7 @@ function chargingPart(battery: BatteryState | undefined, none: NoState, plug: Pl
   else if (charging === false && plug?.state === "drawing") say = { zh: `鴨子說沒在充電，但充電座插座有在供電${wattsZh}，還不確定`, en: `the duck says it is not charging, but the dock plug is supplying power${wattsEn}, so this is uncertain` };
   else if (charging === true && plug?.state === "foreign_load") say = { zh: "鴨子說在充電，但充電座插座的功率太大，不像鴨子，還不確定", en: "the duck says it is charging, but the dock plug draws too much power to be the duck, so this is uncertain" };
   else if (charging === true && plug?.state === "drawing") say = { zh: `充電座有在供電，應該在充電${wattsZh}`, en: `the dock is supplying power, so it should be charging${wattsEn}` };
+  else if (charging === false && plug?.state === "foreign_load") say = { zh: "鴨子判斷沒有在充電；充電座插座的功率太大，不像鴨子", en: "the duck judges that it is not charging; the dock plug draws too much power to be the duck" };
   // Nous 手上沒有可用的插座讀值：只轉述鴨子的判斷，不說充電座有沒有在供電。
   else if (duck !== null && !plugOffOrIdle) say = duck ? { zh: `鴨子判斷在充電，但 Nous ${noPlugZh}，沒辦法核對`, en: `the duck judges that it is charging, but Nous ${noPlugEn} and cannot check` } : { zh: `鴨子判斷沒有在充電，但 Nous ${noPlugZh}，沒辦法核對`, en: `the duck judges that it is not charging, but Nous ${noPlugEn} and cannot check` };
   else if (charging === false) say = plug?.state === "plug_off" ? { zh: "現在沒有在充電，充電座那顆插座是關的", en: "it is not charging; the dock's plug is off" } : { zh: "現在沒有在充電", en: "it is not charging" };

@@ -123,6 +123,10 @@ describe("batteryReport", () => {
     }
     expect(duckSays(true, null)).toContain("鴨子判斷在充電，但 Nous 沒有開充電座插座的監看");
     expect(duckSays(true, plug({ ...drawing, state: "foreign_load", watts: 40 }))).toContain("還不確定");
+    const foreign = plug({ ...drawing, state: "foreign_load", watts: 40 });
+    expect(duckSays(false, foreign)).toContain("鴨子判斷沒有在充電；充電座插座的功率太大，不像鴨子");
+    // 有讀值時，任何組合都不能說「沒有讀值」。
+    for (const charging of [true, false]) for (const p of [foreign, plug(drawing), plug(idle), plug({ ...idle, state: "plug_off", plug_on: false })]) expect(duckSays(charging, p)).not.toContain("沒有充電座插座的讀值");
     for (const p of [plug(unknown), plug(null), null, plug(idle), plug({ ...drawing, state: "foreign_load", watts: 40 })]) expect(duckSays(true, p)).not.toContain("有在供電，應該");
     expect(duckSays(true, plug(drawing))).toContain("充電座有在供電，應該在充電");
   });
