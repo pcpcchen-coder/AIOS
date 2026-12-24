@@ -6,32 +6,9 @@
 //
 // 安全：這裡的分類只當「有沒有在充電」的證據，不進任何安全判斷（低電壓、過熱都在鴨子本機）。
 // 讀不到、過期、中控連不到時一律是 unknown（不知道），不是 idle（沒在充）。
-//
-// DockPowerParams 先在這裡宣告；duck-link schema 同步到 AIOS 時（B 線），改從 shared/duck-link.ts 匯入。
 
-export type DockPowerState = "drawing" | "idle" | "plug_off" | "foreign_load" | "unknown";
-export type DockPowerWhy =
-  | "not_configured"
-  | "hub_unreachable"
-  | "hub_error"
-  | "plug_offline"
-  | "stale"
-  | "no_metering"
-  | "no_reading"
-  | "between_thresholds";
-export type DockPath = "lan" | "cloud";
-
-export interface DockPowerParams {
-  state: DockPowerState;
-  watts: number | null;
-  plug_on: boolean | null;
-  reading_age_s: number | null;
-  source: DockPath | null;
-  /** 有分類時必帶（schema 10～900 s）。 */
-  valid_s?: number;
-  /** state 是 unknown 時必帶。 */
-  why?: DockPowerWhy;
-}
+import type { DockPath, DockPowerParams, DockPowerState, DockPowerWhy } from "../../shared/duck-link.ts";
+export type { DockPath, DockPowerParams, DockPowerState, DockPowerWhy };
 
 /** 暫定、未量測；放 Nous 本機設定，可調。 */
 export interface DockPlugSettings {

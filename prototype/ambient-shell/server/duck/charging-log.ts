@@ -84,7 +84,8 @@ export class ChargingLog {
    */
   observe(report: DockPowerParams, reading: PlugReading | null, duck: DuckVoltage, confirmedByWindow = false): ChargingRecord | null {
     const now = this.now();
-    const readingMs = report.reading_age_s === null ? now : now - report.reading_age_s * 1000;
+    const age = report.reading_age_s ?? null;
+    const readingMs = age === null ? now : now - age * 1000;
     const o = this.open;
     if (report.state === "drawing") {
       if (!o) {
@@ -143,10 +144,11 @@ export class ChargingLog {
       o.maxGapS = Math.max(o.maxGapS ?? 0, round(gap, 1));
     }
     o.lastSampleMs = readingMs;
-    if (report.watts !== null) {
-      o.wattsSum += report.watts;
+    const watts = report.watts ?? null;
+    if (watts !== null) {
+      o.wattsSum += watts;
       o.wattsN += 1;
-      o.peak = Math.max(o.peak ?? report.watts, report.watts);
+      o.peak = Math.max(o.peak ?? watts, watts);
     }
     if (reading?.energyKwh !== null && reading?.energyKwh !== undefined) {
       o.energyStart ??= reading.energyKwh;

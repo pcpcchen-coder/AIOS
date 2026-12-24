@@ -515,6 +515,9 @@ export class MockDuck {
         if (typeof params.mission_id === "string" && params.mission_id !== this.mission.mission_id) return this.reject("no_mission", "mission_id does not match");
         this.failMission("cancelled");
         return { status: "accepted" };
+      case "dock_power":
+        // ADR-0033：mock 鴨子沒有宣告 dock_power，照 duckd 批 2 之前的行為回 unsupported。
+        return this.reject("unsupported", "dock_power: not implemented in mock");
     }
   }
 
