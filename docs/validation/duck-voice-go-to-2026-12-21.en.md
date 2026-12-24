@@ -22,6 +22,8 @@ Next to the duck, the user says the duck's wake word and tells it "go to the liv
 - **Already set off or already ended at read-back** (for example a slow read-back): still `confirmed`, but the message is a truthful one (already on its way / already ended, check the result first) instead of the "waiting for you to announce" sentence.
 - **Place names live only on this Mac**: `<NOUS_CONFIG_DIR>/duck-places.json` (`{"places":[{"id":"living_room","names":["客廳","大客廳"]}]}`), never in a repo and never sent to the duck.
   - IDs follow the duck-link name rule; 1–8 names each, using the same character rule as named moves; at most 32 places; an invalid entry is skipped whole and the log records only the count.
+  - A name set for two or more places is used for none of them (full-width or half-width, letter case and spaces do not make a difference), and the description tells the model to ask; the log records only the count (added 2026-12-24).
+  - When places are set up, `go_to` accepts only IDs in the list and sends nothing for others; with nothing set up the duck decides, as before (added 2026-12-24).
   - The `go_to` description lists "ID 「names」", quoted with 「」 and marked as user data; without the file, the description tells the model to say so and not guess an ID.
   - The name to say back (the first name) goes in `data.place_name`; `message` stays a fixed sentence without user content, as usual.
   - Edits to the file are picked up without restarting Nous (by mtime and size).
