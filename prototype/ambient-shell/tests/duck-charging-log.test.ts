@@ -26,6 +26,9 @@ const idle: DockPowerParams = { state: "idle", watts: 0, plug_on: true, reading_
 const unknown: DockPowerParams = { state: "unknown", watts: null, plug_on: null, reading_age_s: null, source: null, why: "hub_unreachable" };
 const reading = (observedAt: number, energyKwh: number | null = null): PlugReading => ({ available: true, plugOn: true, watts: null, energyKwh, ageS: 2, observedAt, source: "tuya-lan" });
 
+/** 用 chmod 讓檔案讀不到的測試：root 不受檔案權限限制，照樣讀得到，所以略過。 */
+const isRoot = process.getuid?.() === 0;
+
 describe("ChargingLog", () => {
   it("離座後還沒過期的舊 drawing 不開新的一段；依據在離座之後的才算", () => {
     const { clock, log } = setup();
@@ -135,7 +138,7 @@ describe("ChargingLog", () => {
     return log.observe(idle, null, { voltageV: 7.9 });
   };
 
-  it("讀不到舊紀錄：不覆蓋，新的一段加在後面，記一次 log；list／summary 是 null 不是「沒有紀錄」", () => {
+  it.skipIf(isRoot)("讀不到舊紀錄：不覆蓋，新的一段加在後面，記一次 log；list／summary 是 null 不是「沒有紀錄」", () => {
     const s = setup();
     const file = join(s.dir, CHARGING_LOG_FILE);
     expect(oneSession(s, 1)).not.toBeNull();
@@ -152,7 +155,7 @@ describe("ChargingLog", () => {
     expect(s.logs.filter((l) => l.includes("讀不到舊紀錄"))).toHaveLength(1);
   });
 
-  it("讀不到也寫不進去：舊檔原封不動，記 log", () => {
+  it.skipIf(isRoot)("讀不到也寫不進去：舊檔原封不動，記 log", () => {
     const s = setup();
     const file = join(s.dir, CHARGING_LOG_FILE);
     oneSession(s, 1);
@@ -163,6 +166,17 @@ describe("ChargingLog", () => {
     chmodSync(file, 0o600);
     expect(readFileSync(file, "utf8")).toBe(before);
     expect(s.logs.some((l) => l.includes("寫入失敗"))).toBe(true);
+  });
+
+  it("既有檔案的權限比較寬：寫入後收回 0600，內容還在", () => {
+    const s = setup();
+    const file = join(s.dir, CHARGING_LOG_FILE);
+    oneSession(s, 1);
+    chmodSync(file, 0o644);
+    s.clock.now += 60_000;
+    oneSession(s, 200);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(s.log.list()).toHaveLength(2);
   });
 
   it("讀不懂的行留在檔案裡（清過期紀錄時也留），寫到一半的行不會和新的一筆黏在一起", () => {

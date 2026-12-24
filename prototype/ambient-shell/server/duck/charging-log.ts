@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { writeAtomic } from "../fs-atomic.ts";
 import type { DockPath, DockPowerParams, PlugReading } from "./dock-plug.ts";
@@ -214,6 +214,12 @@ export class ChargingLog {
       appendFileSync(this.file, `${gap}${JSON.stringify(record)}\n`, { mode: 0o600 });
     } catch {
       this.options.log?.("充電紀錄：寫入失敗，這一段沒有記到（舊紀錄沒有動）");
+      return;
+    }
+    try {
+      chmodSync(this.file, 0o600); // append 的 mode 只在建檔時有效；既有檔案的權限較寬時收回來
+    } catch {
+      this.options.log?.("充電紀錄：這一段記到了，但檔案權限收不回只有自己能讀（0600）");
     }
   }
 
