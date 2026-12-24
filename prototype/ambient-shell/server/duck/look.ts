@@ -34,11 +34,20 @@ const JOINT_KEYS = ["neck_pitch", "head_pitch", "head_yaw", "head_roll"] as cons
 export type LookPlan = { params: Record<string, number>; relative?: true } | { refuse: string };
 
 /**
- * 工具參數 → duck-link look 的 params。一般是絕對弧度；more（「再往右一點」）是相對位移：
+ * 工具參數 → duck-link look 的 params。一般是絕對弧度；more（「再往右一點」）和「抬頭」是相對位移：
  * 鴨子宣告 hello.look_relative 就送 relative，舊的鴨子用目前讀到的角度換算成絕對弧度（讀不到就不送）。
+ * 「抬頭」：對話中頭本來就抬著（duckd 的 talk_pitch，實機設 +20°），送絕對 +15° 反而會低下去，所以從現在的位置往上；
+ * 舊的鴨子又讀不到角度時退回絕對角度。已經到頂時鴨子會夾限，由 lookResultReadback 說已經在最遠處。
  */
 export function planLook(args: Record<string, unknown>, snapshot?: LinkSnapshot): LookPlan {
-  if (args.more !== true) return planAbsolute(args);
+  if (args.more !== true) {
+    const plan = planAbsolute(args);
+    if (args.direction !== "up" || "refuse" in plan) return plan;
+    if (snapshot?.hello?.look_relative === true) return { ...plan, relative: true };
+    const now = snapshot?.state?.head;
+    if (typeof now?.head_pitch !== "number" || (now.age_ms ?? 0) > 1_000) return plan;
+    return { params: { ...plan.params, head_pitch: now.head_pitch + plan.params.head_pitch! } };
+  }
   const direction = args.direction as LookDirection | undefined;
   if (direction === undefined || direction === "center") return { refuse: DUCK_TEXT.lookMoreNeedsDirection };
   // 「再往右」沒說多少時當成一點（左右 15 度：使用者 2026-12-24 同意，整合線轉述）。
