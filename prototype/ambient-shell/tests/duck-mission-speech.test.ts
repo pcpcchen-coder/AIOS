@@ -63,11 +63,11 @@ async function startGoTo(adapter: DuckAdapter, place = "brother_room"): Promise<
 }
 
 async function finish(event: "mission_done" | "mission_failed", missionId: string, extra: { reason?: string; data?: Record<string, unknown> } = {}) {
-  const before = speech!.recent().length;
   // 假鴨子的任務停在 hold：測試自己送結束事件，也把假鴨子的任務清掉（下一個 go_to 才不會 busy_mission）。
   (r!.duck as unknown as { mission: unknown }).mission = null;
   r!.duck.emitEvent(event, { mission_id: missionId, ...extra });
-  await until(() => speech!.recent().length > before);
+  // 紀錄最多 MAX_RECORDS 筆：用最新一筆的 mission_id 判斷，不用筆數。
+  await until(() => speech!.recent()[0]?.mission_id === missionId);
 }
 
 describe("通話還開著：送一句固定句進鴨子終端的通話", () => {
@@ -120,9 +120,12 @@ describe("通話還開著：送一句固定句進鴨子終端的通話", () => {
       ["blocked", {}, DUCK_MISSION_SPEECH.blocked],
       ["lost", {}, DUCK_MISSION_SPEECH.lost],
       ["timeout", {}, DUCK_MISSION_SPEECH.timeout],
+      ["undock_failed", { detail: "undock_timeout", moved_m: 0.05 }, DUCK_MISSION_SPEECH.undockFailed],
       ["voice_not_listening", {}, DUCK_MISSION_SPEECH.voiceNotListening],
       ["cancelled", { cause: "voice_not_listening" }, DUCK_MISSION_SPEECH.voiceNotListening],
       ["cancelled", { cause: "mission_not_started" }, DUCK_MISSION_SPEECH.notStarted],
+      ["announce_timeout", {}, DUCK_MISSION_SPEECH.notStarted],
+      ["nav_start_failed", {}, DUCK_MISSION_SPEECH.notStarted],
       ["cancelled", { cause: "console" }, DUCK_MISSION_SPEECH.cancelledOther],
       ["nav_exited", {}, "這次沒有走到哥哥房間，我先停下來了。"],
     ];
