@@ -119,6 +119,21 @@ describe("classify（ADR-0033 §4.1，門檻暫定、未量測）", () => {
     for (const r of out.slice(1)) expect(r.evidence_age_s!).toBeGreaterThanOrEqual(r.reading_age_s!);
   });
 
+  it("隔了超過有效期限才又讀到：不沿用斷線前的 drawing，從頭湊 2 筆", () => {
+    const out = run([
+      reading({ watts: 13, observedAt: 1 }),
+      reading({ watts: 13, observedAt: 31 }),
+      { kind: "unreachable" },
+      reading({ watts: 0, observedAt: 631 }),
+      reading({ watts: 0, observedAt: 661 }),
+    ]);
+    expect(out.map((r) => r.state)).toEqual(["unknown", "drawing", "unknown", "unknown", "idle"]);
+    expect(out[3]).toMatchObject({ why: "no_reading" });
+    // 隔 90 s（區網的有效期限）以內還是照常沿用。
+    const short = run([reading({ watts: 13, observedAt: 1 }), reading({ watts: 13, observedAt: 31 }), { kind: "unreachable" }, reading({ watts: 0, observedAt: 121 })]);
+    expect(short[3]!.state).toBe("drawing");
+  });
+
   it("插座關著是 plug_off，超過 20 W 是 foreign_load，都不用等第二筆", () => {
     expect(run([reading({ plugOn: false })])[0]!.state).toBe("plug_off");
     expect(run([reading({ watts: 25 })])[0]!.state).toBe("foreign_load");

@@ -117,6 +117,8 @@ export type PlugInput =
 export interface ClassifyResult {
   state: ClassifierState;
   report: DockPowerParams;
+  /** true＝這筆讀值還沒確認方向，report 只是保留前一個分類（充電紀錄不把它算進去）。 */
+  held?: boolean;
 }
 
 function unknown(why: DockPowerWhy, r?: PlugReading, path: DockPath | null = null): DockPowerParams {
@@ -166,6 +168,9 @@ export function classify(
   if (r.watts > settings.foreignLoadW) return { state: INITIAL_CLASSIFIER, report: classified("foreign_load") };
 
   const sample: Sample = r.watts >= settings.drawingMinW ? "drawing" : r.watts < settings.idleMaxW ? "idle" : "between";
+  const before = prev.samples[prev.samples.length - 1];
+  // 隔太久（中控連不上、插座離線、Nous 停過）：前一筆早就過期，不能拿來湊連續，也不能保留它的分類，從這筆重新算。
+  if (before && observedAt - before.observedAt > validS) prev = INITIAL_CLASSIFIER;
   const last = prev.samples[prev.samples.length - 1];
   const n = Math.max(1, settings.consecutive);
   let samples = prev.samples;
@@ -184,11 +189,11 @@ export function classify(
   if (latest === "between") {
     const since = prev.betweenSinceMs ?? nowMs;
     const state: ClassifierState = { samples, held: prev.held, heldOldestAt: prev.heldOldestAt, betweenSinceMs: since };
-    if (prev.held && nowMs - since <= settings.betweenHoldS * 1000) return { state, report: heldReport(prev.held) };
+    if (prev.held && nowMs - since <= settings.betweenHoldS * 1000) return { state, report: heldReport(prev.held), held: true };
     return { state: { ...state, held: null, heldOldestAt: null }, report: unknown("between_thresholds", r, path) };
   }
   // 新的方向還沒有連續夠多筆：保留前一個分類；一開始什麼都沒有時是 unknown（還沒有足夠的讀值）。
   const state: ClassifierState = { samples, held: prev.held, heldOldestAt: prev.heldOldestAt, betweenSinceMs: null };
-  if (prev.held) return { state, report: heldReport(prev.held) };
+  if (prev.held) return { state, report: heldReport(prev.held), held: true };
   return { state, report: unknown("no_reading", r, path) };
 }

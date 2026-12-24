@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -16,8 +16,9 @@ function setup(start = Date.parse("2026-12-24T13:00:00Z")) {
   const dir = mkdtempSync(join(tmpdir(), "duck-charging-"));
   dirs.push(dir);
   const clock = { now: start };
-  const log = new ChargingLog({ dir, now: () => clock.now });
-  return { dir, clock, log };
+  const logs: string[] = [];
+  const log = new ChargingLog({ dir, now: () => clock.now, log: (l) => logs.push(l) });
+  return { dir, clock, log, logs };
 }
 
 const drawing = (watts: number, age = 2, source: "lan" | "cloud" = "lan"): DockPowerParams => ({ state: "drawing", watts, plug_on: true, reading_age_s: age, source, valid_s: 90 });
@@ -42,7 +43,7 @@ describe("ChargingLog", () => {
 
   it("一段充電：drawing 開始、idle 結束，寫一行摘要（0600），同一筆讀值不重複算", () => {
     const { dir, clock, log } = setup();
-    log.observe(drawing(13), reading(1, 1.0), { voltageV: 7.4 }, true);
+    log.observe(drawing(13), reading(1, 1.0), { voltageV: 7.4 }, { byWindow: true });
     clock.now += 10_000;
     log.observe(drawing(13), reading(1, 1.0), { voltageV: 7.4 }); // 同一筆
     clock.now += 20_000;
@@ -122,9 +123,79 @@ describe("ChargingLog", () => {
     clock.now += 3_600_000;
     log.observe(drawing(13), reading(3601), { voltageV: 8 });
     log.observe(idle, null, { voltageV: 8.3 });
-    const all = log.list();
+    const all = log.list()!;
     expect(all.map((r) => r.started_at)).toEqual(["2026-12-20T00:00:00.000Z", "2026-12-24T12:59:58.000Z"]);
     expect(log.summary(7)).toEqual({ sessions: 2, total_s: 7_200 + 3_600 });
+  });
+
+  /** 記一段 60 s 的充電。 */
+  const oneSession = ({ clock, log }: ReturnType<typeof setup>, at: number) => {
+    log.observe(drawing(13), reading(at), { voltageV: 7.6 });
+    clock.now += 60_000;
+    return log.observe(idle, null, { voltageV: 7.9 });
+  };
+
+  it("讀不到舊紀錄：不覆蓋，新的一段加在後面，記一次 log；list／summary 是 null 不是「沒有紀錄」", () => {
+    const s = setup();
+    const file = join(s.dir, CHARGING_LOG_FILE);
+    expect(oneSession(s, 1)).not.toBeNull();
+    const before = readFileSync(file, "utf8");
+    chmodSync(file, 0o200); // 寫得進去、讀不到
+    expect(s.log.list()).toBeNull();
+    expect(s.log.summary()).toBeNull();
+    s.clock.now += 60_000;
+    expect(oneSession(s, 200)).not.toBeNull();
+    chmodSync(file, 0o600);
+    const after = readFileSync(file, "utf8");
+    expect(after.startsWith(before)).toBe(true);
+    expect(s.log.list()).toHaveLength(2);
+    expect(s.logs.filter((l) => l.includes("讀不到舊紀錄"))).toHaveLength(1);
+  });
+
+  it("讀不到也寫不進去：舊檔原封不動，記 log", () => {
+    const s = setup();
+    const file = join(s.dir, CHARGING_LOG_FILE);
+    oneSession(s, 1);
+    const before = readFileSync(file, "utf8");
+    chmodSync(file, 0o000);
+    s.clock.now += 60_000;
+    oneSession(s, 200);
+    chmodSync(file, 0o600);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(s.logs.some((l) => l.includes("寫入失敗"))).toBe(true);
+  });
+
+  it("讀不懂的行留在檔案裡（清過期紀錄時也留），寫到一半的行不會和新的一筆黏在一起", () => {
+    const s = setup();
+    const file = join(s.dir, CHARGING_LOG_FILE);
+    mkdirSync(join(s.dir, "duck"), { recursive: true });
+    const old = JSON.stringify({ started_at: "2025-11-01T00:00:00.000Z", ended_at: "2025-11-01T03:00:00.000Z", duration_s: 10_800 });
+    writeFileSync(file, `${old}\nnot json\n{"started_at":"2026-12-2`);
+    oneSession(s, 1);
+    const lines = readFileSync(file, "utf8").trimEnd().split("\n");
+    expect(lines.slice(0, 2)).toEqual(["not json", '{"started_at":"2026-12-2']);
+    expect(lines).toHaveLength(3);
+    expect(s.log.list()).toHaveLength(1);
+  });
+
+  it("插座上換成別的大用電：結束原因是 foreign_load，不是 power_dropped", () => {
+    const { clock, log } = setup();
+    log.observe(drawing(13), reading(1), { voltageV: 7.6 });
+    clock.now += 30_000;
+    expect(log.observe({ ...idle, state: "foreign_load", watts: 25 }, null, { voltageV: 7.7 })).toMatchObject({ end_reason: "foreign_load" });
+  });
+
+  it("只是保留前一個分類的 drawing 不開新的一段，也不延長、不算進平均瓦數", () => {
+    const { clock, log } = setup();
+    log.observe(drawing(0), reading(1), { voltageV: 7.6 }, { held: true });
+    expect(log.charging).toBe(false);
+    log.observe(drawing(13), reading(31), { voltageV: 7.6 });
+    clock.now += 30_000;
+    log.observe(drawing(13), reading(61), { voltageV: 7.6 });
+    clock.now += 30_000;
+    log.observe(drawing(0), reading(91), { voltageV: 7.6 }, { held: true });
+    clock.now += 30_000;
+    expect(log.observe(idle, reading(121), { voltageV: 7.7 })).toMatchObject({ duration_s: 30, watts_avg: 13, samples: 2 });
   });
 
   it("紀錄裡沒有設備 ID 或名稱的欄位", () => {

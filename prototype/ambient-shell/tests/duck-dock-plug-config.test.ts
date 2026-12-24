@@ -42,6 +42,8 @@ describe("dock-plug.json", () => {
     expect(parseDockPlugConfig({ window_max_refresh: { lan: 1.5 } })).toMatchObject({ ok: false });
     expect(parseDockPlugConfig({ window_max_refresh: { cloud: 21 } })).toMatchObject({ ok: false });
     expect(parseDockPlugConfig({ device_id: "has space" })).toMatchObject({ ok: false });
+    for (const id of [".", "..", "..."]) expect(parseDockPlugConfig({ device_id: id })).toMatchObject({ ok: false });
+    expect(parseDockPlugConfig({ device_id: "a.b" })).toMatchObject({ ok: true });
     expect(parseDockPlugConfig({ token: "x" })).toMatchObject({ ok: false, error: expect.stringContaining("token") });
     expect(parseDockPlugConfig([])).toMatchObject({ ok: false });
   });

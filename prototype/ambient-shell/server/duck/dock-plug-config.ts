@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DOCK_PLUG_DEFAULTS, type DockPlugSettings } from "./dock-plug.ts";
-import { DOCK_PLUG_REFRESH_DEFAULTS, type DockPlugRefreshSettings } from "./dock-plug-monitor.ts";
+import { DOCK_PLUG_REFRESH_DEFAULTS, isPlugDeviceId, type DockPlugRefreshSettings } from "./dock-plug-monitor.ts";
 
 // 充電座插座的本機設定（ADR-0033）：<configDir>/duck/dock-plug.json。只在這台 Nous 上，不進 repo。
 // 旗標是環境變數 NOUS_DUCK_DOCK_PLUG=on（預設關）；這個檔放「哪一台設備」與暫定門檻（全部可省略，省略時用預設值）。
@@ -28,8 +28,6 @@ export interface DockPlugConfig {
 
 export type DockPlugConfigResult = { ok: true; config: DockPlugConfig; file: string; exists: boolean } | { ok: false; error: string; file: string };
 
-const DEVICE_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
-
 export function loadDockPlugConfig(configDir: string): DockPlugConfigResult {
   const file = join(configDir, DOCK_PLUG_CONFIG_FILE);
   if (!existsSync(file)) return { ok: true, file, exists: false, config: { deviceId: null, settings: DOCK_PLUG_DEFAULTS, refresh: DOCK_PLUG_REFRESH_DEFAULTS } };
@@ -52,7 +50,7 @@ export function parseDockPlugConfig(raw: unknown): { ok: true; config: DockPlugC
 
   let deviceId: string | null = null;
   if (r.device_id !== undefined && r.device_id !== null) {
-    if (typeof r.device_id !== "string" || !DEVICE_ID.test(r.device_id)) return { ok: false, error: "device_id 要是 1～128 個英數字、底線、點、冒號或連字號" };
+    if (typeof r.device_id !== "string" || !isPlugDeviceId(r.device_id)) return { ok: false, error: "device_id 要是 1～128 個英數字、底線、點、冒號或連字號，而且不能只有點" };
     deviceId = r.device_id;
   }
   const errors: string[] = [];

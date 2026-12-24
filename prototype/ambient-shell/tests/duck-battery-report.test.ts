@@ -28,7 +28,7 @@ function snap(battery: BatteryState | undefined, pi?: PiPower, o: { connected?: 
 type Plug = Pick<DockPlugService, "status" | "charging">;
 function plug(last: DockPowerParams | null, o: { atMs?: number; record?: ChargingRecord; since?: number } = {}): Plug {
   return {
-    status: () => ({ last, lastAtMs: last ? (o.atMs ?? NOW) : null, path: "lan", refreshesToday: 0, suspendedUntilMs: null, confirming: false, sparse: false }),
+    status: () => ({ last, lastAtMs: last ? (o.atMs ?? NOW) : null, path: "lan", refreshesToday: 0, suspendedUntilMs: null, confirming: false }),
     charging: { last: () => o.record ?? null, summary: () => ({ sessions: o.record ? 1 : 0, total_s: o.record?.duration_s ?? 0 }), since: o.since ?? null } as never,
   };
 }
@@ -42,7 +42,7 @@ describe("batteryReport", () => {
   it("一切正常：念伏特數、Pi 沒有欠壓、在充電", () => {
     const r = report(snap({ ...OK_BATTERY, charging: true }, OK_PI), plug(drawing));
     expect(say(r)).toBe("舵機電池 7.8 伏，正常；Pi 開機以來沒有欠壓；充電座有在供電，應該在充電，插座大約 13 瓦。");
-    expect(part(r, "servo_battery")).toMatchObject({ volts: 7.8, level: "ok", warn_below_v: 7.2, refuse_below_v: 6.6, age_s: 1 });
+    expect(part(r, "servo_battery")).toMatchObject({ volts: 7.8, level: "ok", warn_below_v: 7.2, refuse_below_v: 6.6, age_s: 1.5 });
     expect(part(r, "charging")).toMatchObject({ charging: true, judged_by: "duck", plug: { state: "drawing", watts: 13.1, age_s: 5, source: "lan" } });
     expect(part(r, "temperature_c")).toEqual({ servo_max: 41, cpu: 55 });
   });
@@ -50,7 +50,30 @@ describe("batteryReport", () => {
   it("電壓等級與太舊的讀值", () => {
     expect(say(report(snap({ ...OK_BATTERY, voltage_v: 7.1, alert_level: "warn" }, OK_PI)))).toContain("舵機電池 7.1 伏，偏低");
     expect(say(report(snap({ ...OK_BATTERY, voltage_v: 6.5, alert_level: "critical" }, OK_PI)))).toContain("6.5 伏，太低了，鴨子已經停止動作");
-    expect(say(report(snap({ ...OK_BATTERY, alert_level: null, reading_age_s: 75 }, OK_PI)))).toContain("舵機電池 7.8 伏（75 秒前量的）；");
+  });
+
+  it("電壓超過 30 秒沒更新：只說多久前量到多少，不說正常或偏低；鴨子沒說年齡也一樣不判斷", () => {
+    for (const [level, word] of [["ok", "正常"], ["warn", "偏低"], ["critical", "太低"]] as const) {
+      const r = report(snap({ ...OK_BATTERY, alert_level: level, reading_age_s: 75 }, OK_PI));
+      expect(say(r)).toContain("舵機電池 76 秒前量到 7.8 伏，不是現在的值"); // 75＋state 已經 0.5 秒
+      expect(say(r)).not.toContain(word);
+      expect(part(r, "servo_battery")).toMatchObject({ volts: null, why: "reading_old", last_known_volts: 7.8, level_when_last_measured: level, age_s: 75.5 });
+    }
+    expect(part(report(snap({ ...OK_BATTERY, reading_age_s: 29 }, OK_PI)), "servo_battery")).toMatchObject({ volts: 7.8, level: "ok", age_s: 29.5 });
+    const { reading_age_s: _drop, ...noAge } = OK_BATTERY;
+    const r = report(snap(noAge, OK_PI));
+    expect(say(r)).toContain("舵機電池最後量到 7.8 伏，鴨子沒說是多久前量的");
+    expect(say(r)).not.toContain("正常");
+    expect(part(r, "servo_battery")).toMatchObject({ volts: null, why: "reading_age_unknown" });
+  });
+
+  it("Pi 旗標超過 30 秒沒更新：說多久前讀的，不說「現在」欠壓或沒有", () => {
+    const old = (p: Partial<PiPower>) => report(snap(OK_BATTERY, { ...OK_PI, age_s: 600, ...p }));
+    expect(say(old({}))).toContain("Pi 的供電狀態是 601 秒前讀的，當時沒有欠壓，不知道現在");
+    expect(say(old({ undervoltage_now: true, undervoltage_since_boot: true }))).toContain("當時供電不足（欠壓），不知道現在");
+    expect(say(old({ undervoltage_since_boot: true }))).toContain("當時開機以來欠壓過，不知道現在");
+    expect(part(old({}), "pi_power")).toMatchObject({ undervoltage_now: null, why: "reading_old", when_last_read: { undervoltage: false }, age_s: 600.5 });
+    expect(say(old({ age_s: null }))).toContain("Pi 的供電狀態鴨子沒說是多久前讀的");
   });
 
   it("沒握著匯流排：說讀不到，不給電壓；保留的警示等級標明是上次量到的", () => {
@@ -91,16 +114,45 @@ describe("batteryReport", () => {
     expect(say(report(snap({ ...OK_BATTERY, charging: false }, OK_PI), plug(drawing)))).toContain("還不確定");
   });
 
+  it("只有插座真的在供電時才說「有在供電」；沒有讀值時說是鴨子自己的判斷", () => {
+    const duckSays = (charging: boolean, p: Plug | null) => say(report(snap({ ...OK_BATTERY, charging }, OK_PI), p));
+    const unknown: DockPowerParams = { state: "unknown", watts: null, plug_on: null, reading_age_s: null, source: null, why: "hub_unreachable" };
+    for (const p of [plug(unknown), plug(null), plug(drawing, { atMs: NOW - 100_000 })]) {
+      expect(duckSays(true, p)).toContain("鴨子判斷在充電，但 Nous 現在沒有充電座插座的讀值，沒辦法核對");
+      expect(duckSays(false, p)).toContain("鴨子判斷沒有在充電，但 Nous 現在沒有充電座插座的讀值");
+    }
+    expect(duckSays(true, null)).toContain("鴨子判斷在充電，但 Nous 沒有開充電座插座的監看");
+    expect(duckSays(true, plug({ ...drawing, state: "foreign_load", watts: 40 }))).toContain("還不確定");
+    for (const p of [plug(unknown), plug(null), null, plug(idle), plug({ ...drawing, state: "foreign_load", watts: 40 })]) expect(duckSays(true, p)).not.toContain("有在供電，應該");
+    expect(duckSays(true, plug(drawing))).toContain("充電座有在供電，應該在充電");
+  });
+
+  it("連著但狀態沒更新、連著但還沒回報，都不說成沒有連線", () => {
+    const stale = report(snap(OK_BATTERY, OK_PI, { ageMs: 10_000 }), plug(null));
+    expect(stale).toMatchObject({ duckFresh: false, connected: true, data: { connected: true } });
+    expect(say(stale)).toContain("舵機電池讀不到（鴨子連著，但狀態沒有更新）");
+    expect(part(stale, "charging")).toMatchObject({ charging: null, why: "duck_state_stale" });
+    const none = report({ connected: true, stateAt: null, state: null, hello: null } as unknown as LinkSnapshot);
+    expect(say(none)).toContain("鴨子連著，但還沒回報狀態");
+    for (const r of [stale, none]) expect(say(r)).not.toContain("沒有連線");
+  });
+
+  it("充電紀錄讀不到：不說成最近充了 0 次", () => {
+    const p = { ...plug(idle), charging: { last: () => null, summary: () => null, since: null } as never };
+    expect(part(report(snap(OK_BATTERY, OK_PI), p), "charge_log")).toEqual({ last: null, last_7_days: null, why: "log_unreadable" });
+  });
+
   it("鴨子斷線：電壓不當現況，只附最後一次與多久以前；插座照報，但供電不等於鴨子在充電", () => {
     const r = report(snap(OK_BATTERY, OK_PI, { connected: false, ageMs: 600_000 }), plug(drawing));
     expect(r).toMatchObject({ duckFresh: false, plugKnown: true });
-    expect(part(r, "servo_battery")).toEqual({ volts: null, why: "duck_not_connected", last_known_volts: 7.8, last_known_age_s: 600 });
+    expect(part(r, "servo_battery")).toEqual({ volts: null, why: "duck_not_connected", last_known_volts: 7.8, last_known_age_s: 601, last_report_age_s: 600 });
     expect(part(r, "charging")).toMatchObject({ charging: null, why: "duck_not_connected" });
     expect(say(r)).toContain("充電座插座有在供電");
     expect(say(r)).not.toContain("7.8");
     expect(r.data).not.toHaveProperty("temperature_c");
-    // 連著但 state 太舊也一樣
-    expect(report(snap(OK_BATTERY, OK_PI, { ageMs: 10_000 })).duckFresh).toBe(false);
+    // 當時的讀值就已經 40 秒舊：一起算進去；不知道就給 null，不給低估的數字。
+    expect(part(report(snap({ ...OK_BATTERY, reading_age_s: 40 }, OK_PI, { connected: false, ageMs: 600_000 })), "servo_battery").last_known_age_s).toBe(640);
+    expect(part(report(snap({ ...OK_BATTERY, reading_age_s: null }, OK_PI, { connected: false, ageMs: 600_000 })), "servo_battery").last_known_age_s).toBeNull();
   });
 
   it("插座讀值的年齡含上次輪詢到現在；超過有效時間就是不知道", () => {
@@ -138,6 +190,13 @@ describe("app.duck.battery", () => {
     expect(result).toMatchObject({ status: "confirmed", message: `${DUCK_TEXT.mockPrefix}${DUCK_TEXT.batteryRead}`, data: { mock: true, servo_battery: { volts: 7.8 } } });
     expect(r.duck.received.slice(before).filter((c) => c.action !== "presence")).toEqual([]);
     expect(r.adapter.tools().find((t) => t.id === DUCK_TOOL.battery)).toMatchObject({ effect: "read", enabled: true });
+  });
+
+  it("鴨子連著但狀態太舊：訊息不說沒有連線", async () => {
+    r = await rig({ duck: { battery: OK_BATTERY } });
+    const real = r.hub;
+    const link = Object.assign(Object.create(real) as typeof real, { snapshot: () => ({ ...real.snapshot(), connected: true, stateAt: Date.now() - 60_000 }) });
+    expect(await new DuckAdapter(link, { timing: FAST }).execute(DUCK_TOOL.battery, {}, ctx())).toMatchObject({ status: "failed", message: expect.stringContaining("鴨子連著，但沒有新的狀態"), data: { connected: true } });
   });
 
   it("鴨子沒連線：沒有插座讀值就是失敗；有的話只報插座", async () => {

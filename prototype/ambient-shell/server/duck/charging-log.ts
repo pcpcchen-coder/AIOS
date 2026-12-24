@@ -1,11 +1,12 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { writeAtomic } from "../fs-atomic.ts";
 import type { DockPath, DockPowerParams, PlugReading } from "./dock-plug.ts";
 
 // 充電紀錄（ADR-0033 §14.2，批 3）：只在 Nous 本機 <configDir>/duck/charging.jsonl，一行一筆，權限 0600。
 // 一筆是一段充電（插座分類 drawing 開始，到 idle／plug_off／讀不到太久／離座結束）的摘要。不重存原始讀值（中控本來就有 30 天歷史）。
 // 沒有設備 ID 或名稱。energy_kwh 只在插座有回報累積用電時用頭尾相減；沒有就 null，不用功率自己積分冒充量測。
+// 新的一段只加在檔尾，不重寫舊的；只有清掉過期紀錄時才整檔重寫，而且讀不到或讀不懂的內容不動。
 // 寫入失敗只記 log，不影響其他功能。門檻與保留天數是設定值、暫定。
 
 export const CHARGING_LOG_FILE = join("duck", "charging.jsonl");
@@ -13,7 +14,7 @@ export const CHARGING_KEEP_DAYS = 365;
 /** 讀不到（unknown）超過這麼久就結束這一段，記 reading_lost（暫定）。 */
 export const CHARGING_LOST_S = 10 * 60;
 
-export type ChargingEndReason = "power_dropped" | "plug_off" | "reading_lost" | "undocked" | "still_charging";
+export type ChargingEndReason = "power_dropped" | "plug_off" | "foreign_load" | "reading_lost" | "undocked" | "still_charging";
 
 export interface ChargingRecord {
   started_at: string;
@@ -63,11 +64,22 @@ export interface ChargingLogOptions {
 
 const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
 
+function parseRecord(line: string): ChargingRecord | null {
+  if (!line.trim()) return null;
+  try {
+    const r = JSON.parse(line) as ChargingRecord | null;
+    return r && typeof r.started_at === "string" && typeof r.ended_at === "string" ? r : null;
+  } catch {
+    return null;
+  }
+}
+
 export class ChargingLog {
   readonly file: string;
   private open: Open | null = null;
   /** 最近一次離座的時間；依據比它早的 drawing 是離座前的舊讀值，不開新的一段。 */
   private undockedAtMs: number | null = null;
+  private unreadable = false;
   private readonly now: () => number;
 
   constructor(private readonly options: ChargingLogOptions) {
@@ -86,14 +98,20 @@ export class ChargingLog {
   }
 
   /**
-   * 每次插座分類後呼叫（DockPlugMonitor.onReport）。`confirmedByWindow` 是回充確認窗確認的（呼叫端知道）。
+   * 每次插座分類後呼叫（DockPlugMonitor.onReport）。`byWindow` 是回充確認窗確認的（呼叫端知道）；
+   * `held` 是還沒確認方向、只保留前一個分類：不開新的一段，也不算進瓦數與結束時間。
    * 讀值的時間用 Nous 時鐘減掉 reading_age_s，不跨機器比牆上時間。
    */
-  observe(report: DockPowerParams, reading: PlugReading | null, duck: DuckVoltage, confirmedByWindow = false): ChargingRecord | null {
+  observe(report: DockPowerParams, reading: PlugReading | null, duck: DuckVoltage, how: { byWindow?: boolean; held?: boolean } = {}): ChargingRecord | null {
+    const confirmedByWindow = how.byWindow ?? false;
     const now = this.now();
     const age = report.reading_age_s ?? null;
     const readingMs = age === null ? now : now - age * 1000;
     const o = this.open;
+    if (report.state === "drawing" && how.held) {
+      if (o) o.unknownSinceMs = null;
+      return null;
+    }
     if (report.state === "drawing") {
       if (!o) {
         const oldest = report.evidence_age_s ?? age;
@@ -127,8 +145,8 @@ export class ChargingLog {
     o.unknownSinceMs = null;
     if (report.state === "idle") return this.close("power_dropped", duck);
     if (report.state === "plug_off") return this.close("plug_off", duck);
-    // foreign_load：插座上接了別的東西，這一段到此為止（不是鴨子在充）。
-    return this.close("power_dropped", duck);
+    // 插座上接了別的東西，這一段到此為止（不是鴨子在充，也不是功率掉了）。
+    return this.close("foreign_load", duck);
   }
 
   /** 鴨子回報離座（回充流程或導航）。 */
@@ -192,47 +210,67 @@ export class ChargingLog {
   }
 
   private append(record: ChargingRecord): void {
-    const keepMs = (this.options.keepDays ?? CHARGING_KEEP_DAYS) * 86_400_000;
-    const cutoff = this.now() - keepMs;
-    const kept = this.list().filter((r) => Date.parse(r.ended_at) >= cutoff);
+    this.prune();
     try {
-      writeAtomic(this.file, `${[...kept, record].map((r) => JSON.stringify(r)).join("\n")}\n`, { mode: 0o600, mkdir: 0o700, chmodTemp: true });
+      mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
+      // 上次寫到一半（沒有換行結尾）時先換行，不要把新的一筆接在壞掉的那行後面。
+      const text = this.read();
+      const gap = text !== null && text !== "" && !text.endsWith("\n") ? "\n" : "";
+      appendFileSync(this.file, `${gap}${JSON.stringify(record)}\n`, { mode: 0o600 });
     } catch {
-      this.options.log?.("充電紀錄：寫入失敗（不影響其他功能）");
+      this.options.log?.("充電紀錄：寫入失敗，這一段沒有記到（舊紀錄沒有動）");
     }
   }
 
-  /** 全部紀錄（舊的在前）。讀不懂的行略過。 */
-  list(): ChargingRecord[] {
-    if (!existsSync(this.file)) return [];
-    const out: ChargingRecord[] = [];
-    let text = "";
+  /** 有過期的紀錄才整檔重寫。讀不到就不動；讀不懂的行原樣留著。 */
+  private prune(): void {
+    const text = this.read();
+    if (!text) return;
+    const cutoff = this.now() - (this.options.keepDays ?? CHARGING_KEEP_DAYS) * 86_400_000;
+    const lines = text.split("\n").filter((l) => l.trim());
+    const kept = lines.filter((l) => {
+      const r = parseRecord(l);
+      return r === null || !(Date.parse(r.ended_at) < cutoff);
+    });
+    if (kept.length === lines.length) return;
     try {
-      text = readFileSync(this.file, "utf8");
+      writeAtomic(this.file, kept.length ? `${kept.join("\n")}\n` : "", { mode: 0o600, chmodTemp: true, removeTempOnError: true });
     } catch {
-      return [];
+      this.options.log?.("充電紀錄：清掉過期紀錄失敗，舊紀錄沒有動");
     }
-    for (const line of text.split("\n")) {
-      if (!line.trim()) continue;
-      try {
-        const r = JSON.parse(line) as ChargingRecord;
-        if (typeof r.started_at === "string" && typeof r.ended_at === "string") out.push(r);
-      } catch {
-        // 讀不懂的行略過
-      }
+  }
+
+  /** 檔案內容；沒有檔案是空字串，讀不到是 null（記一次 log）。 */
+  private read(): string | null {
+    if (!existsSync(this.file)) return "";
+    try {
+      const text = readFileSync(this.file, "utf8");
+      this.unreadable = false;
+      return text;
+    } catch {
+      if (!this.unreadable) this.options.log?.("充電紀錄：讀不到舊紀錄（不會覆蓋它）");
+      this.unreadable = true;
+      return null;
     }
-    return out;
+  }
+
+  /** 全部紀錄（舊的在前）；讀不到檔案時是 null，不是「沒有紀錄」。讀不懂的行略過（檔案裡還在）。 */
+  list(): ChargingRecord[] | null {
+    const text = this.read();
+    return text === null ? null : text.split("\n").flatMap((l) => parseRecord(l) ?? []);
   }
 
   /** 最後一段（app.duck.battery 的「上次充電」）。 */
   last(): ChargingRecord | null {
-    return this.list().at(-1) ?? null;
+    return this.list()?.at(-1) ?? null;
   }
 
-  /** 最近 days 天：幾段、共幾秒。 */
-  summary(days = 7): { sessions: number; total_s: number } {
+  /** 最近 days 天：幾段、共幾秒；讀不到檔案時是 null。 */
+  summary(days = 7): { sessions: number; total_s: number } | null {
+    const all = this.list();
+    if (!all) return null;
     const cutoff = this.now() - days * 86_400_000;
-    const recent = this.list().filter((r) => Date.parse(r.ended_at) >= cutoff);
+    const recent = all.filter((r) => Date.parse(r.ended_at) >= cutoff);
     return { sessions: recent.length, total_s: recent.reduce((s, r) => s + r.duration_s, 0) };
   }
 }

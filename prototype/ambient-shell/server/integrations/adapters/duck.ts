@@ -898,8 +898,8 @@ export class DuckAdapter implements IntegrationAdapter {
     const say = (text: string) => (this.mock ? `${DUCK_TEXT.mockPrefix}${text}` : text);
     const data = { ...(this.mock ? { mock: true } : {}), ...report.data };
     if (report.duckFresh) return toolResult("confirmed", say(DUCK_TEXT.batteryRead), { data });
-    if (report.plugKnown) return toolResult("confirmed", say(DUCK_TEXT.batteryPlugOnly), { data });
-    return toolResult("failed", say(DUCK_TEXT.batteryUnavailable), { reason: "unavailable", data });
+    if (report.plugKnown) return toolResult("confirmed", say(report.connected ? DUCK_TEXT.batteryStalePlugOnly : DUCK_TEXT.batteryPlugOnly), { data });
+    return toolResult("failed", say(report.connected ? DUCK_TEXT.batteryStale : DUCK_TEXT.batteryUnavailable), { reason: "unavailable", data });
   }
 
   private async status(base: { signal: AbortSignal; requestId: string }): Promise<ToolResult> {

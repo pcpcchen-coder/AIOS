@@ -79,8 +79,8 @@ export function startDockPlug(o: DockPlugServiceOptions): DockPlugService | null
   // 回充確認窗確認的那一段充電記成 dock_window；離座或那一段結束後重新算。
   let confirmedByWindow = false;
   const off = [
-    monitor.onReport((report, reading) => {
-      if (charging.observe(report, reading, duck(), confirmedByWindow)) confirmedByWindow = false; // 這一段結束了
+    monitor.onReport((report, reading, held) => {
+      if (charging.observe(report, reading, duck(), { byWindow: confirmedByWindow, held })) confirmedByWindow = false; // 這一段結束了
     }),
     o.link.onEvent((event: EventMessage) => {
       monitor.onDuckEvent(event.event, event.data);
@@ -91,7 +91,7 @@ export function startDockPlug(o: DockPlugServiceOptions): DockPlugService | null
     }),
     // 斷線時導航會提早結束確認窗（ADR-0033 §6.2），這邊也不用再補讀。
     o.link.onLink((change) => {
-      if (change.up) void monitor.tick(); // 連上就送一次，不等下一次輪詢
+      if (change.up) monitor.tick().catch((e: unknown) => o.log(`充電座插座：連上時的輪詢失敗（${e instanceof Error ? e.message : String(e)}）`)); // 連上就送一次，不等下一次輪詢
       else monitor.endConfirmWindow();
     }),
   ];

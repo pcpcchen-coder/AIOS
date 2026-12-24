@@ -19,15 +19,18 @@ export interface BatteryReportInput {
 export interface BatteryReport {
   /** 鴨子的狀態是新的。 */
   duckFresh: boolean;
+  connected: boolean;
   /** 插座有可用的讀值。 */
   plugKnown: boolean;
   data: Record<string, unknown>;
 }
 
-/** 電壓超過這麼久沒更新，說的時候要帶上多久以前（暫定）。 */
-const OLD_VOLTS_S = 30;
+/** 電壓與 Pi 旗標超過這麼久沒更新就不算現況：只說多久以前的值，不說正常或偏低、也不說「現在」（暫定）。 */
+const OLD_READING_S = 30;
 
 type Say = { zh: string; en: string };
+/** 為什麼沒有鴨子的現況；有現況時是 null。 */
+type NoState = { code: "duck_not_connected" | "duck_state_stale" | "duck_no_state"; say: Say } | null;
 const round1 = (v: number) => Math.round(v * 10) / 10;
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -42,15 +45,25 @@ const WHY: Record<string, Say> = {
   await_reading: { zh: "鴨子剛動過，在等停下之後的插座讀值", en: "the duck moved recently and is waiting for a plug reading taken after it stopped" },
   monitor_off: { zh: "Nous 沒有開充電座插座的監看", en: "Nous is not monitoring the dock plug" },
   duck_not_connected: { zh: "鴨子沒有連線", en: "the duck is not connected" },
+  duck_state_stale: { zh: "鴨子連著，但狀態沒有更新", en: "the duck is connected but its state is not updating" },
+  duck_no_state: { zh: "鴨子連著，但還沒回報狀態", en: "the duck is connected but has not reported its state yet" },
   other: { zh: "原因不明", en: "reason unknown" },
 };
 
 /** charging_why 是開放字串：不認得的一律當原因不明，不把原字串交給模型。 */
 const whyCode = (why: unknown): string => (typeof why === "string" && Object.hasOwn(WHY, why) ? why : "other");
 
-function servoPart(battery: BatteryState | undefined, fresh: boolean): { data: Record<string, unknown>; say: Say } {
+/** 讀值現在多舊：鴨子量完到送出，加上 Nous 收到之後。鴨子沒說量了多久時是 null。 */
+const ageOf = (atSendS: unknown, sinceStateS: number): number | null => {
+  const a = num(atSendS);
+  return a === null ? null : round1(a + sinceStateS);
+};
+/** 能不能當現況：太舊，或鴨子沒說是多久前量的，都不能。 */
+const isCurrent = (age: number | null): boolean => age !== null && age <= OLD_READING_S;
+
+function servoPart(battery: BatteryState | undefined, none: NoState, sinceStateS: number): { data: Record<string, unknown>; say: Say } {
   const volts = battery?.source === "none" ? null : num(battery?.voltage_v);
-  if (!fresh) return { data: { volts: null, why: "duck_not_connected" }, say: { zh: "舵機電池讀不到（鴨子沒有連線）", en: "the servo battery cannot be read (the duck is not connected)" } };
+  if (none) return { data: { volts: null, why: none.code }, say: { zh: `舵機電池讀不到（${none.say.zh}）`, en: `the servo battery cannot be read (${none.say.en})` } };
   const level = battery?.alert_level ?? null;
   if (volts === null) {
     // 讀不到時鴨子會保留已經成立的警示等級（battery_watch.py）：照說，但標明是上次量到的。
@@ -61,30 +74,47 @@ function servoPart(battery: BatteryState | undefined, fresh: boolean): { data: R
     };
   }
   const v = round1(volts);
-  const age = num(battery?.reading_age_s);
-  const old: Say = age !== null && age > OLD_VOLTS_S ? { zh: `（${Math.round(age)} 秒前量的）`, en: ` (measured ${Math.round(age)} seconds ago)` } : { zh: "", en: "" };
+  const age = ageOf(battery?.reading_age_s, sinceStateS);
+  const limits = { warn_below_v: num(battery?.warn_v), refuse_below_v: num(battery?.refuse_v), age_s: age, measured: "median of the servos, 0.1 V steps, under load" };
+  if (!isCurrent(age)) {
+    return {
+      data: { volts: null, why: age === null ? "reading_age_unknown" : "reading_old", last_known_volts: v, level_when_last_measured: level, ...limits },
+      say: age === null
+        ? { zh: `舵機電池最後量到 ${v.toFixed(1)} 伏，鴨子沒說是多久前量的`, en: `the servo battery last read ${v.toFixed(1)} volts; the duck does not say how long ago` }
+        : { zh: `舵機電池 ${Math.round(age)} 秒前量到 ${v.toFixed(1)} 伏，不是現在的值`, en: `the servo battery read ${v.toFixed(1)} volts ${Math.round(age)} seconds ago, which is not a current value` },
+    };
+  }
   const word: Say | null = level === "ok" ? { zh: "正常", en: "normal" } : level === "warn" ? { zh: "偏低", en: "low" } : level === "critical" ? { zh: "太低了，鴨子已經停止動作，要趕快充電", en: "too low, the duck has stopped moving and needs charging soon" } : null;
   return {
-    data: { volts: v, level, warn_below_v: num(battery?.warn_v), refuse_below_v: num(battery?.refuse_v), age_s: age, measured: "median of the servos, 0.1 V steps, under load" },
-    say: { zh: `舵機電池 ${v.toFixed(1)} 伏${old.zh}${word ? `，${word.zh}` : ""}`, en: `servo battery ${v.toFixed(1)} volts${old.en}${word ? `, ${word.en}` : ""}` },
+    data: { volts: v, level, ...limits },
+    say: { zh: `舵機電池 ${v.toFixed(1)} 伏${word ? `，${word.zh}` : ""}`, en: `servo battery ${v.toFixed(1)} volts${word ? `, ${word.en}` : ""}` },
   };
 }
 
-function piPart(pi: PiPower | undefined, fresh: boolean): { data: Record<string, unknown>; say: Say } {
+function piPart(pi: PiPower | undefined, none: NoState, sinceStateS: number): { data: Record<string, unknown>; say: Say } {
   const fixed = { volts: null, volts_why: "a Raspberry Pi 4 has no input voltage reading, only undervoltage flags" };
-  if (!fresh) return { data: { ...fixed, why: "duck_not_connected" }, say: { zh: "Pi 的供電狀態讀不到", en: "the Pi's power state cannot be read" } };
+  if (none) return { data: { ...fixed, why: none.code }, say: { zh: "Pi 的供電狀態讀不到", en: "the Pi's power state cannot be read" } };
   if (!pi) return { data: { ...fixed, why: "not_reported" }, say: { zh: "鴨子沒有回報 Pi 的供電狀態", en: "the duck does not report the Pi's power state" } };
   const now = pi.undervoltage_now ?? null;
   const boot = pi.undervoltage_since_boot ?? null;
   const supply = pi.supply ?? "unknown";
+  const age = ageOf(pi.age_s, sinceStateS);
+  const old = (now !== null || boot !== null) && !isCurrent(age);
+  const whenZh = age === null ? "鴨子沒說是多久前讀的" : `是 ${Math.round(age)} 秒前讀的`;
+  const whenEn = age === null ? "the duck does not say when the Pi's power was read" : `the Pi's power was read ${Math.round(age)} seconds ago`;
   const flags: Say =
-    now === true ? { zh: "Pi 現在供電不足（欠壓）", en: "the Pi is undervolted right now" }
+    old ? { zh: `Pi 的供電狀態${whenZh}，當時${now === true ? "供電不足（欠壓）" : boot === true ? "開機以來欠壓過" : "沒有欠壓"}，不知道現在`, en: `${whenEn}; ${now === true ? "it was undervolted then" : boot === true ? "it had been undervolted since it started" : "it was not undervolted then"}, and its present state is not known` }
+    : now === true ? { zh: "Pi 現在供電不足（欠壓）", en: "the Pi is undervolted right now" }
     : boot === true ? { zh: now === false ? "Pi 現在沒有欠壓，但開機以來欠壓過" : "Pi 開機以來欠壓過，現在的狀態讀不到", en: now === false ? "the Pi is not undervolted now but has been since it started" : "the Pi has been undervolted since it started; its present state cannot be read" }
     : now === false ? { zh: boot === false ? "Pi 開機以來沒有欠壓" : "Pi 現在沒有欠壓", en: boot === false ? "the Pi has not been undervolted since it started" : "the Pi is not undervolted right now" }
     : { zh: "Pi 的供電狀態讀不到", en: "the Pi's power state cannot be read" };
   const extra: Say = supply === "separate_unmetered" ? { zh: "，它自己的電池沒有量測", en: ", and its own battery is not measured" } : { zh: "", en: "" };
+  // 太舊時「現在」的旗標不給值，免得被當成現況。
+  const flagData = old
+    ? { undervoltage_now: null, throttled_now: null, why: age === null ? "reading_age_unknown" : "reading_old", when_last_read: { undervoltage: now, throttled: pi.throttled_now ?? null } }
+    : { undervoltage_now: now, throttled_now: pi.throttled_now ?? null };
   return {
-    data: { ...fixed, undervoltage_now: now, undervoltage_since_boot: boot, throttled_now: pi.throttled_now ?? null, throttled_since_boot: pi.throttled_since_boot ?? null, age_s: num(pi.age_s), supply },
+    data: { ...fixed, ...flagData, undervoltage_since_boot: boot, throttled_since_boot: pi.throttled_since_boot ?? null, age_s: age, supply },
     say: { zh: flags.zh + extra.zh, en: flags.en + extra.en },
   };
 }
@@ -109,20 +139,25 @@ function plugView(plug: BatteryReportInput["plug"], now: number): PlugView | nul
   return { state: r.state, watts: num(r.watts), ageS, source: r.source ?? null, why: r.why ?? null };
 }
 
-function chargingPart(battery: BatteryState | undefined, fresh: boolean, plug: PlugView | null): { data: Record<string, unknown>; say: Say } {
+function chargingPart(battery: BatteryState | undefined, none: NoState, plug: PlugView | null): { data: Record<string, unknown>; say: Say } {
   // 鴨子的判斷優先；鴨子不知道時，插座的事實照說，但「在供電」不等於「鴨子在充電」。
-  const duck = fresh ? (battery?.charging ?? null) : null;
+  const duck = none ? null : (battery?.charging ?? null);
   const plugOffOrIdle = plug?.state === "idle" || plug?.state === "plug_off";
   const charging = duck !== null ? duck : plugOffOrIdle ? false : null;
-  const why = charging !== null ? null : !fresh ? "duck_not_connected" : !plug && !battery?.charging_why ? "monitor_off" : whyCode(battery?.charging_why);
+  const why = charging !== null ? null : none ? none.code : !plug && !battery?.charging_why ? "monitor_off" : whyCode(battery?.charging_why);
   const watts = plug?.watts ?? null;
   const wattsZh = plug?.state === "drawing" && watts !== null ? `，插座大約 ${Math.round(watts)} 瓦` : "";
   const wattsEn = plug?.state === "drawing" && watts !== null ? `, about ${Math.round(watts)} watts at the plug` : "";
+  const noPlugZh = plug ? "現在沒有充電座插座的讀值" : "沒有開充電座插座的監看";
+  const noPlugEn = plug ? "has no dock plug reading right now" : "is not monitoring the dock plug";
   let say: Say;
   // 兩邊時間差造成的不一致（鴨子還沒收到新讀值）：不挑一邊說死。
   if (charging === true && plugOffOrIdle) say = { zh: "鴨子說在充電，但充電座插座現在沒有在供電，還不確定", en: "the duck says it is charging, but the dock plug is not supplying power now, so this is uncertain" };
   else if (charging === false && plug?.state === "drawing") say = { zh: `鴨子說沒在充電，但充電座插座有在供電${wattsZh}，還不確定`, en: `the duck says it is not charging, but the dock plug is supplying power${wattsEn}, so this is uncertain` };
-  else if (charging === true) say = { zh: `充電座有在供電，應該在充電${wattsZh}`, en: `the dock is supplying power, so it should be charging${wattsEn}` };
+  else if (charging === true && plug?.state === "foreign_load") say = { zh: "鴨子說在充電，但充電座插座的功率太大，不像鴨子，還不確定", en: "the duck says it is charging, but the dock plug draws too much power to be the duck, so this is uncertain" };
+  else if (charging === true && plug?.state === "drawing") say = { zh: `充電座有在供電，應該在充電${wattsZh}`, en: `the dock is supplying power, so it should be charging${wattsEn}` };
+  // Nous 手上沒有可用的插座讀值：只轉述鴨子的判斷，不說充電座有沒有在供電。
+  else if (duck !== null && !plugOffOrIdle) say = duck ? { zh: `鴨子判斷在充電，但 Nous ${noPlugZh}，沒辦法核對`, en: `the duck judges that it is charging, but Nous ${noPlugEn} and cannot check` } : { zh: `鴨子判斷沒有在充電，但 Nous ${noPlugZh}，沒辦法核對`, en: `the duck judges that it is not charging, but Nous ${noPlugEn} and cannot check` };
   else if (charging === false) say = plug?.state === "plug_off" ? { zh: "現在沒有在充電，充電座那顆插座是關的", en: "it is not charging; the dock's plug is off" } : { zh: "現在沒有在充電", en: "it is not charging" };
   else if (plug?.state === "drawing") say = { zh: `充電座插座有在供電${wattsZh}，但不確定鴨子有沒有在充電（${WHY[why!]!.zh}）`, en: `the dock plug is supplying power${wattsEn}, but it is not certain the duck is charging (${WHY[why!]!.en})` };
   else say = { zh: `不知道有沒有在充電（${WHY[why!]!.zh}）`, en: `it is not known whether it is charging (${WHY[why!]!.en})` };
@@ -148,29 +183,34 @@ const lastCharge = (r: ChargingRecord) => ({ started: local(r.started_at), ended
 
 export function batteryReport(o: BatteryReportInput): BatteryReport {
   const { snapshot, now } = o;
-  const duckFresh = snapshot.connected && snapshot.state !== null && snapshot.stateAt !== null && now - snapshot.stateAt <= o.staleStateMs;
+  const sinceStateMs = snapshot.stateAt === null ? null : Math.max(0, now - snapshot.stateAt);
+  const code = !snapshot.connected ? "duck_not_connected" : snapshot.state === null || sinceStateMs === null ? "duck_no_state" : sinceStateMs > o.staleStateMs ? "duck_state_stale" : null;
+  const none: NoState = code ? { code, say: WHY[code]! } : null;
+  const duckFresh = none === null;
+  const sinceStateS = (sinceStateMs ?? 0) / 1000;
   const state = snapshot.state;
   const plug = plugView(o.plug, now);
-  const servo = servoPart(state?.battery, duckFresh);
-  const pi = piPart(state?.pi_power, duckFresh);
-  const charge = chargingPart(state?.battery, duckFresh, plug);
+  const servo = servoPart(state?.battery, none, sinceStateS);
+  const pi = piPart(state?.pi_power, none, sinceStateS);
+  const charge = chargingPart(state?.battery, none, plug);
   const shared = duckFresh && state?.pi_power?.supply === "shared_servo_battery";
   const last = o.plug?.charging.last() ?? null;
   const week = o.plug?.charging.summary(7) ?? null;
   const since = o.plug?.charging.since ?? null;
-  // 斷線時最後一次的電壓只附在旁邊，標明多久以前，不放進 volts。
+  // 沒有現況時，最後一次的電壓只附在旁邊，標明多久以前（含鴨子當時就已經多舊），不放進 volts。
   const old = duckFresh ? null : num(state?.battery?.source === "none" ? null : state?.battery?.voltage_v);
   return {
     duckFresh,
+    connected: snapshot.connected,
     plugKnown: plug !== null && plug.state !== "unknown",
     data: {
       connected: snapshot.connected,
       say: { zh: `${[servo.say.zh, pi.say.zh, charge.say.zh].join("；")}。`, en: `${[servo.say.en, pi.say.en, charge.say.en].join("; ")}.` },
-      servo_battery: { ...servo.data, ...(old !== null && snapshot.stateAt !== null ? { last_known_volts: round1(old), last_known_age_s: Math.round((now - snapshot.stateAt) / 1000) } : {}) },
+      servo_battery: { ...servo.data, ...(old !== null && snapshot.stateAt !== null ? { last_known_volts: round1(old), last_known_age_s: ageOf(state?.battery?.reading_age_s, sinceStateS), last_report_age_s: round1(sinceStateS) } : {}) },
       pi_power: { ...pi.data, ...(shared ? { note: "the Pi runs from the same battery as the servos" } : {}) },
       charging: { ...charge.data, ...(since !== null && plug?.state === "drawing" ? { plug_supplying_since: local(new Date(since).toISOString()) } : {}) },
       ...(duckFresh ? { temperature_c: { servo_max: num(state?.temperature_c?.servo_max), cpu: num(state?.temperature_c?.cpu) } } : {}),
-      charge_log: o.plug ? { last: last ? lastCharge(last) : null, last_7_days: { times: week!.sessions, hours: round1(week!.total_s / 3600) } } : null,
+      charge_log: o.plug ? { last: last ? lastCharge(last) : null, last_7_days: week ? { times: week.sessions, hours: round1(week.total_s / 3600) } : null, ...(week ? {} : { why: "log_unreadable" }) } : null,
     },
   };
 }

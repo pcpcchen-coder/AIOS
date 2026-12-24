@@ -26,14 +26,19 @@ export interface DockPlugHubClient {
 
 export const DOCK_PLUG_HUB_TIMEOUT_MS = { get: 8_000, refresh: 15_000 } as const;
 
+/** 中控設備 ID 的格式。不能整串都是點：「..」放進網址會被當成上一層，打到別的端點。 */
+const DEVICE_ID = /^(?!\.+$)[A-Za-z0-9_.:-]{1,128}$/;
+export const isPlugDeviceId = (id: string): boolean => DEVICE_ID.test(id);
+
 export function dockPlugHubClient(options: { url: string; token: string; fetch?: typeof fetch; timeoutsMs?: Partial<typeof DOCK_PLUG_HUB_TIMEOUT_MS> }): DockPlugHubClient {
   const doFetch = options.fetch ?? fetch;
   const base = options.url.replace(/\/+$/, "");
   const timeouts = { ...DOCK_PLUG_HUB_TIMEOUT_MS, ...options.timeoutsMs };
-  const call = async (method: "GET" | "POST", path: string, timeoutMs: number): Promise<HubResult> => {
+  const call = async (method: "GET" | "POST", id: string, suffix: "" | "/refresh", timeoutMs: number): Promise<HubResult> => {
+    if (!isPlugDeviceId(id)) return { kind: "unreachable" }; // 設定檔已經擋過；這裡再擋一次，網址只能是那兩個端點
     let res: Response;
     try {
-      res = await doFetch(`${base}${path}`, {
+      res = await doFetch(`${base}/api/v1/devices/${encodeURIComponent(id)}${suffix}`, {
         method,
         headers: { Authorization: `Bearer ${options.token}`, Accept: "application/json" },
         redirect: "error",
@@ -51,8 +56,8 @@ export function dockPlugHubClient(options: { url: string; token: string; fetch?:
     return res.ok ? { kind: "ok", body } : { kind: "http", status: res.status, body };
   };
   return {
-    getDevice: (id) => call("GET", `/api/v1/devices/${encodeURIComponent(id)}`, timeouts.get),
-    refresh: (id) => call("POST", `/api/v1/devices/${encodeURIComponent(id)}/refresh`, timeouts.refresh),
+    getDevice: (id) => call("GET", id, "", timeouts.get),
+    refresh: (id) => call("POST", id, "/refresh", timeouts.refresh),
   };
 }
 
@@ -108,9 +113,10 @@ export interface DockPlugStatus {
   suspendedUntilMs: number | null;
   /** 確認窗還開著。 */
   confirming: boolean;
-  /** 補讀被退讓或到了每日上限：讀值可能比較稀疏。 */
-  sparse: boolean;
 }
+
+/** reading 是這次讀到的原始值，讀不到時是 null；held＝report 只是保留前一個分類，這筆讀值還沒確認它。 */
+export type ReportListener = (report: DockPowerParams, reading: PlugReading | null, held: boolean) => void;
 
 interface Window {
   untilMs: number;
@@ -133,19 +139,21 @@ export class DockPlugMonitor {
   private lastAtMs: number | null = null;
   private path: DockPath | null = null;
   private window: Window | null = null;
+  /** 這次任務已經為哪一次嘗試開過窗；鴨子重送同一則 dock_confirm 時不重開。 */
+  private confirmedAttempt: number | null = null;
   private lastRefreshMs = -Infinity;
   private cooldownUntilMs = 0;
   private suspendedUntilMs = 0;
   private refreshFailures = 0;
   private refreshDay = "";
   private refreshesToday = 0;
-  private sparse = false;
   private nextChargingRefreshMs = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
   private busy = false;
   private lastReading: PlugReading | null = null;
-  private readonly listeners = new Set<(report: DockPowerParams, reading: PlugReading | null) => void>();
+  private lastHeld = false;
+  private readonly listeners = new Set<ReportListener>();
 
   constructor(options: DockPlugMonitorOptions) {
     this.o = options;
@@ -190,14 +198,19 @@ export class DockPlugMonitor {
   private nextWindowRefreshMs(now: number): number | null {
     const w = this.window;
     const s = this.refreshSettings;
-    if (!w || w.used >= s.windowMaxRefresh[w.path] || now < this.suspendedUntilMs) return null;
-    if (this.refreshDay === this.day(now) && this.refreshesToday >= s.maxRefreshPerDay) return null;
+    if (!this.o.deviceId || !w || now >= w.untilMs) return null;
+    if (w.used >= s.windowMaxRefresh[w.path] || now < this.suspendedUntilMs || this.usedToday(now) >= s.maxRefreshPerDay) return null;
     const at = Math.max(w.nextAtMs, this.cooldownUntilMs, this.lastRefreshMs + s.minRefreshGapS * 1000);
     return at < w.untilMs ? at : null;
   }
 
-  /** 每次分類後通知（充電紀錄用）；reading 是這次讀到的原始值，讀不到時是 null。 */
-  onReport(listener: (report: DockPowerParams, reading: PlugReading | null) => void): () => void {
+  /** 今天補讀過幾次；換日就是 0。 */
+  private usedToday(now: number): number {
+    return this.refreshDay === this.day(now) ? this.refreshesToday : 0;
+  }
+
+  /** 每次分類後通知（充電紀錄用）。 */
+  onReport(listener: ReportListener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
@@ -208,10 +221,9 @@ export class DockPlugMonitor {
       last: this.last,
       lastAtMs: this.lastAtMs,
       path: this.path,
-      refreshesToday: this.refreshDay === this.day(now) ? this.refreshesToday : 0,
+      refreshesToday: this.usedToday(now),
       suspendedUntilMs: this.suspendedUntilMs > now ? this.suspendedUntilMs : null,
       confirming: !!this.window && this.window.untilMs > now,
-      sparse: this.sparse,
     };
   }
 
@@ -222,12 +234,19 @@ export class DockPlugMonitor {
   onDuckEvent(event: string, data: Record<string, unknown> | undefined): void {
     if (event === "mission_done" || event === "mission_failed") return this.endConfirmWindow();
     if (event !== "mission_progress") return;
-    if (data?.phase === "dock_retry") this.endConfirmWindow();
-    else if (data?.phase === "dock_confirm") this.beginConfirmWindow(typeof data.window_s === "number" ? data.window_s : undefined);
+    if (data?.phase === "dock_retry") return this.endConfirmWindow();
+    if (data?.phase !== "dock_confirm") return;
+    // 同一次嘗試重送：不重開，不然第一次補讀會一直往後延。沒帶 attempt 時，窗還開著就當成重送。
+    const attempt = typeof data.attempt === "number" ? data.attempt : null;
+    const open = this.window !== null && this.window.untilMs > this.now();
+    if (attempt === null ? open : attempt === this.confirmedAttempt) return;
+    this.beginConfirmWindow(typeof data.window_s === "number" ? data.window_s : undefined);
+    this.confirmedAttempt = attempt;
   }
 
   /** 開確認窗。windowS 是鴨子給的窗長；沒給或不合理時用設定值。 */
   beginConfirmWindow(windowS?: number): void {
+    if (!this.o.deviceId) return; // 沒設定好：沒有插座可以補讀
     const now = this.now();
     const s = this.refreshSettings;
     const path = this.path ?? "cloud"; // 不知道路徑時用比較長的窗。
@@ -238,6 +257,7 @@ export class DockPlugMonitor {
 
   endConfirmWindow(): void {
     this.window = null;
+    this.confirmedAttempt = null;
   }
 
   /** 一次輪詢；start() 每 pollMs 呼叫一次，測試直接呼叫。重疊的呼叫直接略過。 */
@@ -248,7 +268,7 @@ export class DockPlugMonitor {
       const report = await this.poll();
       this.last = report;
       this.lastAtMs = this.now();
-      for (const l of this.listeners) l(report, this.lastReading);
+      for (const l of this.listeners) l(report, this.lastReading, this.lastHeld);
       if (this.o.duckSupports()) {
         try {
           await this.o.send(report);
@@ -267,6 +287,7 @@ export class DockPlugMonitor {
     if (!this.o.deviceId) {
       this.classifier = INITIAL_CLASSIFIER;
       this.lastReading = null;
+      this.lastHeld = false;
       return classify(this.classifier, { kind: "not_configured" }, now).report;
     }
     if (this.window && this.window.untilMs <= now) this.window = null;
@@ -280,6 +301,7 @@ export class DockPlugMonitor {
     if (input.kind === "reading") this.path = pathOf(input.reading.source) ?? this.path;
     const out = classify(this.classifier, input, this.now(), this.o.settings ?? DOCK_PLUG_DEFAULTS);
     this.classifier = out.state;
+    this.lastHeld = out.held ?? false;
     return out.report;
   }
 
@@ -294,16 +316,16 @@ export class DockPlugMonitor {
     const s = this.refreshSettings;
     if (now < this.suspendedUntilMs || now < this.cooldownUntilMs) return false;
     if (now - this.lastRefreshMs < s.minRefreshGapS * 1000) return false;
-    if (this.refreshDay === this.day(now) && this.refreshesToday >= s.maxRefreshPerDay) {
-      this.sparse = true;
-      return false;
-    }
+    if (this.usedToday(now) >= s.maxRefreshPerDay) return false;
     const w = this.window;
     if (w) return w.used < s.windowMaxRefresh[w.path] && now >= w.nextAtMs;
     return this.last?.state === "drawing" && this.path === "cloud" && now >= this.nextChargingRefreshMs;
   }
 
-  /** 送 refresh；沒拿到可用的回應時回 null，呼叫端改用 GET。 */
+  /**
+   * 送 refresh；沒拿到可用的回應時回 null，呼叫端改用 GET。
+   * 中控的程式碼裡 refresh 和 GET 回同一種設備物件，但沒有對執行中的中控驗過，所以回應不完整時不用它、補一次 GET。
+   */
   private async doRefresh(deviceId: string, now: number): Promise<HubResult | null> {
     const s = this.refreshSettings;
     const today = this.day(now);
@@ -322,7 +344,6 @@ export class DockPlugMonitor {
     const result = await this.o.client.refresh(deviceId);
     if (result.kind === "http" && result.status === 429) {
       this.cooldownUntilMs = now + s.minRefreshGapS * 1000;
-      this.sparse = true;
       return null;
     }
     const rejected = result.kind === "ok" && errorCode(result.body) === "tuya_cloud_rejected";
@@ -331,14 +352,19 @@ export class DockPlugMonitor {
       if (rejected || this.refreshFailures >= 2) {
         this.suspendedUntilMs = now + s.suspendS * 1000;
         this.refreshFailures = 0;
-        this.sparse = true;
         this.o.log?.(`停止請中控補讀 ${s.suspendS} 秒：${rejected ? "Tuya 拒絕" : "連續讀不到"}`);
       }
       return rejected ? result : null;
     }
     this.refreshFailures = 0;
-    return result;
+    return isFullReading(result.body) ? result : null;
   }
+}
+
+/** 有讀值時間、年齡、功率與開關狀態，才當成完整的設備物件。 */
+function isFullReading(body: unknown): boolean {
+  const r = parsePlugDevice(body);
+  return r !== null && r.observedAt !== null && r.ageS !== null && r.watts !== null && r.plugOn !== null;
 }
 
 function errorCode(body: unknown): string | null {

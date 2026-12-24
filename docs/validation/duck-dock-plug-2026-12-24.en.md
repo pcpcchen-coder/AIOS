@@ -14,10 +14,11 @@ The user asked on 2026-12-24: the dock's power adapter is plugged into a smart p
 
 - Flag `NOUS_DUCK_DOCK_PLUG` (off by default, and it also needs `NOUS_DUCK=on`). When off, no monitor is created, the plug is not touched, no file is written, and everything else behaves as before.
 - When on, the core reads that plug's state from the home hub every 10 seconds and sorts it into five states: `drawing` (supplying power), `idle` (not supplying power), `plug_off` (the plug is off), `foreign_load` (too much power to be the duck) and `unknown`. The result goes to the duck as the duck-link command `dock_power`; it is not sent unless the duck's `hello` declares `dock_power: true`.
-- **Read-only**: the only hub calls are `GET /api/v1/devices/{id}` and `POST /api/v1/devices/{id}/refresh` (ask the hub to read the plug again now). There is no code that switches the plug or changes its settings or schedules. Tests pin these two endpoints.
-- When the duck docks it opens a confirmation window. During the window Nous asks the hub to read again every 15 seconds (at most 4 times over the LAN, 8 over the cloud) until the duck reports a result, asks to retry, or the window ends.
+- **Read-only**: the only hub calls are `GET /api/v1/devices/{id}` and `POST /api/v1/devices/{id}/refresh` (ask the hub to read the plug again now). There is no code that switches the plug or changes its settings or schedules. Tests pin these two endpoints; if the device ID contains a slash or is made only of dots (which would change the URL path), no request is sent.
+- When the duck docks it opens a confirmation window. During the window Nous asks the hub to read again every 15 seconds (at most 4 times over the LAN, 8 over the cloud) until the duck reports a result, asks to retry, or the window ends. If the duck resends the notice for the same attempt, the window is not reopened; no window opens while setup is incomplete.
+- When readings stop for longer than they stay valid, the state from before the gap is not kept. Nous counts matching readings again from the new ones, and the state is "unknown" until there are enough.
 - An unreadable plug, an expired reading or an unreachable hub always means "unknown", never "charging" and never "not charging". Safety decisions (low voltage, overheating, lost link) are made on the duck and do not use this signal.
-- The charging log is `duck/charging.jsonl` in the local configuration directory (mode 0600, kept for 365 days): one line per charge with start and end times, watts, end reason, reading source and the duck's servo-side voltage. A repeated "charging started" from the duck does not add another charge, and neither does an old reading from before the duck left the dock.
+- The charging log is `duck/charging.jsonl` in the local configuration directory (mode 0600, kept for 365 days): one line per charge with start and end times, watts, end reason, reading source and the duck's servo-side voltage. A repeated "charging started" from the duck does not add another charge, and neither does an old reading from before the duck left the dock. A new charge is only appended to the end of the file. If the old log cannot be read it is not overwritten, and lines that cannot be parsed stay in the file as they are; neither case is reported as "no records". If something else with a large draw is plugged in, the end reason is `foreign_load`.
 - The device ID is read only from the local configuration file. It is not written to the log or the repo.
 
 ## Setup to do yourself
@@ -60,7 +61,7 @@ Everything in `duck/dock-plug.json` except `device_id` is optional. An unreasona
 | Field | Default | Meaning |
 |---|---|---|
 | `drawing_min_w` | 2.0 | At or above this many watts counts as supplying power |
-| `idle_max_w` | 1.0 | At or below this many watts counts as not supplying power |
+| `idle_max_w` | 1.0 | Below this many watts counts as not supplying power |
 | `foreign_load_w` | 20 | Above this many watts it does not look like the duck's charger |
 | `consecutive` | 2 | How many matching readings in a row are needed to change state |
 | `between_hold_s` | 60 | For watts in between, how many seconds the previous state may be kept |
@@ -83,10 +84,13 @@ From looking at the chart, the user saw about 13 W while charging, 0 W otherwise
 | Configuration file | `tests/duck-dock-plug-config.test.ts` |
 | Wiring into Nous: zero plug requests with the flag off, the duck receives readings with it on, nothing sent to an older duck, `unknown` when setup is missing, no reads after stopping, no device ID or token in the log | `tests/duck-dock-plug-service.test.ts` |
 
+Full suite (2026-12-24, macOS on this machine, `TZ=UTC npx vitest run --maxWorkers=4`): 206 files, 4098 passed, 5 skipped, 0 failed; `npm run typecheck` passes. Three runs the same day with the default parallelism each had 1 to 4 timeouts in memory, task or voice tests (no failed assertions and no duck tests); the version without this change (`df64c7a`) also had 3 such timeouts on the same machine.
+
 Verification level: **unit tests plus a fake hub and a fake duck on this machine (both mocks)**. Not done:
 
 - Never connected to the real hub or plug, and never turned on in the Nous that is in use.
-- Never run against the real duckd; the duck-side code that receives `dock_power` (ADR-0033 batch 2) is not finished.
+- **The response to `POST …/refresh` has not been checked against a running hub.** The hub's code returns the same device object as `GET`, but that is an assumption. The program does not depend on it: a response without the reading time, age, power or switch state is not used, and one `GET` is sent instead.
+- Never run against the real duckd; the duck-side code that receives `dock_power` (ADR-0033 batch 2) is in a pull request in another repo and has not been deployed.
 - The steps for finding the device ID come from reading the hub's web code; nobody has walked through them on screen.
 - Nobody has put the duck on the dock and measured the power.
 
