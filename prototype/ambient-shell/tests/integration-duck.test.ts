@@ -17,8 +17,8 @@ type Data = Record<string, any>;
 const data = (result: { data?: unknown }) => result.data as Data;
 
 describe("工具定義符合 AIOS 契約", () => {
-  it("19 個工具，ID、effect、時限、路徑、說明都合規", () => {
-    expect(DUCK_TOOLS).toHaveLength(19);
+  it("20 個工具，ID、effect、時限、路徑、說明都合規", () => {
+    expect(DUCK_TOOLS).toHaveLength(20);
     const ids = new Set<string>();
     for (const tool of DUCK_TOOLS) {
       expect(INTEGRATION_TOOL_ID.test(tool.id), tool.id).toBe(true);
@@ -33,17 +33,17 @@ describe("工具定義符合 AIOS 契約", () => {
       expect(tool.catalog.examples.length).toBeGreaterThan(0);
       ids.add(tool.id);
     }
-    expect(ids.size).toBe(19);
+    expect(ids.size).toBe(20);
     expect(Object.values(DUCK_TOOL).sort()).toEqual([...ids].sort());
     expect(DUCK_CATALOG).toMatchObject({ id: "duck", service: "duck", mock: "config" });
   });
 
-  it("第一階段啟用八個工具（DUCK-6 加了讀設定與改設定）；DUCK-8 另外四個只給鴨子終端；開發用選項才全開", async () => {
+  it("第一階段啟用八個工具（DUCK-6 加了讀設定與改設定）；DUCK-8 四個與短距離移動只給鴨子終端；開發用選項才全開", async () => {
     expect(DUCK_TOOLS.filter((t) => t.enabled && !t.pages).map((t) => t.id).sort()).toEqual(["app.duck.express", "app.duck.gesture", "app.duck.look", "app.duck.settings_change", "app.duck.settings_get", "app.duck.status", "app.duck.stop", "app.duck.track"]);
     expect(DUCK_TOOLS.filter((t) => t.enabled && t.pages).map((t) => [t.id, t.pages])).toEqual([...DUCK_TERMINAL_TOOLS].map((id) => [id, ["duck"]]).sort((a, b) => DUCK_TOOLS.findIndex((t) => t.id === a[0]) - DUCK_TOOLS.findIndex((t) => t.id === b[0])));
     expect([...DUCK_STAGE1_TOOLS, ...DUCK_TERMINAL_TOOLS].every((id) => DUCK_TOOLS.some((t) => t.id === id))).toBe(true);
     r = await rig({ connect: false });
-    expect(new DuckAdapter(r.hub).tools().filter((t) => t.enabled)).toHaveLength(12);
+    expect(new DuckAdapter(r.hub).tools().filter((t) => t.enabled)).toHaveLength(13);
     expect(new DuckAdapter(r.hub, { terminal: "duck2" }).tools().filter((t) => t.pages).every((t) => t.pages!.join() === "duck2")).toBe(true);
     expect(new DuckAdapter(r.hub, { enableAllTools: true }).tools().every((t) => t.enabled)).toBe(true);
   });

@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "b72348fe23035f96691fe8e9ec48eb481ad736919e78f2ec4e2f93f4911a4236",
-      "translationSha256": "7af912869d158e7806182f208c23210993cd3ba19f660873824ae390accbdb4a"
+      "sourceSha256": "94ca7ac106f517394e592bc6742252a56df85ff45eed2ab057d8ef12ebd661e5",
+      "translationSha256": "19dde84e167ce6bce9598419b4269fc06a804d87cb132439e65f48ffd0c69618"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -608,6 +608,13 @@
       "translation": "docs/validation/duck-voice-go-to-2026-12-21.en.md",
       "sourceSha256": "d0cc4b65295bb8ecba5929442ad5569a0cf2082cb9661cca3e0e594087512a35",
       "translationSha256": "6a07c5f7c01ed65da6ecf3398aa08098cde8c15931e6f60963763336c11b0b17"
+    },
+    {
+      "source": "docs/validation/duck-voice-move-2026-12-24.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-voice-move-2026-12-24.en.md",
+      "sourceSha256": "1ee3e4a5c3721c7fd80c8c7d6462142a56d374ab7070fecf9c54e75b8cdcff54",
+      "translationSha256": "796d27add963978dbadcf37096635454040cdffb84b29bb591465907ebf15321"
     },
     {
       "source": "docs/validation/duck-voice-settings-2026-12-04.md",
