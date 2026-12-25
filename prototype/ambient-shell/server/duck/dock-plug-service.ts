@@ -2,6 +2,7 @@ import type { EventMessage } from "../../shared/duck-link.ts";
 import { ChargingLog } from "./charging-log.ts";
 import { loadDockPlugConfig } from "./dock-plug-config.ts";
 import { DockPlugMonitor, dockPlugHubClient, type DockPlugHubClient, type DockPlugStatus } from "./dock-plug-monitor.ts";
+import { troubleLog, troubleOf } from "./dock-plug-trouble.ts";
 import type { DuckLinkHub } from "./link.ts";
 
 // 充電座插座監看的接線（批 3，ADR-0033）：設定檔＋中控＋duck-link hub＋充電紀錄。
@@ -76,10 +77,12 @@ export function startDockPlug(o: DockPlugServiceOptions): DockPlugService | null
     },
   });
 
+  const trouble = troubleLog(o.log, o.now ?? Date.now);
   // 回充確認窗確認的那一段充電記成 dock_window；離座或那一段結束後重新算。
   let confirmedByWindow = false;
   const off = [
     monitor.onReport((report, reading, held) => {
+      trouble(troubleOf(report, monitor.httpStatus, settings.validS));
       if (charging.observe(report, reading, duck(), { byWindow: confirmedByWindow, held })) confirmedByWindow = false; // 這一段結束了
     }),
     o.link.onEvent((event: EventMessage) => {
