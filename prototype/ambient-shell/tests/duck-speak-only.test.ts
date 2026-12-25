@@ -350,6 +350,22 @@ describe("DuckSpeakOnly（核心）", () => {
     expect(closed).toBe(1);
   });
 
+  it("a /call that arrives while the core is wrapping up never reaches upstream and is not counted", async () => {
+    const connect = vi.fn(async (): Promise<SpeakOnlyLine> => ({ answerSdp: "v=0", say: () => true, close: () => {} }));
+    const t = make({ connect, now: () => 0 });
+    const result = t.speaker.speak("起床了");
+    t.speaker.yield();
+    await tick();
+    expect(t.speaker.active).toBe(true); // 還在等頁面說停了
+    await expect(t.speaker.call(t.token(), "duck", OFFER)).rejects.toThrow(SpeakOnlyRefused);
+    expect(await result).toMatchObject({ status: "not_spoken", reason: "call_started" });
+    expect(connect).not.toHaveBeenCalled();
+    const next = t.speaker.speak("起床了");
+    expect(t.speaker.active).toBe(true); // 沒算進次數，所以沒有冷卻
+    t.speaker.yield();
+    await next;
+  });
+
   it("waits for the duck's answer only so long, and ignores a late yes", async () => {
     const t = make({ ms: { connect: 200, open: 100, speak: 200, stop: 10, words: 10, grant: 20 } });
     let answer!: (ok: boolean) => void;

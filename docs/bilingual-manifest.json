@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "f33b0993953c6067e3ce930fd0fd6a8ed5b0904cd9d3ac091a93a5cd3c2b2ba6",
-      "translationSha256": "60643fe7c1a054e5a279ee2e19c39a5558b95763bfad111bd05dec16fc13112b"
+      "sourceSha256": "35531f22220e096f73b52066479901ac258bf22835adc28906edea94b91178e6",
+      "translationSha256": "01d94f6a8df983518aea573de918bccb9d8acd82a79ec732d643749c38eed7ab"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -550,15 +550,15 @@
       "source": "docs/validation/duck-autonomy-act-2026-12-24.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-autonomy-act-2026-12-24.en.md",
-      "sourceSha256": "43ec1c309d822f210802aef4b36706e4b984c168029fe51fb92310c495809e2d",
-      "translationSha256": "ee4246f982f271c4414c8ddb45467027e1cd5ed1405b4e7ba6860d2eb6a90161"
+      "sourceSha256": "97a4a2acc469808775be7776c2717d54df42445fa0866270edef52d7d8b84643",
+      "translationSha256": "2335d44395bd2f0d4c884203d16de4a7f60a1680a00d77d036038a8f6a5b52d5"
     },
     {
       "source": "docs/validation/duck-autonomy-shadow-2026-12-24.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-autonomy-shadow-2026-12-24.en.md",
-      "sourceSha256": "254013e75c457f1a757b8f8ae606673a2f771922e3996b61ba7091fcfa6fb013",
-      "translationSha256": "ca71626bee5ceda58a7d398cd5ed6c4f9697938876cc623011385e79ea1df548"
+      "sourceSha256": "53dce922f6135aefac16663c29c0151a9dffb5a69c4d1a989add19cf4a58540f",
+      "translationSha256": "6301146bdc9b430d734865d20d9a9e7ff3699ef328797d73209bf942ce2781cc"
     },
     {
       "source": "docs/validation/duck-battery-report-2026-12-24.md",
@@ -641,8 +641,8 @@
       "source": "docs/validation/duck-no-brain-2026-12-25.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-no-brain-2026-12-25.en.md",
-      "sourceSha256": "dd4dcfee131d8f6c9b27c64f1e349eb92dd24cb2f3e6064fb140b6e3bf13fb97",
-      "translationSha256": "bc80ee4e4f8dd33d5339f49011a32ddb0dc5ac318d0e6a70226ec6bf1b6e8ede"
+      "sourceSha256": "8596ef29fcd5cc908aa9627ad19932c8c897db82df18e16f5e4fd64ecb7930e5",
+      "translationSha256": "7d79044f0b5eb26e7dd8c6a12f5a381bb5d75505d79b3911c2f631a1d3d8b953"
     },
     {
       "source": "docs/validation/duck-places-page-2026-12-24.md",

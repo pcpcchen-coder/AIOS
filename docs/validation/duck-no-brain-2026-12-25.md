@@ -37,6 +37,8 @@
 | 核心重啟 | 頁面自己連回，能再喚醒 | 相同 |
 | 終端心跳 | 有 | 有 |
 
+跑在 macOS 27.3.1、Playwright 1.63.0 的無頭 Chromium。Pi 用的是系統的 Chromium 加 `--headless=new`，兩者的無頭模式是否相同沒有確認，所以上表不能代表 Pi。
+
 只播不收：`scripts/verify-duck-speak-only-browser.mjs` 用改之後的建置重跑，通過。單元測試：`tests/brain-gate.test.ts`。
 
 執行方式（先 `npx vite build`，`PLAYWRIGHT_MODULE` 可以指定 playwright 的位置）：
@@ -45,8 +47,21 @@
 node scripts/verify-duck-no-brain-browser.mjs
 ```
 
+## Pi 4 實機（2026-12-25 上線後）
+
+改前、改後各量 5 分鐘（`terminal/measure.sh -i 5 -d 300`），待機、沒有通話；中間更新了核心，也重啟了 `duck-terminal`：
+
+| 項目 | 改之前 | 改之後 |
+|---|---|---|
+| Chromium CPU 平均（100%＝一顆核心） | 70.1%（68.6–73.8） | 1.3%（0.6–2.1） |
+| 整台 CPU（滿載 400%） | 194% | 105% |
+| SoC 溫度 | 68.6 °C | 63.2 °C（最後 1 分鐘） |
+
+整台少的約 89 個百分點裡，約 69 個來自 Chromium，其餘是 `duckd` 等程式剛好也用得比較少。使用者接著和鴨子實際說話，回報「都正常」；沒有逐項記錄。
+
 ## 還沒驗證
 
-- **沒有在 Pi 上跑過**，不知道 Chromium 的 CPU 會降多少，也不知道省多少電。Pi 沒有電流計，量得到的是 CPU 與溫度。
-- 沒有用真的語音模型、真的麥克風與喇叭測過這一版。
+- 省多少電：Pi 沒有電流計。
+- 改前的 Chromium 已經跑了 2 小時，改後是剛重啟的，沒有再量長時間的狀況。
+- `scripts/verify-duck-no-brain-browser.mjs` 要手動執行，不在 CI 裡。
 - 已經開著的頁面不會自己換成新版：核心重啟後它只會重新連線，要重新載入才會拿到。

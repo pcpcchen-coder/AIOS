@@ -37,6 +37,8 @@ Browser check: the real built page, the real core and real WebRTC; **the upstrea
 | Core restart | the page reconnects by itself and can be woken again | same |
 | Terminal heartbeat | present | present |
 
+It ran on macOS 27.3.1 with the headless Chromium of Playwright 1.63.0. The Pi uses its system Chromium with `--headless=new`; whether the two headless modes are the same was not confirmed, so the table above does not stand for the Pi.
+
 Receive-only speech: `scripts/verify-duck-speak-only-browser.mjs` was run again on the build with this change and passed. Unit tests: `tests/brain-gate.test.ts`.
 
 How to run (run `npx vite build` first; `PLAYWRIGHT_MODULE` may name a playwright install):
@@ -45,8 +47,21 @@ How to run (run `npx vite build` first; `PLAYWRIGHT_MODULE` may name a playwrigh
 node scripts/verify-duck-no-brain-browser.mjs
 ```
 
+## On the Pi 4 (after going live on 2026-12-25)
+
+Measured for 5 minutes before and after (`terminal/measure.sh -i 5 -d 300`), idle, with no call; in between, the core was updated and `duck-terminal` was restarted:
+
+| Item | Before | After |
+|---|---|---|
+| Chromium CPU, mean (100% = one core) | 70.1% (68.6–73.8) | 1.3% (0.6–2.1) |
+| Whole machine CPU (400% = full) | 194% | 105% |
+| SoC temperature | 68.6 °C | 63.2 °C (last minute) |
+
+Of the roughly 89 points saved on the whole machine, about 69 come from Chromium; the rest is `duckd` and other programs happening to use less. The user then talked with the duck and reported that everything was normal; the items were not recorded one by one.
+
 ## Not verified
 
-- **It has not run on the Pi**, so how much Chromium's CPU use drops, and how much power that saves, is unknown. The Pi has no current meter; CPU and temperature are what can be measured.
-- This version has not been tested with the real voice model, a real microphone or a real speaker.
+- How much power this saves: the Pi has no current meter.
+- Before the change Chromium had been running for 2 hours, afterwards it had just been restarted; long-running behaviour was not measured again.
+- `scripts/verify-duck-no-brain-browser.mjs` is run by hand and is not part of CI.
 - A page that is already open does not switch to the new version by itself: after a core restart it only reconnects, and it must be reloaded to get the change.

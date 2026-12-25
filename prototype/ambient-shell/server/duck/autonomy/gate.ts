@@ -51,8 +51,16 @@ export const TICK_MS = 60 * 60_000;
 export const EVENTS_PER_HOUR = 4;
 /** 一天最多幾輪，定時檢查（最多 17 次）與事件合計。和語音對話共用方案額度，用量的上限靠它。暫定。 */
 export const ROUNDS_PER_DAY = 34;
-/** 方案額度的任何一個窗用到這個百分比，就先不想，把剩下的留給語音對話。暫定。 */
-export const QUOTA_STOP_PCT = 50;
+/**
+ * 方案額度用到這個百分比，就先不想，把剩下的留給語音對話。primary 通常是 5 小時的窗、secondary 通常是一週的窗。
+ * 一週的窗原本也是 50：實際開影子模式時它已經用了 64%，重置前每一輪都會停 3 小時，所以使用者 2026-12-25 改成 80。
+ */
+export const QUOTA_STOP_PCT = { primary: 50, secondary: 80 } as const;
+
+/** 任一個窗到了自己的上限。讀不到的窗不算。 */
+export function quotaIsLow(quota: { primary_pct: number | null; secondary_pct: number | null } | null | undefined): boolean {
+  return (quota?.primary_pct ?? 0) >= QUOTA_STOP_PCT.primary || (quota?.secondary_pct ?? 0) >= QUOTA_STOP_PCT.secondary;
+}
 /** 看到額度偏低或被拒絕之後停多久再試一次（百分比只有呼叫時才讀得到）。暫定。 */
 export const QUOTA_PAUSE_MS = 3 * 3_600_000;
 /** 同一類事件的冷卻：充電開始與停止可能反覆。 */

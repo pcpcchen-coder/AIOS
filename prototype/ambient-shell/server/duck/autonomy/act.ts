@@ -4,7 +4,7 @@ import type { CodexResponses } from "../../codex-responses.ts";
 import type { IntegrationDispatcher } from "../../integrations/dispatcher.ts";
 import { localToday } from "../../local-date.ts";
 import { AUTONOMY_ACT_SYSTEM, createDecide, optionsFor } from "./decide.ts";
-import { blockedNow, gate, QUOTA_PAUSE_MS, QUOTA_STOP_PCT, type AutonomyTrigger } from "./gate.ts";
+import { blockedNow, gate, QUOTA_PAUSE_MS, quotaIsLow, type AutonomyTrigger } from "./gate.ts";
 import { AUTONOMY_ACT_LOG_FILE, AutonomyLog, type AutonomyActRecord } from "./log.ts";
 import { summarize } from "./snapshot.ts";
 import { watchTriggers, type AutonomyLink } from "./triggers.ts";
@@ -101,7 +101,7 @@ export function startAutonomyAct(o: AutonomyActOptions): { stop(): void } | null
       const clock = new Date(at);
       const summary = { ...summarize(before.state, trigger, { hour: clock.getHours(), minute: clock.getMinutes() }, 0), sayable: [] };
       const d = await decide(summary, optionsFor(before.hello, summary), abort.signal);
-      if (d.error === "usage_limit" || Math.max(d.quota?.primary_pct ?? 0, d.quota?.secondary_pct ?? 0) >= QUOTA_STOP_PCT) quotaUntil = now() + QUOTA_PAUSE_MS;
+      if (d.error === "usage_limit" || quotaIsLow(d.quota)) quotaUntil = now() + QUOTA_PAUSE_MS;
       const record: AutonomyActRecord = { ...base, decision: d.decision, tool: d.tool, choice: d.choice, model: d.model, input_chars: d.inputChars, output_chars: d.outputChars, input_tokens: d.usage?.input_tokens ?? null, output_tokens: d.usage?.output_tokens ?? null, quota_primary_pct: d.quota?.primary_pct ?? null, quota_secondary_pct: d.quota?.secondary_pct ?? null, ms: Math.max(0, now() - at), error: d.error };
       if (d.decision !== "act" || !isAct(d.tool) || d.choice === null) return write(record);
       // 模型想了幾秒：這段時間可能有人叫了喚醒詞、鴨子斷線或開始任務，送出之前重看一次。

@@ -185,7 +185,7 @@ describe("真的執行：規則與紀錄（假連線、假工具）", () => {
     expect(turn).toHaveBeenCalledTimes(EVENTS_PER_HOUR);
     link.event("mission_done");
     await settle();
-    quota = { primary_pct: QUOTA_STOP_PCT, secondary_pct: null };
+    quota = { primary_pct: QUOTA_STOP_PCT.primary, secondary_pct: null };
     vi.setSystemTime(Date.now() + 3_600_000);
     link.event("mission_done");
     await settle();
