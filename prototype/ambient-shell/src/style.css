@@ -2658,3 +2658,14 @@ body.alarm-ringing .alarm-countdown {
   .search-point { transition: none; }
   .search-point.is-active { transform: none; }
 }
+
+/* DUCK-13：鴨子身上的終端頁面沒有螢幕（src/brain-gate.ts），不畫電子腦，裝飾用的動畫、轉場與模糊也都不跑。 */
+html.no-decoration #brain { display: none; }
+html.no-decoration *,
+html.no-decoration *::before,
+html.no-decoration *::after {
+  animation: none !important;
+  transition: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
