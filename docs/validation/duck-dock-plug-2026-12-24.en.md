@@ -50,6 +50,8 @@ NOUS_DUCK_DOCK_PLUG=on
    - 「還沒設定好（缺 …）」 (not set up yet, missing …): add what it names. Until then the duck receives "unknown".
    - 「沒有啟動，…」 (not started): the configuration file is wrong; the reason follows.
    - 「鴨子沒有收下 dock_power（…）」 (the duck did not accept dock_power): the duck refused it; the reason follows.
+   - 「讀不到，…」 (cannot be read, …): the reason and what to check follow, for example the hub cannot be reached, the token is not accepted (401), the plug is not found (404) or the reading is too old. It is written only after two polls in a row agree, and at most once an hour for the same reason; when reading works again after such a line, 「又讀得到了」 (readable again) is written.
+   - 「讀不到，讀值太舊」 (reading too old): shorten the hub's background update interval for this plug. Over the LAN, Nous only uses readings from the last 90 seconds.
    - If the duck's software does not support this yet, nothing is sent and no error appears; Nous still keeps its local charging log.
 
 To turn it off, remove the `NOUS_DUCK_DOCK_PLUG` line or set it to `off`, then restart Nous.
@@ -82,6 +84,7 @@ From looking at the chart, the user saw about 13 W while charging, 0 W otherwise
 | Polling, re-reads in the confirmation window, backing off, daily limit, only two endpoints | `tests/duck-dock-plug-monitor.test.ts` |
 | Charging log | `tests/duck-charging-log.test.ts` |
 | Configuration file | `tests/duck-dock-plug-config.test.ts` |
+| When the plug cannot be read, the log gives the reason without repeating itself, and without the device ID, token, address or any text from the hub | `tests/duck-dock-plug-trouble.test.ts` |
 | Wiring into Nous: zero plug requests with the flag off, the duck receives readings with it on, nothing sent to an older duck, `unknown` when setup is missing, no reads after stopping, no device ID or token in the log | `tests/duck-dock-plug-service.test.ts` |
 
 Full suite (2026-12-24, macOS on this machine, `TZ=UTC npx vitest run --maxWorkers=4`): 206 files, 4098 passed, 5 skipped, 0 failed; `npm run typecheck` passes. Three runs the same day with the default parallelism each had 1 to 4 timeouts in memory, task or voice tests (no failed assertions and no duck tests); the version without this change (`df64c7a`) also had 3 such timeouts on the same machine.
@@ -93,6 +96,11 @@ Verification level: **unit tests plus a fake hub and a fake duck on this machine
 - Never run against the real duckd; the duck-side code that receives `dock_power` (ADR-0033 batch 2) is in a pull request in another repo and has not been deployed.
 - The steps for finding the device ID come from reading the hub's web code; nobody has walked through them on screen.
 - Nobody has put the duck on the dock and measured the power.
+
+## Update, 2026-12-25
+
+- The user turned monitoring on in the Nous that is in use and asked the duck by voice; the duck said it was charging (on the real robot, reported verbally by the user). The reaction after leaving the dock and the charging log have not been verified.
+- Turning it on got stuck in turn on a wrong hub address, a device ID that was not the hub's own, and a hub that read this plug only once an hour. The log gave no reason at the time, which is why the 「讀不到，…」 lines above were added. That part has unit tests only (fake hub) and has not run in the Nous that is in use.
 
 ## Not done yet
 

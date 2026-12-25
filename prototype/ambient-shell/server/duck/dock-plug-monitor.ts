@@ -153,6 +153,7 @@ export class DockPlugMonitor {
   private busy = false;
   private lastReading: PlugReading | null = null;
   private lastHeld = false;
+  private lastHttpStatus: number | null = null;
   private readonly listeners = new Set<ReportListener>();
 
   constructor(options: DockPlugMonitorOptions) {
@@ -213,6 +214,11 @@ export class DockPlugMonitor {
   onReport(listener: ReportListener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** 最近一次輪詢中控回的 HTTP 錯誤碼；沒有錯誤或連不上時是 null。只給 log 用，不送給鴨子。 */
+  get httpStatus(): number | null {
+    return this.lastHttpStatus;
   }
 
   status(): DockPlugStatus {
@@ -296,6 +302,7 @@ export class DockPlugMonitor {
     if (this.refreshDue(now)) result = await this.doRefresh(this.o.deviceId, now);
     if (!result) result = await this.o.client.getDevice(this.o.deviceId);
 
+    this.lastHttpStatus = result.kind === "http" ? result.status : null;
     const input = this.toInput(result);
     this.lastReading = input.kind === "reading" ? input.reading : null;
     if (input.kind === "reading") this.path = pathOf(input.reading.source) ?? this.path;
