@@ -95,6 +95,7 @@ import { speakFinished, speakProgress } from "./speech-text.ts";
 import { DuckWakeWatch } from "./duck-wake-watch.ts";
 import { duckWakeSilenceMs } from "../shared/duck-terminal.ts";
 import { DuckSpeechLevel } from "./duck-speech-level.ts";
+import { DuckSpeaker } from "./duck-speak-only.ts";
 import { DuckSpeechEmotionTracker } from "./duck-speech-emotion.ts";
 import type { PowerEvent, WakeCallWatch, WakeController } from "./audio/index.ts";
 import { DEFAULT_WAKE_SILENCE_S, WAKE_REASON_LABEL, WAKE_START_RATE, WAKE_TEXT, type WakeReason, type WakeReport, type WakeSettingsView, type WakeTrigger } from "../shared/wake.ts";
@@ -2494,6 +2495,7 @@ function realtimeReady(): boolean {
 function startRealtime(source: RealtimeStartSource, options: { rebuild?: boolean; wake?: WakeTrigger; duckWake?: string } = {}): void {
   wakeMemoriesNow();
   if (servicePaused || realtime.on || realtimeStarting) return;
+  duckSpeaker.stop();
   if (!hasVoiceConsent("realtime")) {
     // 不是喚醒開始的同意說明：同意後照舊以 user 開始。
     pendingWakeConsent = null;
@@ -3099,7 +3101,23 @@ function onDuckWake(duckWake: string): void {
   startRealtime("wake_word", { duckWake });
 }
 
+/** DUCK-12：核心請鴨子終端的頁面念一句話（只收聲音、不開麥克風）。旗標沒開時核心不會送。 */
+const duckSpeaker = new DuckSpeaker({
+  createPeer: () => new RTCPeerConnection(),
+  playRemote: trackedPlayRemote,
+  watchLevel: browserWatchLevel,
+  exchange: async (token, sdp) => (await api.duckSpeakCall(token, sdp)).sdp,
+  report: async (token, state, reason) => void (await api.duckSpeakReport(token, state, reason)),
+  blocked: () => !settings?.duck?.terminal ? "not_duck_terminal" : realtime.on || realtimeStarting ? "busy" : alarmRing.ringing || alarmRing.audible ? "alarm" : hasVoiceConsent("realtime") ? null : "no_consent",
+});
+
 function onServerEvent(event: ServerEvent): void {
+  if (event.type === "duck.speak") {
+    if (event.action === "open") void duckSpeaker.open(event.token);
+    else if (event.action === "play") duckSpeaker.play(event.token);
+    else duckSpeaker.stop(event.token);
+    return;
+  }
   if (event.type === "voice.request") {
     if (event.action === "start" && event.source === "wake_word") onDuckWake(event.duck_wake);
     return;

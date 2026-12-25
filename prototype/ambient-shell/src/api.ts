@@ -1,4 +1,5 @@
 import type { DuckReportPhase } from "../shared/duck-terminal.ts";
+import { DUCK_SPEAK_PATHS, type DuckSpeakReport } from "../shared/duck-speak-only.ts";
 import type { DuckSpeechEmotion } from "../shared/duck-speech-emotion.ts";
 import type { PhotoSearchResult } from "../shared/photo-search.ts";
 import type { WebSearchResult } from "../shared/web-search.ts";
@@ -209,6 +210,9 @@ export const api = {
   /** DUCK-7：鴨子終端的頁面在 Nous 說話時回報「這句話的情緒」與這句估計念多久（只有名稱與秒數，不送文字）。 */
   realtimeEmotion: (ticket: RealtimeTicket, emotion: DuckSpeechEmotion, durationS: number) =>
     call<{ ok: true }>("POST", "/api/realtime/phase", { ...ticket, phase: "speaking", emotion, duration_s: durationS }),
+  /** DUCK-12：只播不收：換 SDP 與回報狀態（只有代碼）。 */
+  duckSpeakCall: (token: string, sdp: string) => call<{ sdp: string }>("POST", DUCK_SPEAK_PATHS.call, { token, sdp }),
+  duckSpeakReport: (token: string, state: DuckSpeakReport, reason?: string) => call<{ ok: true }>("POST", DUCK_SPEAK_PATHS.report, { token, state, ...(reason ? { reason } : {}) }),
   /** MEM-3：API key 路徑的頁面在資料通道收到播放結束（沒有內容、沒有時間戳）。 */
   realtimePlayback: (ticket: RealtimeTicket) => call<{ ok: true }>("POST", "/api/realtime/playback", { ...ticket }),
   /** F7：手掌停止（停止回覆）：核心把這一輪還沒回來的工具結果改成不念出（任務照常）。 */

@@ -203,18 +203,41 @@ export class LiveRoute implements RealtimeRoute {
     }
   }
 
+  /**
+   * DUCK-12：只播不收的一通（server/duck/speak-only.ts）。同一個登入、同一種通話建立與 sideband，但不建立 LiveCall：
+   * 沒有記憶、逐字稿緩衝、工具與交辦，不進通話名冊；offer 由呼叫端先確認是 recvonly。
+   * delegation 照一般通話送（上游接受過的形狀），模型真的交辦時不理。
+   */
+  async openSpeakOnly(offerSdp: string, instructions: string, events: SpeakOnlyEvents, signal: AbortSignal): Promise<SpeakOnlyLine> {
+    const gone = () => new RouteStartError("upstream", 409, "這次說話已經取消。", false);
+    const { answer, socket } = await this.dial(offerSdp, this.sessionBody(instructions), signal, gone);
+    return new SpeakOnlyCall(answer, socket, events, this.options.log);
+  }
+
+  private sessionBody(instructions: string): Record<string, unknown> {
+    return {
+      instructions,
+      audio: { output: { voice: this.options.voice() } },
+      delegation: { type: "client" },
+      ...(this.options.model.send ? { model: this.options.model.send } : {}),
+    };
+  }
+
   /** memoryActive：記憶開著而且有 codex 同意時才加記憶規則（否則和 MEM-2 之前一樣）。 */
   private async open(offerSdp: string, ctx: SessionContext, block: string | null, signal: AbortSignal | null, memory: LiveMemoryPort | null, memoryActive = false): Promise<LiveCall> {
-    const ids = { "session-id": randomUUID(), "thread-id": randomUUID(), "x-session-id": randomUUID() };
-    const voice = this.options.voice();
     const revoked = () => new RouteStartError("upstream", 409, "記憶在連線期間更新了，這次即時語音沒有開始；請再開始一次。", false);
     const base = this.options.instructions(ctx, memoryActive);
-    const session: Record<string, unknown> = {
-      instructions: block ? `${base}\n${block}` : base,
-      audio: { output: { voice } },
-      delegation: { type: "client" },
-    };
-    if (this.options.model.send) session.model = this.options.model.send;
+    const { answer, socket } = await this.dial(offerSdp, this.sessionBody(block ? `${base}\n${block}` : base), signal, revoked);
+    const call = new LiveCall(answer, this.options.model.display, socket, ctx, this.options.caller, memory, this.options.log, this.options.greeting, this.options.palmQuietDelegation === true, this.options.followUp);
+    memory?.bind(call);
+    this.options.calls?.add({ sessionId: ctx.sessionId, page: ctx.page ?? "main", locale: ctx.locale ?? "zh-TW", call });
+    return call;
+  }
+
+  /** 建立通話並接上 sideband（兩種通話共用）。signal 中止時掛斷剛建立的通話，丟 revoked()。 */
+  private async dial(offerSdp: string, session: Record<string, unknown>, signal: AbortSignal | null, revoked: () => RouteStartError): Promise<{ answer: string; socket: SidebandSocket }> {
+    const ids = { "session-id": randomUUID(), "thread-id": randomUUID(), "x-session-id": randomUUID() };
+    const voice = this.options.voice();
     const urls = this.options.urls ?? { call: LIVE_CALL_URL, sideband: LIVE_SIDEBAND_URL };
 
     const created = await this.guard(() =>
@@ -278,10 +301,7 @@ export class LiveRoute implements RealtimeRoute {
       void this.hangup(urls.sideband(created.callId), ids);
       throw new RouteStartError("upstream", 502, unavailableText("upstream", { message: "接不上控制連線（sideband）" }), true);
     }
-    const call = new LiveCall(created.answer, this.options.model.display, socket, ctx, this.options.caller, memory, this.options.log, this.options.greeting, this.options.palmQuietDelegation === true, this.options.followUp);
-    memory?.bind(call);
-    this.options.calls?.add({ sessionId: ctx.sessionId, page: ctx.page ?? "main", locale: ctx.locale ?? "zh-TW", call });
-    return call;
+    return { answer: created.answer, socket };
   }
 
   /** 盡力掛斷：再試一次 sideband（短時限），接上就送 session.close。 */
@@ -365,6 +385,70 @@ function callError(status: number, raw: string, voice: string): RouteStartError 
 async function readBounded(res: Response, max: number): Promise<string> {
   const text = await res.text().catch(() => "");
   return new TextEncoder().encode(text).length > max ? "" : text;
+}
+
+/** DUCK-12：只播不收的一通給核心的事件。 */
+export interface SpeakOnlyEvents {
+  started(): void;
+  /** 模型念完的一整句（上游回報的文字）。 */
+  said(text: string): void;
+  /** 上游斷線或出錯（代碼）。自己 close() 的不算。 */
+  ended(reason: string): void;
+}
+
+export interface SpeakOnlyLine {
+  readonly answerSdp: string;
+  /** 請模型念一句；連線已經不在時回 false（沒有送出）。 */
+  say(text: string): boolean;
+  close(): void;
+}
+
+class SpeakOnlyCall implements SpeakOnlyLine {
+  private over = false;
+
+  constructor(readonly answerSdp: string, private readonly socket: SidebandSocket, private readonly events: SpeakOnlyEvents, private readonly log?: (line: string) => void) {
+    socket.addEventListener("message", (event) => {
+      if (this.over) return;
+      let raw: unknown;
+      try {
+        raw = JSON.parse(String(event.data));
+      } catch {
+        return;
+      }
+      const e = parseFramelessEvent(raw);
+      if (e?.kind === "session.started") events.started();
+      else if (e?.kind === "transcript" && e.role === "assistant" && e.final) events.said(e.text);
+      else if (e?.kind === "error") {
+        this.log?.(`只播不收：上游錯誤 ${(e.code ?? "").slice(0, 60)}`);
+        if (e.fatal || (e.code && /usage_limit|rate_limit|usage_not_included/i.test(e.code))) this.lost(e.fatal ? "auth" : "usage_limit");
+      }
+    });
+    socket.addEventListener("close", () => this.lost("connection_lost"));
+    socket.addEventListener("error", () => this.lost("connection_lost"));
+  }
+
+  say(text: string): boolean {
+    if (this.over || this.socket.readyState !== 1) return false;
+    for (const piece of chunkForAppend(text)) this.socket.send(JSON.stringify({ type: "session.context.append", channel: "speakable", content: [{ type: "input_text", text: piece }] }));
+    return true;
+  }
+
+  close(): void {
+    if (this.over) return;
+    this.over = true;
+    try {
+      if (this.socket.readyState === 1) this.socket.send(JSON.stringify({ type: "session.close" }));
+      this.socket.close();
+    } catch {
+      // 連線已斷
+    }
+  }
+
+  private lost(reason: string): void {
+    if (this.over) return;
+    this.close();
+    this.events.ended(reason);
+  }
 }
 
 /** 一個進行中的 live 工作階段。只在這個模組內。 */

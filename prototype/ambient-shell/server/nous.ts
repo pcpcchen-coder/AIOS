@@ -22,6 +22,8 @@ import { isMoveText } from "./integrations/adapters/duck.ts";
 import { PresenceDriver } from "./duck/presence.ts";
 import { createPresenceBridge } from "./duck/session-bridge.ts";
 import { DuckWakeGate } from "./duck/wake-gate.ts";
+import { DuckSpeakOnly } from "./duck/speak-only.ts";
+import { DUCK_SPEAK_TRIAL_SENTENCE } from "../shared/duck-speak-only.ts";
 import { DUCK_WAKE_SILENCE_MAX_S, DUCK_WAKE_SILENCE_MIN_S, isDuckWakeSilence, resolveDuckWakeSilence } from "../shared/duck-terminal.ts";
 import { CameraSettingsStore } from "./camera-settings.ts";
 import { FaceTuningStore } from "./face-tuning-settings.ts";
@@ -628,6 +630,15 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     },
   });
   const memoriesHoldLog = new MemoriesHoldLog(log);
+  // ADR-0036 §3.4：只播不收（NOUS_DUCK_SPEAK_ONLY=trial 才建立）。現在只有試播會用；叫人起床說名字要等協定（Open_Duck_Mini 的提案）。
+  const duckSpeaker: DuckSpeakOnly | null = duckLink && duckCalls && config.duck.speakOnly === "trial" ? new DuckSpeakOnly({
+    terminal: config.duck.terminal,
+    request: (action, token) => server.requestSpeak(config.duck.terminal, action, token),
+    readiness: () => live.readiness(),
+    connect: (sdp, instructions, events, signal) => live.openSpeakOnly(sdp, instructions, events, signal),
+    busy: () => duckCalls.anyActive() || server.realtimeSessions?.view().active != null,
+    log: (line) => log(`鴨子：${line}`),
+  }) : null;
   const server = createApp({
     cameraEnable: options.cameraEnable ?? "http",
     terminals,
@@ -635,13 +646,18 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     ...(duckBridge ? { voiceSessionObserver: (event) => {
       // 鴨子終端開始新的一通：上一通念過的預約草稿作廢。
       if (event.kind === "started" && event.page === config.duck.terminal) duckErrandTools?.dropDraft();
+      if (event.kind === "started") duckSpeaker?.yield();
       duckBridge.observe(event);
     } } : {}),
     // DUCK-2：鴨子當語音終端。喚醒權杖的核對與鴨子終端頁面回報的語音狀態（→ presence，有真的 speaking）。
     ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: () => duckWakeSilence().seconds, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => {
       duckErrandTools?.onPhase(phase);
       duckBridge.observe({ kind: "phase", sessionId, phase });
-    }, onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }) } } : {}),
+    }, onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }), ...(duckSpeaker ? { speaker: {
+      call: (token, page, sdp) => duckSpeaker.call(token, page, sdp),
+      report: (token, page, state, reason) => duckSpeaker.report(token, page, state, reason),
+      trial: () => duckSpeaker.speak(DUCK_SPEAK_TRIAL_SENTENCE),
+    } } : {}) } } : {}),
     ...(duckPlacesEditor ? { duckPlaces: duckPlacesEditor } : {}),
     terminalDisplay: new TerminalDisplay(),
     store,
@@ -789,6 +805,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
         duckErrandReporter?.stop();
         duckErrands?.dispose();
         duckAct?.stop();
+        duckSpeaker?.yield();
         void duckLink?.stop();
         alarms.dispose();
         // MEM-4c：結束 App 時丟棄解密內容與索引（只是放掉參照，不是安全抹除）。

@@ -55,6 +55,8 @@ import { forgetHistoryArtifact, HistoryQueryError, parseHistoryQuery, searchHist
 import type { HistoryDetail } from "../shared/history.ts";
 import { DUCK_PLACES_API, DUCK_PLACES_KEY_HEADER, DUCK_PLACES_PATH } from "../shared/duck-places.ts";
 import type { DuckPlacesEditor } from "./duck/places-editor.ts";
+import { DUCK_SPEAK_PATHS, isDuckSpeakReport, type DuckSpeakAction } from "../shared/duck-speak-only.ts";
+import { SpeakOnlyRefused, type DuckSpeakOnly, type SpeakOnlyResult } from "./duck/speak-only.ts";
 import type { Integrations } from "./integrations/index.ts";
 import { liveCatalog } from "./integrations/catalog.ts";
 import { IntegrationRegistry } from "./integrations/registry.ts";
@@ -238,6 +240,8 @@ export interface AppOptions {
     onLevel?(sessionId: string, rms: number): void;
     /** DUCK-7：Nous 說話時頁面依逐字稿判斷的「這句話的情緒」與這句估計念多久（秒）。只有名稱與秒數，沒有文字。 */
     onEmotion?(sessionId: string, expression: DuckSpeechEmotion, durationS: number): void;
+    /** DUCK-12：只播不收（NOUS_DUCK_SPEAK_ONLY）。沒有時三條路徑都是 404。 */
+    speaker?: Pick<DuckSpeakOnly, "call" | "report"> & { trial(): Promise<SpeakOnlyResult> };
   };
   /** 地點叫法編輯頁（DUCK-8 補）：只有 NOUS_DUCK 打開時有；沒有時頁面與 API 都是 404。 */
   duckPlaces?: Pick<DuckPlacesEditor, "allowed" | "view" | "save">;
@@ -310,7 +314,7 @@ export interface VoiceSettingsSource {
   update(patch: VoicePrefsPatch): VoicePrefs;
 }
 
-export function createApp(options: AppOptions): Server & { notifySettings(): void; notifyMemoryPresence(): void; connectedSources(): Set<string>; requestVoice(source: string, duckWake: string): number; realtimeSessions: RealtimeSessions | null } {
+export function createApp(options: AppOptions): Server & { notifySettings(): void; notifyMemoryPresence(): void; connectedSources(): Set<string>; requestVoice(source: string, duckWake: string): number; requestSpeak(source: string, action: DuckSpeakAction, token: string): number; realtimeSessions: RealtimeSessions | null } {
   const { store, runner, auth, chat, realtime, webSearch, photoSearch, images, home, codexAuth } = options;
   /** SSE 串流：client_id → 回應。工具呼叫只送到擁有工作階段的那一條。 */
   const clients = new Map<string, { response: ServerResponse; source: string }>();
@@ -689,6 +693,26 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
       }
       return sendJson(res, 200, { ok: true });
     }
+    const speaker = options.duck?.speaker;
+    if (speaker && method === "POST" && path === DUCK_SPEAK_PATHS.call) {
+      const body = await readJson(req);
+      if (typeof body.sdp !== "string") throw new HttpError(400, "sdp offer is required");
+      try {
+        return sendJson(res, 200, { sdp: await speaker.call(body.token, pageSource(req.headers["x-nous-terminal"]), body.sdp) });
+      } catch (err) {
+        if (err instanceof SpeakOnlyRefused) throw new HttpError(409, err.message);
+        if (err instanceof RouteStartError) throw new HttpError(err.status, err.message);
+        throw err;
+      }
+    }
+    if (speaker && method === "POST" && path === DUCK_SPEAK_PATHS.report) {
+      const body = await readJson(req);
+      if (!isDuckSpeakReport(body.state)) throw new HttpError(400, "valid state is required");
+      const accepted = speaker.report(body.token, pageSource(req.headers["x-nous-terminal"]), body.state, typeof body.reason === "string" ? body.reason : undefined);
+      return sendJson(res, 200, { ok: true, accepted });
+    }
+    // 試播：念一句固定、沒有人名的話，用來實測上游接不接受只收的連線。
+    if (speaker && method === "POST" && path === DUCK_SPEAK_PATHS.trial) return sendJson(res, 200, await speaker.trial());
     if (method === "POST" && path === "/api/realtime/end") {
       const body = await readJson(req);
       const { sessionId, owner } = sessionAuth(body);
@@ -1196,6 +1220,12 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
         sent += 1;
       }
       return sent;
+    },
+    /** DUCK-12：叫鴨子終端的頁面開連線、開始播、停（SSE duck.speak）。回傳送到幾條串流。 */
+    requestSpeak: (source: string, action: DuckSpeakAction, token: string): number => {
+      const targets = [...clients.values()].filter((c) => c.source === source);
+      for (const client of targets) client.response.write(`data: ${JSON.stringify({ type: "duck.speak", sequence: ++sequence, action, token } satisfies ServerEvent)}\n\n`);
+      return targets.length;
     },
     /** ALARM-1：現在有 SSE 串流的頁面來源（"main" 或終端機識別碼）。 */
     connectedSources: (): Set<string> => new Set([...clients.values()].map((c) => c.source)),
