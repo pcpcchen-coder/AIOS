@@ -167,6 +167,8 @@ export interface RealtimeSessionsOptions {
    * 只有通知、沒有回傳值，觀察者丟錯也不影響通話；沒有提供時什麼都不做（行為和加入之前相同）。事件不含逐字稿、音訊或使用者內容。
    */
   onSessionEvent?: (event: SessionLifecycleEvent) => void;
+  /** DUCK-12：核心接受了一次開始（含記憶撤銷後的重建與改路徑，onSessionEvent 的 started 沒有這兩種）。只播不收的那一條要馬上讓開。 */
+  onClaim?: () => void;
   costLog?: {
     record(record: VoiceCostRecord): void;
     /** 改寫同一個 session_id 最後一筆（頁面的 no_voice／usage 晚於核心的結束才到時）。 */
@@ -571,7 +573,21 @@ export class RealtimeSessions {
       at: this.now(),
     };
     this.decisions.set(decision.id, decision);
+    try {
+      this.options.onClaim?.();
+    } catch {
+      // 讓開失敗不影響通話
+    }
     return decision;
+  }
+
+  /**
+   * DUCK-12：有通話，或馬上會有：進行中、正在連線、已接受開始但頁面還沒送 offer、記憶撤銷後還在確認停播。
+   * view().active 只看得到已連上的。頁面放棄的開始最多算到它過期（pendingTtlMs）。
+   */
+  get occupied(): boolean {
+    this.sweep();
+    return this.decisions.size > 0 || this.live !== null || (this.ga !== null && !this.ga.closed) || [...this.revoked.values()].some((r) => !r.settled && this.now() - r.at < REVOKE_SETTLE_MS);
   }
 
   private sweep(): void {

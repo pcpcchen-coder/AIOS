@@ -6,6 +6,8 @@ import { CodexAuth } from "../server/codex-auth.ts";
 import { parseDuckSpeakOnly } from "../server/config.ts";
 import { DuckSpeakOnly, SPEAK_ONLY_INSTRUCTIONS, SpeakOnlyRefused, type DuckSpeakOnlyOptions } from "../server/duck/speak-only.ts";
 import { LiveRoute, type SpeakOnlyEvents, type SpeakOnlyLine } from "../server/live-route.ts";
+import { RealtimeSessions } from "../server/realtime-routes.ts";
+import { RouteStartError } from "../server/realtime-contracts.ts";
 import { startNous, type NousHandle } from "../server/nous.ts";
 import { DUCK_SPEAK_PATHS, DUCK_SPEAK_TOKEN, isReceiveOnlyOffer, type DuckSpeakAction } from "../shared/duck-speak-only.ts";
 import { DuckSpeaker, HEARD_MS, HEARD_RMS, QUIET_MS, SPEAK_MAX_MS } from "../src/duck-speak-only.ts";
@@ -31,6 +33,14 @@ describe("isReceiveOnlyOffer", () => {
     ["video", `${OFFER}m=video 9 X 0\r\na=recvonly\r\n`],
     ["no audio", "v=0\r\nm=application 9 X y\r\n"],
     ["not SDP", "hello a=recvonly"],
+    ["a hidden direction with spaces and capitals", OFFER.replace("a=mid:0", " A=SendRecv ")],
+    ["an indented source", OFFER.replace("a=mid:0", "\ta=ssrc:1 cname:x")],
+    ["recvonly that is not written exactly", OFFER.replace("a=recvonly", " a=recvonly")],
+    ["a direction behind a lone CR", OFFER.replace("a=mid:0", "a=mid:0\ra=sendrecv")],
+    ["LF line ends", OFFER.replaceAll("\r\n", "\n")],
+    ["a Unicode line separator", OFFER.replace("a=mid:0", "a=mid:0\u2028a=sendrecv")],
+    ["a media line in capitals", `${OFFER}M=video 9 X 0\r\n`],
+    ["simulcast", OFFER.replace("a=mid:0", "a=simulcast:send 1")],
   ])("refuses: %s", (_name, sdp) => expect(isReceiveOnlyOffer(sdp)).toBe(false));
 });
 
@@ -58,7 +68,9 @@ describe("DuckSpeaker（頁面）", () => {
     const log: string[] = [];
     let level: ((rms: number) => void) | null = null;
     let now = 0;
+    let audible = true;
     const speaker = new DuckSpeaker({
+      audible: () => audible,
       createPeer: () => peer as unknown as RTCPeerConnection,
       playRemote: () => (log.push("play"), () => void log.push("silence")),
       watchLevel: (_s, on) => ((level = on), () => void (level = null)),
@@ -67,8 +79,38 @@ describe("DuckSpeaker（頁面）", () => {
       blocked: () => over.blocked ?? null,
       now: () => now,
     });
-    return { peer, log, speaker, level: (rms: number, after: number) => ((now += after), level?.(rms)), watching: () => level !== null };
+    return { peer, log, speaker, level: (rms: number, after: number) => ((now += after), level?.(rms)), watching: () => level !== null, mute: (on: boolean) => void (audible = !on) };
   }
+
+  it("never reports played when the sound was muted while it was speaking", async () => {
+    for (const midway of [false, true]) {
+      const t = make();
+      await t.speaker.open("t1");
+      t.speaker.play("t1");
+      if (midway) t.level(HEARD_RMS, 10);
+      t.mute(true);
+      t.level(HEARD_RMS, HEARD_MS);
+      t.level(0, QUIET_MS);
+      await tick();
+      expect(t.log.slice(-2)).toEqual(["failed:muted", "stopped"]);
+      expect(t.log).not.toContain("played");
+    }
+  });
+
+  it("muting only while nothing is being said loses nothing", async () => {
+    const t = make();
+    await t.speaker.open("t1");
+    t.speaker.play("t1");
+    t.mute(true);
+    t.level(0, 100);
+    t.mute(false);
+    t.level(HEARD_RMS, 0);
+    t.level(HEARD_RMS, HEARD_MS);
+    t.level(0, 0);
+    t.level(0, QUIET_MS);
+    await tick();
+    expect(t.log.slice(-2)).toEqual(["played", "stopped"]);
+  });
 
   it("asks for a receive-only connection, plays only when told, then releases playback and the connection", async () => {
     const t = make();
@@ -201,7 +243,7 @@ describe("DuckSpeakOnly（核心）", () => {
   it("asks the duck before playback opens, sends the sentence only after it opens, then hangs up", async () => {
     const t = make();
     let answer!: (ok: boolean) => void;
-    const result = t.speaker.speak("起床了", () => new Promise((r) => (answer = r)));
+    const result = t.speaker.speak("起床了", { grant: () => new Promise((r) => (answer = r)) });
     expect(t.token()).toMatch(DUCK_SPEAK_TOKEN);
     await t.up();
     expect(t.sent).toEqual(["open"]);
@@ -223,7 +265,7 @@ describe("DuckSpeakOnly（核心）", () => {
 
   it("not granted: no playback, no sentence, hangs up", async () => {
     const t = make();
-    const result = t.speaker.speak("起床了", async () => false);
+    const result = t.speaker.speak("起床了", { grant: async () => false });
     await t.up();
     t.page("stopped");
     expect(await result).toMatchObject({ status: "not_spoken", reason: "not_granted" });
@@ -308,6 +350,70 @@ describe("DuckSpeakOnly（核心）", () => {
     expect(closed).toBe(1);
   });
 
+  it("waits for the duck's answer only so long, and ignores a late yes", async () => {
+    const t = make({ ms: { connect: 200, open: 100, speak: 200, stop: 10, words: 10, grant: 20 } });
+    let answer!: (ok: boolean) => void;
+    const result = t.speaker.speak("起床了", { grant: () => new Promise((r) => (answer = r)) });
+    await t.up();
+    expect(await result).toMatchObject({ status: "not_spoken", reason: "grant_timeout" });
+    answer(true);
+    await tick();
+    expect(t.said).toEqual([]);
+    expect(t.sent).toEqual(["open", "stop"]);
+  });
+
+  it("does not ask when it is not connected within the duck's reply time, or when asking throws", async () => {
+    const grant = vi.fn(async () => true);
+    expect(await make({ ms: { connect: 60_000, stop: 10 } }).speaker.speak("起床了", { grant, replyWithinMs: 20 })).toMatchObject({ status: "not_spoken", reason: "connect_timeout" });
+    expect(grant).not.toHaveBeenCalled();
+    const t = make();
+    const result = t.speaker.speak("起床了", { grant: () => { throw new Error("x"); } });
+    await t.up();
+    expect(await result).toMatchObject({ status: "not_spoken", reason: "not_granted" });
+  });
+
+  it("a send that breaks half way is unknown; one that sent nothing is not_spoken", async () => {
+    for (const [say, status] of [[() => { throw new Error("socket"); }, "unknown"], [() => false, "not_spoken"]] as const) {
+      const t = make({ connect: async (_s, _i, e) => (queueMicrotask(e.started), { answerSdp: "v=0", say, close: () => {} }) });
+      const result = t.speaker.speak("起床了");
+      await t.speaker.call(t.token(), "duck", OFFER);
+      t.page("ready");
+      await tick();
+      t.page("playing");
+      expect(await result).toMatchObject({ status });
+    }
+  });
+
+  it("has a cooldown and hourly and daily limits that count only real connections", async () => {
+    let now = 0;
+    const t = make({ now: () => now, limits: { cooldownMs: 10, perHour: 2, perDay: 3 }, ms: { stop: 1 } });
+    const once = async () => {
+      const result = t.speaker.speak("起床了");
+      const reached = t.speaker.active;
+      if (reached) {
+        await t.speaker.call(t.token(), "duck", OFFER);
+        t.speaker.yield();
+      }
+      return { reached, reason: (await result).reason };
+    };
+    expect((await once()).reached).toBe(true);
+    expect(await once()).toEqual({ reached: false, reason: "cooldown" });
+    now += 10;
+    expect((await once()).reached).toBe(true);
+    now += 10;
+    expect(await once()).toEqual({ reached: false, reason: "hour_limit" });
+    now += 3_600_000;
+    expect((await once()).reached).toBe(true);
+    now += 3_600_000;
+    expect(await once()).toEqual({ reached: false, reason: "day_limit" });
+    now += 24 * 3_600_000;
+    expect((await once()).reached).toBe(true);
+    // 沒有頁面、沒有連到上游的不算次數。
+    const none = make({ request: () => 0, limits: { cooldownMs: 1_000_000 } });
+    expect((await none.speaker.speak("x")).reason).toBe("no_page");
+    expect((await none.speaker.speak("x")).reason).toBe("no_page");
+  });
+
   it("a page that never comes back ends as not_spoken", async () => {
     expect(await make().speaker.speak("起床了")).toMatchObject({ status: "not_spoken", reason: "connect_timeout", page_stopped: false });
   });
@@ -363,6 +469,41 @@ describe("LiveRoute.openSpeakOnly（假的上游）", () => {
     (await sideband.next()).drop();
     await vi.waitFor(() => expect(ended).toHaveBeenCalledTimes(1));
     expect(ended).toHaveBeenCalledWith("connection_lost");
+  });
+});
+
+describe("RealtimeSessions：有通話或馬上會有", () => {
+  const route = (id: "live" | "api_key", connect: () => Promise<never>) => ({ id, readiness: () => ({ ready: true }), describe: () => ({ model: "m" }), baseInfo: () => ({}), connect }) as never;
+  function make(connect: () => Promise<never> = () => new Promise<never>(() => {})) {
+    let now = 0;
+    const onClaim = vi.fn();
+    const sessions = new RealtimeSessions({ routes: { live: route("live", connect), api_key: route("api_key", connect) }, preference: () => "auto", tasks: () => [], send: () => true, onClaim, now: () => now });
+    return { sessions, onClaim, later: (ms: number) => void (now += ms) };
+  }
+
+  it("counts a start from the moment it is accepted and while it is connecting, which view().active does not show", async () => {
+    const t = make();
+    expect(t.sessions.occupied).toBe(false);
+    const d = t.sessions.start("sse_a", "user");
+    if (!d.ok) throw new Error("start");
+    expect(t.onClaim).toHaveBeenCalledTimes(1);
+    expect([t.sessions.occupied, t.sessions.view().active]).toEqual([true, null]);
+    void t.sessions.call("v=0", d.session_id, d.owner).catch(() => undefined);
+    await tick();
+    expect([t.sessions.occupied, t.sessions.view().active]).toEqual([true, null]);
+  });
+
+  it("a start the page abandons stops counting when it expires; a fallback claims again", async () => {
+    const t = make();
+    t.sessions.start("sse_a", "user");
+    t.later(60_001);
+    expect(t.sessions.occupied).toBe(false);
+    const f = make(() => Promise.reject(new RouteStartError("network", 502, "fixture", true)));
+    const d = f.sessions.start("sse_a", "user");
+    if (!d.ok) throw new Error("start");
+    await expect(f.sessions.call("v=0", d.session_id, d.owner)).rejects.toThrow();
+    expect(f.onClaim).toHaveBeenCalledTimes(2);
+    expect(f.sessions.occupied).toBe(true);
   });
 });
 

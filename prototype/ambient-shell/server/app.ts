@@ -226,6 +226,8 @@ export interface AppOptions {
   memoriesHold?: (terminal: string, report: MemoriesHoldReport | null | undefined) => void;
   /** DUCK-1：即時語音工作階段的觀察者（鴨子的 presence）。未提供時 RealtimeSessions 不通知任何人。 */
   voiceSessionObserver?: (event: SessionLifecycleEvent) => void;
+  /** DUCK-12：核心接受了一次即時語音的開始（含重建與改路徑）。 */
+  onVoiceClaim?: () => void;
   /**
    * DUCK-2：鴨子當語音終端（NOUS_DUCK=on 才提供）。terminal＝鴨子終端頁面的來源；redeemWake＝核對並用掉核心發的喚醒權杖；
    * onPhase＝鴨子終端的頁面回報的語音狀態。未提供時：/api/realtime/start 不認 duck_wake、沒有 /api/realtime/phase、settings 沒有 duck。
@@ -343,6 +345,7 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
         // PRO-1：看著說話或喚醒開始（會打招呼的通話）時先取天氣，招呼決策時已在快取裡。
         ...(options.proactive ? { onGreetingStart: () => options.proactive?.prefetch() } : {}),
         ...(options.voiceSessionObserver ? { onSessionEvent: options.voiceSessionObserver } : {}),
+        ...(options.onVoiceClaim ? { onClaim: options.onVoiceClaim } : {}),
       })
     : null;
   const tasksFor = (target: ChatTarget | null, page?: string) => tasksForTarget(store, options.memory ?? null, target, page);
