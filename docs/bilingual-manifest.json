@@ -326,8 +326,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "5ddbeb5b57447447ee180cb664764262cacc8eb248fa78496e7e2dd115bcaa06",
-      "translationSha256": "bbd7fdce9af8edd1c01dc019674063de2ae9505ad950bda9070276bcf9729caa"
+      "sourceSha256": "f33b0993953c6067e3ce930fd0fd6a8ed5b0904cd9d3ac091a93a5cd3c2b2ba6",
+      "translationSha256": "60643fe7c1a054e5a279ee2e19c39a5558b95763bfad111bd05dec16fc13112b"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -636,6 +636,13 @@
       "translation": "docs/validation/duck-moves-2026-11-29.en.md",
       "sourceSha256": "7c3afb3a350cdb3e14eb395e087a3883dc596308afe89a8e26bf507c01d7ef76",
       "translationSha256": "7d84212d633528253dfec5cef9719819f7bcfded6d8e2b31d1f32d49af505d4b"
+    },
+    {
+      "source": "docs/validation/duck-no-brain-2026-12-25.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-no-brain-2026-12-25.en.md",
+      "sourceSha256": "dd4dcfee131d8f6c9b27c64f1e349eb92dd24cb2f3e6064fb140b6e3bf13fb97",
+      "translationSha256": "bc80ee4e4f8dd33d5339f49011a32ddb0dc5ac318d0e6a70226ec6bf1b6e8ede"
     },
     {
       "source": "docs/validation/duck-places-page-2026-12-24.md",

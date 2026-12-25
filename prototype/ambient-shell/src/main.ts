@@ -30,6 +30,7 @@ import { browserWatchLevel, LiveVoice, orphanStopReport } from "./live-voice.ts"
 import { greetingFor, idleSession, newInteractionId, openRealtime, wakeTriggerAction, type GreetingOnce, type RealtimeSession, type RealtimeStartSource, type SessionDecision } from "./realtime-session.ts";
 import { CALL_END_TEXT, type CallAnswer, type LiveCoreEvent, type LiveMemoryReason, type RealtimeServerEvent, type RouteId } from "../shared/realtime-route.ts";
 import { Brain } from "./brain.ts";
+import { BrainGate, drawsAtLoad } from "./brain-gate.ts";
 import { applyProfile, loadGpuDrawing, loadProfile, memoriesRenderBudget, saveGpuDrawing, saveProfile, type PerformanceProfile, type RenderBudget } from "./performance.ts";
 import { MEMORIES_OFF, memoryCaption, stepMemories, wakeMemories, type MemoriesItem, type MemoriesState } from "../shared/memories.ts";
 import { MEMORIES_TIMING, MemoriesPresenter, refreshMemoriesItems } from "./memories.ts";
@@ -245,7 +246,14 @@ let conversationEpoch = 0;
 let pendingProviderSelection: { epoch: number; account: string } | null = null;
 
 const isPi4 = bridges.terminal === "rpi4";
-const brain = new Brain(canvas, isPi4 ? 1.5 : 1);
+// DUCK-13：鴨子身上的終端頁面沒有螢幕，不畫電子腦（src/brain-gate.ts）；決定在 applyEffectiveSettings。
+const brain = new BrainGate({
+  create: () => new Brain(canvas, isPi4 ? 1.5 : 1),
+  decided: (drawing) => {
+    canvas.hidden = !drawing;
+    document.documentElement.classList.toggle("no-decoration", !drawing);
+  },
+});
 // 這台裝置的畫面效能（George 2026-11-05）：只改電子腦的繪製與背景模糊，存在這個頁面；Pi 終端機預設「平衡」。
 // MEMO-1：播放回憶時電子腦降到「省電」的每秒格數與光暈，把 Pi 4 的 GPU／CPU 留給照片與影片解碼；收起後回到原本的設定。
 // 2026-11-07：解析度維持這台裝置原本的設定（memoriesRenderBudget）。退到角落的那 1.2 秒仍用原本的每秒格數，移動才順，到位後才降。
@@ -260,7 +268,7 @@ brain.setRendererPreference(gpuDrawing);
 brain.onRendererChange = (status) => {
   if (shell.surface?.kind === "settings") refreshPerformanceReadout(surfaceRoot, brain.frameStats(), status);
 };
-brain.start();
+if (drawsAtLoad(bridges.terminal)) brain.start();
 
 /**
  * MEMO-1 回憶模式：電子腦閒置 idle_s 後照片與影片從電子腦浮現；任何喚醒立即收起（shared/memories.ts 的狀態機）。
@@ -1212,6 +1220,8 @@ function applyEffectiveSettings(value: SettingsView, preserveEntry = false): voi
   const wasActive = settings?.camera?.active;
   if (!settings || JSON.stringify(settings) !== JSON.stringify(value)) settingsRevision++;
   settings = value;
+  // 鴨子終端沒有螢幕：只給人看的畫面（電子腦、時鐘、家中角落、回憶照片、CSS 動畫）都不跑。
+  brain.setDrawing(!value.duck?.terminal);
   // 只有值真的改變、而且語音正開著時才從現在重新倒數（setIdleMs 內判斷）；無關的設定更新不延長倒數。
   const idle = idleTimeoutsMs(value.voice);
   conversation.setIdleMs(idle.voice_mode);
@@ -1227,8 +1237,8 @@ function applyEffectiveSettings(value: SettingsView, preserveEntry = false): voi
   // DUCK-2：鴨子終端的喚醒由鴨子本機偵測（duck-link），這個頁面不啟動自己的喚醒聆聽（避免兩個偵測器搶同一支麥克風）。
   syncWake(value.duck?.terminal ? undefined : value.wake);
   syncAudioPrefs(value);
-  clockCorner.setEnabled(value.clock?.enabled === true);
-  homeCorner.setEnabled(value.home_corner?.enabled === true);
+  clockCorner.setEnabled(value.clock?.enabled === true && !value.duck?.terminal);
+  homeCorner.setEnabled(value.home_corner?.enabled === true && !value.duck?.terminal);
   alarmRing.sync(value.alarms);
   // DN-2：核心的日夜間設定或手動切換可能變了（另一台裝置、選單列、語音）。
   migrateDayNightPrefs();
@@ -3937,7 +3947,7 @@ function wakeMemoriesNow(): void {
 
 function syncMemories(): void {
   const prefs = settings?.memories?.prefs ?? null;
-  const enabled = !!prefs?.enabled && connected && !currentNightEffects().pauseMemories;
+  const enabled = !!prefs?.enabled && !settings?.duck?.terminal && connected && !currentNightEffects().pauseMemories;
   const now = performance.now();
   // 安全網：任何原因留下、沒人用的空白輸入列（Pi 沒有鍵盤）關掉；dispatch 會重畫並再進來一次。
   if (idleInput.step(now, {
