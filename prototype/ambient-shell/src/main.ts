@@ -3115,6 +3115,7 @@ function onDuckWake(duckWake: string): void {
 const duckSpeaker = new DuckSpeaker({
   createPeer: () => new RTCPeerConnection(),
   playRemote: trackedPlayRemote,
+  audible: () => liveAudio !== null && !liveAudio.muted && !liveAudio.paused && liveAudio.volume > 0,
   watchLevel: browserWatchLevel,
   exchange: async (token, sdp) => (await api.duckSpeakCall(token, sdp)).sdp,
   report: async (token, state, reason) => void (await api.duckSpeakReport(token, state, reason)),

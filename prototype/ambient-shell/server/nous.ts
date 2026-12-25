@@ -636,17 +636,17 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     request: (action, token) => server.requestSpeak(config.duck.terminal, action, token),
     readiness: () => live.readiness(),
     connect: (sdp, instructions, events, signal) => live.openSpeakOnly(sdp, instructions, events, signal),
-    busy: () => duckCalls.anyActive() || server.realtimeSessions?.view().active != null,
+    busy: () => duckCalls.anyActive() || server.realtimeSessions?.occupied === true,
     log: (line) => log(`鴨子：${line}`),
   }) : null;
   const server = createApp({
     cameraEnable: options.cameraEnable ?? "http",
     terminals,
     memoriesHold: (terminal, report) => memoriesHoldLog.note(terminal, report),
+    ...(duckSpeaker ? { onVoiceClaim: () => duckSpeaker.yield() } : {}),
     ...(duckBridge ? { voiceSessionObserver: (event) => {
       // 鴨子終端開始新的一通：上一通念過的預約草稿作廢。
       if (event.kind === "started" && event.page === config.duck.terminal) duckErrandTools?.dropDraft();
-      if (event.kind === "started") duckSpeaker?.yield();
       duckBridge.observe(event);
     } } : {}),
     // DUCK-2：鴨子當語音終端。喚醒權杖的核對與鴨子終端頁面回報的語音狀態（→ presence，有真的 speaking）。

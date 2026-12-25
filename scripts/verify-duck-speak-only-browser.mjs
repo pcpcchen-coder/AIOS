@@ -140,6 +140,20 @@ try {
   assert.equal(appended.filter((e) => e.type === 'session.context.append').length, 1);
   assert.equal(appended.at(-1).type, 'session.close');
 
+  // Straight away again: the cooldown refuses it without calling upstream.
+  const cooling = await trial();
+  assert.deepEqual([cooling.status, cooling.reason, offers.length], ['not_spoken', 'cooldown', 1]);
+  const cooled = () => new Promise((r) => setTimeout(r, 10_500));
+
+  // Muted while the model is speaking (what a ringing alarm does to the same element): never "done".
+  await cooled();
+  const mutedRun = trial();
+  await page.waitForFunction(() => window.seen.audio.some((a) => a.srcObject && !a.paused), null, { timeout: 15_000 });
+  await page.evaluate(() => { seen.audio.at(-1).muted = true; });
+  const muted = await mutedRun;
+  assert.deepEqual([muted.status, muted.reason, muted.page_stopped], ['unknown', 'muted', true], JSON.stringify(muted));
+  await cooled();
+
   // The model never speaks: unknown, and the page still lets go.
   mute = true;
   const silent = await trial();
@@ -152,6 +166,7 @@ try {
   duck = new MockDuck({ url: `ws://127.0.0.1:${core.port}/duck-link` });
   await duck.connect();
   await page.waitForTimeout(500);
+  await cooled();
   mute = true;
   const interrupted = trial();
   await page.waitForFunction(() => window.seen.audio.some((a) => a.srcObject && !a.paused), null, { timeout: 15_000 });
@@ -165,7 +180,7 @@ try {
   assert.match(offers.at(-1).sdp, /a=sendrecv/);
   assert.deepEqual([(await trial()).reason], ['busy']);
 
-  console.log(JSON.stringify({ ok: true, simulated_upstream: true, ready_ms: done.ready_ms, after, yielded, control_packets: control }, null, 2));
+  console.log(JSON.stringify({ ok: true, simulated_upstream: true, ready_ms: done.ready_ms, after, muted, yielded, control_packets: control }, null, 2));
 } catch (err) {
   failed = true;
   console.error(err);

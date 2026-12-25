@@ -16,6 +16,8 @@ export interface DuckSpeakerDeps {
   createPeer(): RTCPeerConnection;
   /** 播放遠端聲音；回傳停止（停止後播放元素不再佔著來源）。 */
   playRemote(stream: MediaStream): () => void;
+  /** 喇叭現在聽得到這個播放嗎（沒被靜音、音量不是 0、沒有暫停）。看不到系統音量與喇叭本身。 */
+  audible(): boolean;
   watchLevel(stream: MediaStream, onLevel: (rms: number) => void): () => void;
   exchange(token: string, offerSdp: string): Promise<string>;
   report(token: string, state: DuckSpeakReport, reason?: string): Promise<void>;
@@ -108,6 +110,8 @@ export class DuckSpeaker {
     if (this.run !== run) return;
     const now = (this.deps.now ?? Date.now)();
     if (rms >= HEARD_RMS) {
+      // 量的是遠端串流，不是喇叭：有聲音卻被靜音（例如鬧鈴響）時不能說播完，馬上收掉。
+      if (!this.deps.audible()) return this.fail(run, "muted");
       run.quietSince = null;
       run.loudSince ??= now;
       if (now - run.loudSince >= HEARD_MS) run.heard = true;

@@ -25,17 +25,22 @@ export const DUCK_SPEAK_REASON = /^[a-z0-9_]{1,48}$/;
 export const DUCK_SPEAK_TRIAL_SENTENCE = "起床了";
 
 /**
- * offer 是不是「只收」：剛好一段 m=audio、明寫 a=recvonly、沒有任何送出方向，也沒有宣告自己的音源（ssrc、msid）。
+ * offer 是不是「只收」：剛好一段 m=audio、明寫 a=recvonly、沒有任何送出方向，也沒有宣告自己的音源（ssrc、msid、rid、simulcast）。
  * 沒寫方向的段落在 SDP 裡等於 sendrecv，所以一定要明寫。其他段落只准資料通道。
+ * 寬嚴不對稱：拒絕的檢查忽略大小寫與空白，允許的那一行要一字不差；換行只收 CRLF（單獨的 CR 或 LF 別人可能解讀成不同的行）。
  */
 export function isReceiveOnlyOffer(sdp: string): boolean {
-  if (!sdp.startsWith("v=0")) return false;
-  const lines = sdp.split(/\r\n|\r|\n/);
-  if (lines.some((l) => /^a=(sendrecv|sendonly)\s*$/.test(l) || /^a=(ssrc|ssrc-group|msid):/.test(l))) return false;
+  if (!sdp.startsWith("v=0\r\n")) return false;
+  const lines = sdp.split("\r\n");
+  // 除了 CRLF 之外不收任何控制字元與 Unicode 換行。
+  if (lines.some((l) => /[\u0000-\u0008\u000a-\u001f\u007f\u0085\u2028\u2029]/.test(l))) return false;
+  if (lines.some((l) => /^\s*a\s*=\s*(sendrecv|sendonly|ssrc|ssrc-group|msid|rid|simulcast)\s*(:|\s|$)/i.test(l))) return false;
+  // 看起來像 m= 但寫法不標準的行不猜。
+  if (lines.some((l) => /^\s*m\s*=/i.test(l) && !/^m=[a-z]+ /.test(l))) return false;
   const media: { kind: string; lines: string[] }[] = [];
   for (const line of lines) {
     if (line.startsWith("m=")) media.push({ kind: line.slice(2).split(" ")[0]!, lines: [] });
-    else media.at(-1)?.lines.push(line.trim());
+    else media.at(-1)?.lines.push(line);
   }
   const audio = media.filter((m) => m.kind === "audio");
   return audio.length === 1 && media.every((m) => m.kind === "audio" || m.kind === "application") && audio[0]!.lines.includes("a=recvonly");

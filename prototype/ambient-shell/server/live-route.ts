@@ -427,6 +427,7 @@ class SpeakOnlyCall implements SpeakOnlyLine {
     socket.addEventListener("error", () => this.lost("connection_lost"));
   }
 
+  /** false＝什麼都沒送。分段送到一半壞掉會丟例外：前面的可能已經送到，呼叫的人不能當成沒送。 */
   say(text: string): boolean {
     if (this.over || this.socket.readyState !== 1) return false;
     for (const piece of chunkForAppend(text)) this.socket.send(JSON.stringify({ type: "session.context.append", channel: "speakable", content: [{ type: "input_text", text: piece }] }));

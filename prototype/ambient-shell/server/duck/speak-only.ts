@@ -19,6 +19,8 @@ export const SPEAK_ONLY_MS = {
   connect: 20_000,
   /** 頁面收到 play 到播放元素開了。 */
   open: 3_000,
+  /** 等鴨子回答這一次讓不讓說。 */
+  grant: 5_000,
   /** 送出句子到頁面說播完。 */
   speak: 15_000,
   /** 叫頁面停到它說停了。 */
@@ -27,8 +29,26 @@ export const SPEAK_ONLY_MS = {
   words: 1_000,
 } as const;
 
+/**
+ * 暫定值，沒有依實際用量調過：每一次都會用到 ChatGPT 方案的額度。只算真的向上游連線的次數，連不成的也算。
+ * 叫一個人最多 3 次、每 30 秒一次，冷卻要比那個間隔短。只記在記憶體，核心重開就歸零。
+ */
+export const SPEAK_ONLY_LIMITS = { cooldownMs: 10_000, perHour: 12, perDay: 40 } as const;
+
+const HOUR_MS = 3_600_000;
+
+export interface SpeakOnlyAsk {
+  /** 連線好了、出聲之前問一次；不是 true 就不出聲，直接掛斷。 */
+  grant(): Promise<boolean>;
+  /** 鴨子等多久（duck-link 提案的 reply_within_ms）：這之前沒有連好就不問了，它已經自己叫了。 */
+  replyWithinMs?: number;
+}
+
 export interface SpeakOnlyResult {
-  /** not_spoken：句子沒有送出，一定沒出聲。 */
+  /**
+   * done：頁面播出聲音，也停了。unknown：句子可能已經送出，之後才出問題。
+   * not_spoken：句子確定沒送出。不等於沒出聲：模型會不會自己開口，沒打過真的通話前不知道。
+   */
   status: "done" | "unknown" | "not_spoken";
   reason: string | null;
   /** 上游回報的念出內容和句子相不相同；沒有逐字稿時 unknown。 */
@@ -50,6 +70,7 @@ export interface DuckSpeakOnlyOptions {
   log?: (line: string) => void;
   now?: () => number;
   ms?: Partial<Record<keyof typeof SPEAK_ONLY_MS, number>>;
+  limits?: Partial<Record<keyof typeof SPEAK_ONLY_LIMITS, number>>;
 }
 
 type Mark = DuckSpeakReport | "started" | "words";
@@ -71,11 +92,16 @@ const normalize = (text: string): string => text.replace(/[\s\p{P}\p{S}]/gu, "")
 
 export class DuckSpeakOnly {
   private run: Run | null = null;
+  /** 向上游連線的時間，只留最近一天。 */
+  private dials: number[] = [];
+  private readonly limits: Record<keyof typeof SPEAK_ONLY_LIMITS, number>;
   private readonly now: () => number;
   private readonly ms: Record<keyof typeof SPEAK_ONLY_MS, number>;
 
   constructor(private readonly options: DuckSpeakOnlyOptions) {
-    this.now = options.now ?? Date.now;
+    // 單調時鐘：Mac 調時間時冷卻與次數不會亂。
+    this.now = options.now ?? (() => performance.now());
+    this.limits = { ...SPEAK_ONLY_LIMITS, ...options.limits };
     this.ms = { ...SPEAK_ONLY_MS, ...options.ms };
   }
 
@@ -83,12 +109,22 @@ export class DuckSpeakOnly {
     return this.run !== null;
   }
 
-  /** grant：連線好了、出聲之前問一次；不是 true 就不出聲，直接掛斷。 */
-  async speak(sentence: string, grant?: () => Promise<boolean>): Promise<SpeakOnlyResult> {
+  /** 現在不能再打的原因。 */
+  private limited(): string | null {
+    const now = this.now();
+    this.dials = this.dials.filter((t) => now - t < 24 * HOUR_MS);
+    if (now - (this.dials.at(-1) ?? -Infinity) < this.limits.cooldownMs) return "cooldown";
+    if (this.dials.filter((t) => now - t < HOUR_MS).length >= this.limits.perHour) return "hour_limit";
+    return this.dials.length >= this.limits.perDay ? "day_limit" : null;
+  }
+
+  async speak(sentence: string, ask?: SpeakOnlyAsk): Promise<SpeakOnlyResult> {
     const refused = (reason: string): SpeakOnlyResult => ({ status: "not_spoken", reason, words: "unknown", page_stopped: true, ready_ms: null });
     if (this.run || this.options.busy()) return refused("busy");
     const ready = this.options.readiness();
     if (!ready.ready) return refused(ready.reason);
+    const limited = this.limited();
+    if (limited) return refused(limited);
     const at = this.now();
     const run: Run = { token: `ds_${randomBytes(16).toString("hex")}`, seen: new Set(), waiters: new Set(), abort: new AbortController(), broken: null, offered: false, line: null, said: "" };
     this.run = run;
@@ -98,13 +134,20 @@ export class DuckSpeakOnly {
     try {
       pages = this.options.request("open", run.token);
       if (pages !== 1) throw new SpeakOnlyRefused(pages === 0 ? "no_page" : "many_pages");
-      await this.wait(run, ["ready", "started"], this.ms.connect, "connect_timeout");
-      readyMs = this.now() - at;
-      if (grant && (await this.until(run, grant().catch(() => false))) !== true) throw new SpeakOnlyRefused("not_granted");
+      await this.wait(run, ["ready", "started"], Math.min(this.ms.connect, ask?.replyWithinMs ?? Infinity), "connect_timeout");
+      readyMs = Math.round(this.now() - at);
+      if (ask) {
+        const answer = await this.until(run, Promise.resolve().then(() => ask.grant()).catch(() => false), this.ms.grant);
+        if (answer !== true) throw new SpeakOnlyRefused(answer === null ? "grant_timeout" : "not_granted");
+      }
       this.options.request("play", run.token);
       await this.wait(run, ["playing"], this.ms.open, "play_timeout");
-      if (!run.line!.say(speakOnlyLine(sentence))) throw new SpeakOnlyRefused("connection_lost");
+      // 先當成可能送出了：分段送到一半丟例外時，前面的可能已經念出來。
       status = "unknown";
+      if (!run.line!.say(speakOnlyLine(sentence))) {
+        status = "not_spoken";
+        throw new SpeakOnlyRefused("connection_lost");
+      }
       await this.wait(run, ["played"], this.ms.speak, "speak_timeout");
       status = "done";
       await this.wait(run, ["words"], this.ms.words, "no_words").catch(() => undefined);
@@ -139,6 +182,7 @@ export class DuckSpeakOnly {
       this.breakRun(run, "offer_would_send");
       throw new SpeakOnlyRefused("offer_would_send");
     }
+    this.dials.push(this.now());
     let line: SpeakOnlyLine;
     try {
       line = await this.options.connect(offerSdp, SPEAK_ONLY_INSTRUCTIONS, {
@@ -208,20 +252,21 @@ export class DuckSpeakOnly {
     });
   }
 
-  /** 等別人回答（grant）時壞掉就不等了。 */
-  private until<T>(run: Run, answer: Promise<T>): Promise<T | null> {
+  /** 等別人回答（grant）時壞掉或逾時就不等了，回 null；晚到的回答不採用。 */
+  private until<T>(run: Run, answer: Promise<T>, ms: number): Promise<T | null> {
     return new Promise((resolve) => {
-      const check = () => {
-        if (!run.broken) return;
+      const done = (value: T | null) => {
+        clearTimeout(timer);
         run.waiters.delete(check);
-        resolve(null);
+        resolve(run.broken ? null : value);
       };
+      const check = () => {
+        if (run.broken) done(null);
+      };
+      const timer = setTimeout(() => done(null), ms);
       run.waiters.add(check);
       check();
-      void answer.then((v) => {
-        run.waiters.delete(check);
-        resolve(run.broken ? null : v);
-      });
+      void answer.then(done);
     });
   }
 }
