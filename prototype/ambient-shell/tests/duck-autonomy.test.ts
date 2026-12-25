@@ -7,7 +7,7 @@ import type { CodexAuth } from "../server/codex-auth.ts";
 import { CodexError, CodexResponses, type CodexFailure, type CodexTurn } from "../server/codex-responses.ts";
 import { loadConfig } from "../server/config.ts";
 import { AUTONOMY_SYSTEM, createDecide, optionsFor, parseChoice, requestFor } from "../server/duck/autonomy/decide.ts";
-import { COOLDOWN_MS, EVENTS_PER_HOUR, gate, QUOTA_PAUSE_MS, QUOTA_STOP_PCT, ROUNDS_PER_DAY, STATE_STALE_MS, TICK_MS, type GateInput } from "../server/duck/autonomy/gate.ts";
+import { COOLDOWN_MS, EVENTS_PER_HOUR, gate, QUOTA_PAUSE_MS, QUOTA_STOP_PCT, quotaIsLow, ROUNDS_PER_DAY, STATE_STALE_MS, TICK_MS, type GateInput } from "../server/duck/autonomy/gate.ts";
 import { AUTONOMY_LOG_FILE, AutonomyLog, dailyStats, parseAutonomyLog, RECORD_KEYS, type AutonomyRecord } from "../server/duck/autonomy/log.ts";
 import { SAY_PER_DAY, startAutonomyShadow, type AutonomyLink, type AutonomyShadow } from "../server/duck/autonomy/service.ts";
 import { sayable, SUMMARY_KEYS, summarize } from "../server/duck/autonomy/snapshot.ts";
@@ -51,6 +51,14 @@ describe("閘門", () => {
     for (const [change, reason] of cases) expect(gate({ ...pass, ...change }), reason).toEqual({ pass: false, reason });
     expect(gate({ ...pass, hour: 6 }).pass).toBe(true);
     expect(gate({ ...pass, hour: 22 }).pass).toBe(true);
+  });
+
+  it("額度的兩個窗各有各的上限：5 小時 50%、一週 80%；讀不到的窗不算", () => {
+    expect(QUOTA_STOP_PCT).toEqual({ primary: 50, secondary: 80 });
+    const low = (primary_pct: number | null, secondary_pct: number | null) => quotaIsLow({ primary_pct, secondary_pct });
+    // 使用者的帳號 2026-12-25 第一輪讀到的就是 33／64。
+    expect([low(33, 64), low(49.9, 79.9), low(null, null), quotaIsLow(null), quotaIsLow(undefined)]).toEqual([false, false, false, false, false]);
+    expect([low(50, 0), low(50, null), low(0, 80), low(null, 80)]).toEqual([true, true, true, true]);
   });
 
   it("定時檢查只在影子模式；真的執行一律擋", () => {
@@ -252,7 +260,7 @@ describe("影子模式服務", () => {
   });
 
   it("方案額度用到門檻或被拒絕：停一段時間再試，把額度留給語音", async () => {
-    let next: () => Promise<CodexTurn> = async () => reply("none", { quota: { primary_pct: 5, secondary_pct: QUOTA_STOP_PCT } });
+    let next: () => Promise<CodexTurn> = async () => reply("none", { quota: { primary_pct: 5, secondary_pct: QUOTA_STOP_PCT.secondary } });
     const turn = vi.fn<Turn>(() => next());
     start(turn);
     link.event("mission_done");
@@ -260,7 +268,7 @@ describe("影子模式服務", () => {
     link.battery("warn");
     await settle();
     expect(saved().map((r) => r.gate)).toEqual(["pass", "quota"]);
-    expect(saved()[0]).toMatchObject({ quota_primary_pct: 5, quota_secondary_pct: QUOTA_STOP_PCT });
+    expect(saved()[0]).toMatchObject({ quota_primary_pct: 5, quota_secondary_pct: QUOTA_STOP_PCT.secondary });
     next = async () => { throw new CodexError({ kind: "usage_limit", plan: null, resets_in_min: 1 }, SECRET); };
     vi.setSystemTime(Date.now() + QUOTA_PAUSE_MS);
     link.battery("critical");

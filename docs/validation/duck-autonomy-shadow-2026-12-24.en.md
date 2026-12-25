@@ -30,7 +30,7 @@ The model runs on the **ChatGPT plan** (the user's decision on 2026-12-24), usin
 | No call in progress, and the previous round has finished | |
 | Rounds per hour from events | 4 (the hourly check is counted separately and does not use up this limit) |
 | Rounds per day, events and checks together | 34; restarting Nous does not reset it |
-| Any window of the plan allowance reaches 50%, or a reply says the allowance is used up | pause 3 hours, then try once more |
+| The first window of the plan allowance (usually 5 hours) reaches 50%, the second (usually a week) reaches 80%, or a reply says the allowance is used up | pause 3 hours, then try once more |
 | Cooldown for the same kind of event | 10 minutes |
 
 The gate does not look at `privacy_mode`: on 2026-12-24 the user decided there will be no guest mode.
@@ -68,7 +68,7 @@ There is also a fixed English instruction, the list of allowed actions, the mode
 | 30 minutes | 10 rounds | 34 rounds |
 | **60 minutes (current setting)** | **5 rounds** | **17 rounds** |
 
-The table counts only the timed check; events come on top, with at most 34 rounds a day in total. Each round is very short, so it should use less than a typical message, but this **has not been measured**. In the worst case on Plus, a check every 15 minutes could take a large part of the 5-hour window, so the interval is 60 minutes, plus the pause when the allowance reaches 50%. That percentage includes voice and other work and can only be read during a call, which is why it tries again after 3 hours.
+The table counts only the timed check; events come on top, with at most 34 rounds a day in total. Each round is very short, so it should use less than a typical message, but this **has not been measured**. In the worst case on Plus, a check every 15 minutes could take a large part of the 5-hour window, so the interval is 60 minutes, plus the pause when the allowance reaches its limit (50% for the 5-hour window, 80% for the weekly one). The weekly limit was also 50% at first: when shadow mode was really turned on on 2026-12-25 that window was already at 64%, so every round until the reset would have been followed by a 3-hour pause, and the user changed it to 80%. That percentage includes voice and other work and can only be read during a call, which is why it tries again after 3 hours.
 
 ## Record file
 
@@ -108,9 +108,8 @@ NOUS_DUCK_AUTONOMY=shadow
 
 ## Not verified
 
-- **No real model has been called.** What the model would choose, how long a round takes and how much allowance it uses are still unknown.
-- The field names for token counts and allowance percentages follow the official client's source code and **have not been confirmed against a real reply**; they are `null` when they cannot be read.
-- It has not been connected to the real duck or turned on in the user's Nous.
+- It was turned on in the user's Nous on 2026-12-25, connected to the real duck. **So far there is only 1 round with a real model reply**: a timed check that decided to do nothing, in 2.0 seconds, with 383 input and 18 output tokens. Token counts and both allowance percentages (33 and 64) could be read. What the model chooses over time and how much allowance a round uses are still unknown.
+- How long the two allowance windows are was not confirmed from the reply; "5 hours and a week" is inferred from the official client's source code and documentation.
 - "In a call" looks at duck-terminal calls registered with the core; a call that is not registered there is not counted.
 - If an event happens during a call or while the previous round is still running, only a blocked entry is recorded; the round is not made up later.
 - The counts, cooldown and seconds are provisional, with no measurements behind them.

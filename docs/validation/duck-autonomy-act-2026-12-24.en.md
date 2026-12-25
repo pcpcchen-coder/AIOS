@@ -27,7 +27,7 @@ Date: 2026-12-24, Asia/Taipei. Branch: `claude/duck-autonomy-act` (based on main
 
 The triggers are those of shadow mode without the hourly check: the battery alert getting worse, charging starting or stopping, a mission done or failed. If nothing happens, it does nothing.
 
-The rules gate is the same code with the same values (awake hours 06:00–23:00, at most 4 rounds an hour, at most 34 a day, a 10-minute cooldown, a 3-hour pause once 50% of the plan allowance is used). Really acting adds:
+The rules gate is the same code with the same values (awake hours 06:00–23:00, at most 4 rounds an hour, at most 34 a day, a 10-minute cooldown, a 3-hour pause once the 5-hour window of the plan allowance reaches 50% or the weekly one reaches 80%). Really acting adds:
 
 - "In a call" looks at calls on **every page**, including the Mac's; shadow mode looks only at the duck terminal.
 - After the model has decided and before sending, it **checks again**: if a call started, the duck disconnected, its state went stale or rest hours began in those seconds, nothing is sent.

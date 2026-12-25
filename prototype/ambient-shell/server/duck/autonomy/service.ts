@@ -1,7 +1,7 @@
 import { localToday } from "../../local-date.ts";
 import type { CodexResponses } from "../../codex-responses.ts";
 import { createDecide, optionsFor, type Decide } from "./decide.ts";
-import { gate, QUOTA_PAUSE_MS, QUOTA_STOP_PCT, type AutonomyTrigger } from "./gate.ts";
+import { gate, QUOTA_PAUSE_MS, quotaIsLow, type AutonomyTrigger } from "./gate.ts";
 import { AutonomyLog, type AutonomyRecord } from "./log.ts";
 import { summarize } from "./snapshot.ts";
 import { watchTriggers, type AutonomyLink } from "./triggers.ts";
@@ -95,7 +95,7 @@ export function startAutonomyShadow(o: AutonomyShadowOptions): AutonomyShadow | 
       const saidToday = says.filter((t) => day(t) === today).length;
       const summary = summarize(state, trigger, { hour: clock.getHours(), minute: clock.getMinutes() }, saidToday);
       const d = await decide(summary, optionsFor(s.hello, summary), abort.signal);
-      if (d.error === "usage_limit" || Math.max(d.quota?.primary_pct ?? 0, d.quota?.secondary_pct ?? 0) >= QUOTA_STOP_PCT) quotaUntil = now() + QUOTA_PAUSE_MS;
+      if (d.error === "usage_limit" || quotaIsLow(d.quota)) quotaUntil = now() + QUOTA_PAUSE_MS;
       if (d.tool === "say") {
         if (saidToday >= SAY_PER_DAY) base.would_block.push("say_limit");
         says.push(at);

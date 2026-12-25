@@ -76,6 +76,14 @@ describe("BrainGate", () => {
     expect(changed).toHaveBeenCalledTimes(1);
   });
 
+  it("when creating the brain fails, the error surfaces and later calls stay safe", () => {
+    const gate = new BrainGate({ create: () => { throw new Error("canvas"); } });
+    expect(() => gate.setDrawing(true)).toThrow("canvas");
+    expect(() => { gate.pulse("submit", null); gate.cuePing(); gate.setState(state); }).not.toThrow();
+    expect(gate.hitTest(1, 1)).toBe(false);
+    expect(gate.active).toBe(false);
+  });
+
   it("a page that was drawing and turns out to be the duck's stops; it can start again without a second brain", () => {
     const { gate, create, decided, calls } = setup();
     gate.start();

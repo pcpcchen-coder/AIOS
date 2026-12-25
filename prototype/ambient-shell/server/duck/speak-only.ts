@@ -176,7 +176,8 @@ export class DuckSpeakOnly {
   /** 頁面換 SDP。每個權杖只能換一次。 */
   async call(token: unknown, page: string, offerSdp: string): Promise<string> {
     const run = this.owned(token, page);
-    if (!run || run.offered || run.broken) throw new SpeakOnlyRefused("not_current");
+    // 收尾時 broken 會清掉，所以也看 abort：晚到的 /call 不再向上游連線、不多算一次。
+    if (!run || run.offered || run.broken || run.abort.signal.aborted) throw new SpeakOnlyRefused("not_current");
     run.offered = true;
     if (!isReceiveOnlyOffer(offerSdp)) {
       this.breakRun(run, "offer_would_send");

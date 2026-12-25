@@ -32,7 +32,6 @@ export class BrainGate implements DrawnBrain {
 
   setDrawing(on: boolean): void {
     if (this.drawing === on) return;
-    this.drawing = on;
     if (!on) this.brain?.stop();
     else {
       const brain = (this.brain ??= this.options.create());
@@ -42,6 +41,8 @@ export class BrainGate implements DrawnBrain {
       brain.onRendererChange = this.rendererChange;
       brain.start();
     }
+    // 最後才記：建立失敗（丟例外）時仍算沒在畫，之後的 pulse／hitTest 才不會用到沒有的電子腦。
+    this.drawing = on;
     this.options.decided?.(on);
   }
 
