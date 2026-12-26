@@ -36,6 +36,8 @@ export interface CodexTurnRequest {
   input: readonly CodexInputItem[];
   tools: readonly CodexToolSpec[];
   signal?: AbortSignal;
+  /** 量時間用：accepted 是上游開始回應，first_text 是第一個字；只有步驟，沒有內容。 */
+  onStep?: (step: "accepted" | "first_text") => void;
 }
 
 export interface CodexCall {
@@ -174,7 +176,7 @@ export class CodexResponses {
       include: ["reasoning.encrypted_content"],
     };
     try {
-      return await this.stream(model, body, deadline);
+      return await this.stream(model, body, deadline, request.onStep);
     } catch (err) {
       if (err instanceof CodexError) throw err;
       if (request.signal?.aborted) throw new CodexError({ kind: "aborted" }, "Codex 推論已中止。");
@@ -183,7 +185,7 @@ export class CodexResponses {
     }
   }
 
-  private async stream(model: string, body: Record<string, unknown>, deadline: Deadline): Promise<CodexTurn> {
+  private async stream(model: string, body: Record<string, unknown>, deadline: Deadline, onStep?: CodexTurnRequest["onStep"]): Promise<CodexTurn> {
     const res = await this.send(
       `${this.base}/responses`,
       { method: "POST", headers: { "OpenAI-Beta": "responses=experimental", accept: "text/event-stream", "Content-Type": "application/json" }, body: JSON.stringify(body) },
@@ -191,6 +193,7 @@ export class CodexResponses {
       "Codex 推論",
     );
     if (!res.body) throw new CodexError({ kind: "upstream", status: res.status }, "Codex 推論沒有回應內容。");
+    onStep?.("accepted");
     let text = "";
     let served = model;
     const calls: CodexCall[] = [];
@@ -200,6 +203,7 @@ export class CodexResponses {
     for await (const event of readSse(res.body)) {
       const type = event.type;
       if (type === "response.output_text.delta" && typeof event.delta === "string") {
+        if (!text && event.delta) onStep?.("first_text");
         text += event.delta;
       } else if (type === "response.output_item.done") {
         const item = event.item as Record<string, unknown> | undefined;
