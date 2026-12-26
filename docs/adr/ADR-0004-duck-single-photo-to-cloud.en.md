@@ -5,7 +5,7 @@
 <a id="adr-0004使用者開口要求時鴨子的單張照片可以送雲端看圖"></a>
 # ADR-0004: A single duck photo may go to a cloud vision model when the user asks
 
-Status: **Proposed** (2026-12-26). Sending photos to the cloud, where they may be used for training, is the user's informed decision (§1); §2 says who set the detailed rules. The red-line text in `CLAUDE.md` (§3) has not been changed yet; that waits for the user's direct approval. Only the vision module and its tests exist. **It is not connected to any tool, and the duck cannot look at things yet.**
+Status: **Proposed** (2026-12-26). Sending photos to the cloud, where they may be used for training, is the user's informed decision (§1); §2 says who set the detailed rules. The user directly approved the exception to the red line in `CLAUDE.md` (§3), and it has been added. The tools on the Nous side are written, with the flag off by default and unit tests only. **The duck side is not written, and the duck cannot look at things yet.**
 
 Related: [11 Stereo camera](../11_Stereo_Camera_Interaction_2026-10.en.md) §4, and ADR-0039 in the Nous Duck repo (duck side).
 
@@ -16,7 +16,8 @@ Related: [11 Stereo camera](../11_Stereo_Camera_Interaction_2026-10.en.md) §4, 
 - This is not possible today: Nous has no vision tool, and the red line says raw images must not leave. `docs/11` §4 already said that letting the AI "take a look" needs its own ADR.
 - Asked whether photos should stay on the Mac at home or may go to the cloud, the user answered 「可以，送雲端」 ("yes, send them to the cloud"; 2026-12-26).
 - After learning that content on a personal plan may be used for training by default and that no retention period could be found (§4), and after seeing the three options "turn training off first", "use an API key" and "keep photos on the Mac", the user answered 「可以送雲端，被拿去訓練沒關係」 ("sending them to the cloud is fine, and it is all right if they are used for training"; same day).
-- Both answers were relayed by another development session.
+- The two answers above were relayed by another development session.
+- After seeing the text in §3, the user answered directly in the session developing this feature: 「同意在 AIOS 的 CLAUDE.md 加上這一條例外」 ("I agree to add this exception to the AIOS CLAUDE.md"; same day).
 
 <a id="2-決定"></a>
 ## 2. Decision
@@ -34,10 +35,10 @@ The direction in point 1 is the user's decision. Points 2 to 8 are rules set by 
 
 The text description stays in the transcript of that conversation (in memory, gone when the call ends), and later delegations attach the last few turns for the cloud model. For the duck terminal the log records only the length of a delegation, so that descriptions are not written to the log.
 
-<a id="3-claudemd-要改的文字還沒改"></a>
-## 3. Text to change in `CLAUDE.md` (not changed yet)
+<a id="3-claudemd-的例外"></a>
+## 3. The exception in `CLAUDE.md`
 
-Keep the original sentence and add one exception under it:
+The original sentence stays, with one exception under it (added on 2026-12-26 after the user approved it):
 
 > - Do not write raw webcam frames or audio captured before wake to files or traces, or send them elsewhere.
 >   - Only exception (ADR-0004): when the user asks aloud in a conversation started with the duck's wake word, a single photo taken by the duck may be sent to a cloud vision model. It still must not be written to files, traces or logs, and is dropped after use.
@@ -68,6 +69,6 @@ Sources: [API data controls](https://developers.openai.com/api/docs/guides/your-
 <a id="6-還沒做"></a>
 ## 6. Not done yet
 
-- Receiving photos, the `app.duck.see` tool and its flag: waiting for the duck-link protocol change.
+- The duck side (duckd) accepting the `photo` command. On the Nous side `app.duck.see`, `app.duck.camera` and the flag `NOUS_DUCK_SEE` are written; see the [validation record](../validation/duck-see-tool-2026-12-26.en.md).
 - Reading one image with the real backend: the model list published by the backend says `gpt-6.1-terra` accepts images, but Nous has never sent one.
 - Thresholds for too dark and greyscale: waiting for measurements on the real duck.

@@ -1,0 +1,53 @@
+<!-- bilingual: source=zh-TW -->
+
+> [繁體中文](duck-see-tool-2026-12-26.md) | [English](duck-see-tool-2026-12-26.en.md)
+
+<a id="請鴨子看東西收照片與語音工具"></a>
+# Asking the duck to look: receiving photos and the voice tools
+
+Date: 2026-12-26, Asia/Taipei. Branch: `claude/duck-see-tool` (stacked on the [vision module](duck-see-2026-12-26.en.md)). Rules: [ADR-0004](../adr/ADR-0004-duck-single-photo-to-cloud.en.md).
+
+<a id="做了什麼"></a>
+## What was done
+
+With the flag `NOUS_DUCK_SEE` on (default off; only `on` and `off` are accepted), conversations on the duck terminal get two more tools:
+
+| The user says | Tool | Sent to the duck | When it counts as success |
+|---|---|---|---|
+| "What do you see?", "What is that on the left?" | `app.duck.see` | `photo`, a new picture every time | A photo arrived and the vision model returned text |
+| "Open the camera" | `app.duck.camera` `open` | `open` | The duck reports the camera open and the cyan ring lit |
+| "Close the camera" | `app.duck.camera` `close` | `close` | `unconfirmed` at most: the duck does not report when it is closed |
+
+- The protocol is a verbatim copy of the schema at Open_Duck_Mini `264ca90d`. The same file also brings in the proposed format for "Nous says the name when waking someone", which Nous does not use yet.
+- **Photos have their own path**: the hub hands a `photo` message only to the party that sent that `request_id`. It does not enter the observation record or reach event listeners. Unmatched, repeated and late ones are dropped and only counted.
+- **Results**: `ok: true` is `confirmed`; `timeout`, `too_large` and `internal` are `failed`; other and unknown reasons are `refused`.
+- No photo **within 15 seconds of the `ack`** is `unknown`, and a `close` is sent. The whole tool takes at most 35 seconds.
+- With `mock: true` the result begins by saying it is simulated.
+- The duck decides whether the conversation was started with the wake word (it answers `not_present`); Nous only restricts the tools to calls started on the duck terminal. Calls made by proactive behaviour carry no terminal, so they cannot use these tools.
+- If the duck's `hello` has no `photo: true`, no command is sent and the tool says plainly that the feature is not turned on.
+
+<a id="驗證"></a>
+## Verification
+
+Verification level: **unit tests**, against a mock duck and a fake vision model. The photo is synthetic bytes (a JPEG header only, not an image).
+
+- When a photo arrives, it appears in none of the tool result, log, audit record, duck events, state or hub snapshot.
+- Every `reason`, rejection `cause`, missing `ack`, missing photo, dropped link, conversation ending first and vision failure has its own status and wording, and none of them describes a picture.
+- For a malformed `photo` message (too long, not base64, data in the wrong field), errors and logs contain only the field and the rule, and the link stays up.
+- With the flag off the two tools do not exist, and the tool list and rules given to the model are unchanged.
+
+<a id="沒有驗證"></a>
+## Not verified
+
+- **No real photo, no real camera, and no image sent to the real backend.** The duck's duckd does not accept the `photo` command yet.
+- Not tried by voice: whether the model picks the right tool and reports honestly.
+- How long a photo of about 59 KB takes on the home network.
+- **Too dark and greyscale**: `luma` and `chroma` are not used yet; that waits for measurements on the real duck. In an earlier trial with synthetic pictures the Mac's built-in model did not say that a very dark picture was too dark; the cloud model has not been tried.
+
+<a id="啟用前"></a>
+## Before enabling
+
+The user has approved the exception to the red line in `CLAUDE.md`, and this batch adds it (ADR-0004 §3). Still needed:
+
+1. The duck side is written and turned on.
+2. After the user agrees, send the first synthetic picture to the real backend.

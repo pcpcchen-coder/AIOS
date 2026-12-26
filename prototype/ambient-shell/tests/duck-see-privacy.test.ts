@@ -95,8 +95,8 @@ describe("靜態邊界", () => {
   const sources = files(root).map((f) => ({ name: relative(root, f), text: readFileSync(f, "utf8") }));
   const using = (pattern: RegExp) => sources.filter((s) => pattern.test(s.text)).map((s) => s.name).sort();
 
-  it("核心只有連線層與看圖模組碰得到照片欄位", () => {
-    expect(using(/jpeg_?b64/i)).toEqual(["codex-responses.ts", join("duck", "see", "describe.ts")]);
+  it("核心只有連線層與看東西的兩個檔案碰得到照片欄位", () => {
+    expect(using(/jpeg_?b64/i)).toEqual(["codex-responses.ts", join("duck", "see", "describe.ts"), join("duck", "see", "see.ts")]);
     expect(using(/input_image/)).toEqual(["codex-responses.ts"]);
   });
 

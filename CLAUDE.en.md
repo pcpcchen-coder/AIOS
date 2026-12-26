@@ -40,6 +40,7 @@ The system is used only at home for now: **convenience and features come first**
 - External side effects, including sending, publishing, payment, and permanent deletion, require an Action Gate and explicit confirmation for that action.
 - Generated UI must not receive direct shell access, filesystem access, MCP tokens, or arbitrary network access.
 - Do not write raw webcam frames or audio captured before wake to files or traces, or send them elsewhere.
+  - Only exception (ADR-0004): when the user asks aloud in a conversation started with the duck's wake word, a single photo taken by the duck may be sent to a cloud vision model. It still must not be written to files, traces or logs, and is dropped after use.
 
 <a id="使用者指定的設計要求必須保留"></a>
 ## Required owner-specified design
