@@ -104,8 +104,8 @@
       "source": "docs/11_Stereo_Camera_Interaction_2026-10.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/11_Stereo_Camera_Interaction_2026-10.en.md",
-      "sourceSha256": "a3a27ac1cfbbc676b6a6e839c5daae7c02f2d6ca44ffa4d6ada330f996caa403",
-      "translationSha256": "0f571c721c9e658bb38cd2976fba730b585977f7f62aa72717d2717fc91e1201"
+      "sourceSha256": "4caecc8b72e9f3bb4804102cbc87d8410156508d60af4bc609d996c7415f756a",
+      "translationSha256": "8202740cbc155c8a870936ff0019fc754a8db139a76e4e7dcea5640dac5b56ec"
     },
     {
       "source": "docs/12_SmartHome_Integration_Plan_2026-10.md",
@@ -207,8 +207,8 @@
       "source": "docs/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/README.en.md",
-      "sourceSha256": "4a5d9a336a10349c0380eaa76e0242ffd2243b331a4953f096f868628690f84f",
-      "translationSha256": "3825d98ba053abccf5de9c35b503c82e882cac304109a608482f948386ab3b01"
+      "sourceSha256": "ff3e116da5b643178b73828c238199e10350ef23a56d93f56fb30a32ff82510f",
+      "translationSha256": "1b85d779063ebd2636f153dea9dee4c6499d4b33bdd06cbc92316c9697bbc547"
     },
     {
       "source": "docs/adr/ADR-0001-local-family-recognition.md",
@@ -230,6 +230,13 @@
       "translation": "docs/adr/ADR-0003-local-wake-and-voice-recognition.en.md",
       "sourceSha256": "e88990710c3c4e2103f2aa73f2188c042aa3de8e5de52615840167a9bbf80498",
       "translationSha256": "643d835c8b8471790a2a1a66aa1a75c38e5f3e7f3b656143b40ff328d2dd28a4"
+    },
+    {
+      "source": "docs/adr/ADR-0004-duck-single-photo-to-cloud.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/adr/ADR-0004-duck-single-photo-to-cloud.en.md",
+      "sourceSha256": "098b81418f15af39e13142bc4a59126519eb197e35aa76ae2399441c9d075ba5",
+      "translationSha256": "d44807f7f5ece3b418433f33a90231f4cbfe8e838b18837f33404af04986d253"
     },
     {
       "source": "docs/development/adding-an-adapter.md",
@@ -326,8 +333,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "35531f22220e096f73b52066479901ac258bf22835adc28906edea94b91178e6",
-      "translationSha256": "01d94f6a8df983518aea573de918bccb9d8acd82a79ec732d643749c38eed7ab"
+      "sourceSha256": "cab5b9d230f60acc8845d42d93b8a9fe1b9b8a3a76939bb42e36d27ba07b4d1c",
+      "translationSha256": "25b6d6126f0a600c4f147fa049b6e993f06d2cd05e101daecffef4ffaae9e362"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -650,6 +657,13 @@
       "translation": "docs/validation/duck-places-page-2026-12-24.en.md",
       "sourceSha256": "5f75b0a1d8bcac4e2100acc8b461be73c8145a9d05d4e30732493ad852e2eb44",
       "translationSha256": "a972c571b524e6164a34531fe18b375bf90034c5345b1f7cb468590a4b67265f"
+    },
+    {
+      "source": "docs/validation/duck-see-2026-12-26.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-see-2026-12-26.en.md",
+      "sourceSha256": "c71f62601a562b5821208ba4ae0e6f1426174ee187c359d7329055f4916ad203",
+      "translationSha256": "7f7c77ec82b92d857e032329cba3f6297cc0e362e0808cb6710e176e4033c86b"
     },
     {
       "source": "docs/validation/duck-speak-only-2026-12-25.md",
