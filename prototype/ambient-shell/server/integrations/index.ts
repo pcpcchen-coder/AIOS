@@ -2,6 +2,7 @@ import type { Config } from "../config.ts";
 import type { DuckPlacesFile } from "../duck/places.ts";
 import type { DuckMissionSpeech } from "../duck/mission-speech.ts";
 import type { ErrandTools } from "../duck/errand-tools.ts";
+import type { DuckSee } from "../duck/see/see.ts";
 import type { DockPlugService } from "../duck/dock-plug-service.ts";
 import { MockAdapter } from "./adapters/mock.ts";
 import { SpotifySoloistAdapter } from "./adapters/spotify-soloist.ts";
@@ -48,6 +49,8 @@ export interface AdapterDeps {
   duckPower?: Pick<DockPlugService, "status" | "charging">;
   /** ADR-0035：叫人起床的預約（NOUS_DUCK_ERRANDS=on 才有）。 */
   duckErrands?: Pick<ErrandTools, "execute">;
+  /** ADR-0004：看東西（NOUS_DUCK_SEE=on 才有）。 */
+  duckSee?: Pick<DuckSee, "execute">;
 }
 
 /** 已審核的 Adapter（ID → 建立方式，只拿核心設定與既有模組）。回 null＝這次設定下不啟用（不註冊）。 */
@@ -61,7 +64,7 @@ export const KNOWN_ADAPTERS: Record<string, AdapterFactory> = {
       log("整合層：duck 需要 NOUS_DUCK=on（duck-link 端點），略過");
       return null;
     }
-    return new DuckAdapter(deps.duck, { log, ...(deps.duckTerminal ? { terminal: deps.duckTerminal } : {}), ...(deps.duckPlaces ? { places: deps.duckPlaces } : {}), ...(deps.duckMissions ? { missions: deps.duckMissions } : {}), ...(deps.duckPower ? { power: deps.duckPower } : {}), ...(deps.duckErrands ? { errands: deps.duckErrands } : {}) });
+    return new DuckAdapter(deps.duck, { log, ...(deps.duckTerminal ? { terminal: deps.duckTerminal } : {}), ...(deps.duckPlaces ? { places: deps.duckPlaces } : {}), ...(deps.duckMissions ? { missions: deps.duckMissions } : {}), ...(deps.duckPower ? { power: deps.duckPower } : {}), ...(deps.duckErrands ? { errands: deps.duckErrands } : {}), ...(deps.duckSee ? { see: deps.duckSee } : {}) });
   },
   // AIL-2：武陵居家電的 Facade（/api/home/* 改經整合層，行為不變）。中控沒設定時不註冊，/api/home/* 照原本的路徑回 409。
   home: (_config, log, deps) => {

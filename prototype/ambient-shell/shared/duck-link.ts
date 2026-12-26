@@ -17,6 +17,8 @@ export const DUCK_ACTIONS = [
   "move",
   // ADR-0035（2026-12-24）：叫人起床的委託單。沒有「執行」，也沒有打開總開關的指令。
   "errand_list", "errand_create", "errand_cancel", "errand_notice", "errand_unattended_off",
+  // Open_Duck_Mini ADR-0039（2026-12-26）：對話裡拍一張。
+  "photo",
 ] as const;
 export type DuckAction = (typeof DUCK_ACTIONS)[number];
 
@@ -112,6 +114,8 @@ export interface HelloMessage extends Base {
   look_relative?: true;
   /** ADR-0035：鴨子帶了＝收得下委託單的指令（max：還沒結束的最多幾張）；Nous 帶 {}＝看得懂委託單的事件。 */
   errands?: { max?: number };
+  /** ADR-0039：鴨子收 photo 指令，而且開關開著。沒有這個欄位的鴨子不送。 */
+  photo?: boolean;
 }
 
 /** ADR-0035：一張委託單（$defs/errand）。kind、state、source、reason 是開放的名稱，不認得的 state 要當成「不知道」。 */
@@ -266,4 +270,24 @@ export interface EventMessage extends Base {
   data?: Record<string, unknown>;
 }
 
-export type DuckLinkMessage = HelloMessage | HeartbeatMessage | CommandMessage | AckMessage | StateMessage | EventMessage;
+/** ADR-0039：command photo 的 params.want。close 只有 ack，沒有 photo 訊息。 */
+export type PhotoWant = "open" | "photo" | "close";
+
+/** ADR-0039：鴨子對一個 open／photo 的結果，最多一則。jpeg_b64 就是照片：不寫檔、不進 log 與 trace，用完就丟。 */
+export interface PhotoMessage extends Base {
+  type: "photo";
+  request_id: string;
+  want: "open" | "photo";
+  ok: boolean;
+  mock: boolean;
+  /** 開放的字串；不認得的值當成原因不明。 */
+  reason?: string;
+  jpeg_b64?: string;
+  width?: number;
+  height?: number;
+  age_s?: number;
+  luma?: number;
+  chroma?: number;
+}
+
+export type DuckLinkMessage = HelloMessage | HeartbeatMessage | CommandMessage | AckMessage | StateMessage | EventMessage | PhotoMessage;

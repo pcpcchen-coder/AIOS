@@ -92,6 +92,11 @@ export interface MockDuckOptions {
    */
   errands?: { list?: DuckErrand[]; unattended?: DuckErrandUnattended };
   /** ADR-0033：state 帶的電量欄位（合成值）。預設 battery 是 { source: "none", charging: null }、沒有 pi_power。 */
+  /**
+   * ADR-0039：hello 宣告 photo，並收 photo 指令。回傳要送的 photo 訊息欄位（照片是合成位元組）；null＝不送（測逾時）。
+   * 陣列＝送好幾則。沒給就不宣告，指令回 invalid（照舊版 duckd）。
+   */
+  photo?: (command: CommandMessage) => Record<string, unknown> | Record<string, unknown>[] | null;
   battery?: StateMessage["battery"];
   piPower?: StateMessage["pi_power"];
   log?: (line: string) => void;
@@ -243,6 +248,7 @@ export class MockDuck {
       ...(this.options.moveLimits ? { move_limits: this.options.moveLimits } : {}),
       ...(this.options.lookRelative ? { look_relative: true } : {}),
       ...(this.options.errands ? { errands: { max: 50 } } : {}),
+      ...(this.options.photo ? { photo: true } : {}),
     });
   }
 
@@ -622,6 +628,14 @@ export class MockDuck {
       case "errand_notice":
       case "errand_unattended_off":
         return this.errandCommand(action, params);
+      case "photo": {
+        if (!this.options.photo) return this.reject("invalid", "photo: not declared in hello");
+        if (params.want === "close") return { status: "accepted" };
+        const results = this.options.photo(command);
+        // 緊接在 ack 後面送，不等 Nous 處理完 ack。
+        for (const body of results === null ? [] : [results].flat()) setImmediate(() => this.send({ type: "photo", request_id: command.request_id, want: params.want, mock: false, ...body }));
+        return { status: "accepted" };
+      }
       case "dock_power":
         if (this.options.dockPower) return { status: "accepted" };
         // 沒有宣告 dock_power 時照 duckd 批 2 之前的行為：不認得的指令過不了 schema，回 invalid。

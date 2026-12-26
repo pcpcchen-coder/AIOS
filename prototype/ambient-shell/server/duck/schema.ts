@@ -16,7 +16,7 @@ export interface DuckLinkValidator {
   parse(text: string): Validation;
 }
 
-const MESSAGE_TYPES = ["hello", "heartbeat", "command", "ack", "state", "event"];
+const MESSAGE_TYPES = ["hello", "heartbeat", "command", "ack", "state", "event", "photo"];
 
 function describe(errors: ErrorObject[] | null | undefined): string[] {
   // 錯誤說明只有欄位路徑與規則，不回顯值（值可能是外來內容）。

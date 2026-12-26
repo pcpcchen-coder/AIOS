@@ -20,8 +20,8 @@
       "source": "CLAUDE.md",
       "sourceLanguage": "zh-TW",
       "translation": "CLAUDE.en.md",
-      "sourceSha256": "c12d51454c24a4f90d7ff12861bb59988099c13307061ffe8eaff72a177ed9b3",
-      "translationSha256": "2c24ec34a5a7de6557c600302ee2358569d06409c75e462d2a67f5c747177146"
+      "sourceSha256": "28305f7f5dae6d61435d1d7fea7e96a2609ad38334da3efa7d66a6e599b24754",
+      "translationSha256": "31659f1ce985bf416b175d7d9c79c0758bb73188de86f2c1424cbae1adc4abe6"
     },
     {
       "source": "README.md",
@@ -235,8 +235,8 @@
       "source": "docs/adr/ADR-0004-duck-single-photo-to-cloud.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/adr/ADR-0004-duck-single-photo-to-cloud.en.md",
-      "sourceSha256": "87f51fb811c2570da160984b0f919db6564b98429f5dc0ed3ef50892f5bf5e70",
-      "translationSha256": "c4c5422ef7bb6eebc9ab80398c88bc7d83b95d203c752b311b2b0d9b0a2ac74c"
+      "sourceSha256": "b53b12529f04a452fc5d6ed86943ac44fa2810c1b9768dadf6134d2b909e1b40",
+      "translationSha256": "da3a86804e3e91dcfa1495555b0b44bf0ea1f1bb9ff8b98456d450ffc0f1e657"
     },
     {
       "source": "docs/development/adding-an-adapter.md",
@@ -333,8 +333,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "cab5b9d230f60acc8845d42d93b8a9fe1b9b8a3a76939bb42e36d27ba07b4d1c",
-      "translationSha256": "25b6d6126f0a600c4f147fa049b6e993f06d2cd05e101daecffef4ffaae9e362"
+      "sourceSha256": "63e17ce1b959a583d07119c2655d737dadb6e478aefd0485327edb8b3a138d05",
+      "translationSha256": "f035162dc208faa1c3acf1388505afa6f12ad62a4a123ceda1d771a427716fc0"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -664,6 +664,13 @@
       "translation": "docs/validation/duck-see-2026-12-26.en.md",
       "sourceSha256": "a928f7fa195d36e158707c9506ad6bb4f096e2171e29899c851a93bc2a868ea4",
       "translationSha256": "1fd7be231d60c2abf8d35dd808fe7aff692f9f008e1b1f94490eacf71608c1df"
+    },
+    {
+      "source": "docs/validation/duck-see-tool-2026-12-26.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-see-tool-2026-12-26.en.md",
+      "sourceSha256": "afed8bb3bf25a75f73c3facab85e9457ae3f1c5aa7735f6753bff0d0f8b8869f",
+      "translationSha256": "32866f6d5d255acc044e6064e0633e7fbd7a7dd56ebcbc78f325edabd2336d42"
     },
     {
       "source": "docs/validation/duck-speak-only-2026-12-25.md",

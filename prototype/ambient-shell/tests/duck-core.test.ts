@@ -172,3 +172,23 @@ describe("NOUS_DUCK_ERRANDS（ADR-0035，預設關）", () => {
     expect(shown).toHaveLength(1);
   });
 });
+
+describe("NOUS_DUCK_SEE（ADR-0004，預設關）", () => {
+  it("打開才多出兩個模型工具；連上時不送 photo 指令", async () => {
+    const tools = async (env: Record<string, string>) => {
+      const { handle } = await boot({ NOUS_DUCK: "on", NOUS_AIL: "on", NOUS_AIL_SERVICES: "duck", ...env });
+      duck = new MockDuck({ url: `ws://127.0.0.1:${handle.port}/duck-link`, photo: () => null });
+      await duck.connect();
+      await until(() => duck!.nousHellos.length > 0);
+      const status = (await (await fetch(`${handle.url}/api/integrations/status`)).json()) as IntegrationStatusView;
+      expect(duck.received.filter((c) => c.action === "photo")).toEqual([]);
+      duck.disconnect();
+      await handle.close();
+      rmSync(root!, { recursive: true, force: true });
+      return status.services.find((a) => a.service === "duck")!.model_tools;
+    };
+    const off = await tools({});
+    expect(off).toBeGreaterThan(0);
+    expect(await tools({ NOUS_DUCK_SEE: "on" })).toBe(off + 2);
+  });
+});

@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
-import { PROTOCOL_VERSION, type AckMessage, type CommandMessage, type DuckAction, type EventMessage, type HelloMessage, type StateMessage } from "../../shared/duck-link.ts";
+import { PROTOCOL_VERSION, type AckMessage, type CommandMessage, type DuckAction, type EventMessage, type HelloMessage, type PhotoMessage, type StateMessage } from "../../shared/duck-link.ts";
 import { createValidator, type DuckLinkValidator } from "./schema.ts";
 
 // DUCK-1：duck-link hub，Nous 端的 WebSocket 端點（鴨子是 client；設計見 Nous Duck repo（pcpcchen-coder/Open_Duck_Mini） 的 nous_duck/docs/adr/ADR-0009 §2.1）。
@@ -69,7 +69,7 @@ export interface LinkSnapshot {
   stateAt: number | null;
   rttMs: number | null;
   connectedAt: number | null;
-  counters: { connections: number; rxInvalid: number; txInvalid: number; unmatchedAcks: number; duplicateEvents: number; commands: number };
+  counters: { connections: number; rxInvalid: number; txInvalid: number; unmatchedAcks: number; duplicateEvents: number; commands: number; /** 沒有人在等、對不上或逾時才到的 photo 訊息（已丟掉）。 */ droppedPhotos?: number };
 }
 
 export type LinkChange = { up: true; hello: HelloMessage } | { up: false; reason: string };
@@ -83,6 +83,14 @@ export interface DuckLink {
   onState(listener: (state: StateMessage) => void): () => void;
   onEvent(listener: (event: EventMessage) => void): () => void;
   onLink(listener: (change: LinkChange) => void): () => void;
+}
+
+/** ADR-0004：等一則 photo 訊息的憑單。照片只交給拿著它的人；用完、逾時或放棄後就不再保留。 */
+export interface PhotoTicket {
+  /** 只能等一次。 */
+  wait(timeoutMs: number, signal?: AbortSignal): Promise<PhotoMessage | "timeout" | "link_lost" | "aborted">;
+  /** 放棄：之後才到的照片直接丟掉。 */
+  cancel(): void;
 }
 
 interface Pending {
@@ -135,11 +143,13 @@ export class DuckLinkHub implements DuckLink {
   private readonly seenEvents: string[] = [];
   private readonly pending = new Map<string, Pending>();
   private readonly waiters = new Set<Waiter>();
+  /** request_id → 等照片的人。照片不進 recent、不給事件監聽者。 */
+  private readonly photos = new Map<string, { want: PhotoMessage["want"]; deliver: (result: PhotoMessage | "link_lost") => void }>();
   private readonly stateListeners = new Set<(s: StateMessage) => void>();
   private readonly eventListeners = new Set<(e: EventMessage) => void>();
   private readonly linkListeners = new Set<(c: LinkChange) => void>();
   private readonly helloListeners = new Set<(hello: HelloMessage) => void>();
-  private readonly counters = { connections: 0, rxInvalid: 0, txInvalid: 0, unmatchedAcks: 0, duplicateEvents: 0, commands: 0 };
+  private readonly counters = { connections: 0, rxInvalid: 0, txInvalid: 0, unmatchedAcks: 0, duplicateEvents: 0, commands: 0, droppedPhotos: 0 };
 
   constructor(options: DuckLinkHubOptions = {}) {
     this.requestedPort = options.port ?? DEFAULT_PORT;
@@ -296,6 +306,12 @@ export class DuckLinkHub implements DuckLink {
             this.emitHello(message);
           }
           break;
+        case "photo": {
+          const waiting = this.photos.get(message.request_id);
+          if (waiting?.want === message.want) waiting.deliver(message);
+          else this.counters.droppedPhotos += 1;
+          break;
+        }
         case "command":
           // 指令只有 Nous → 鴨子一個方向。
           this.counters.rxInvalid += 1;
@@ -360,6 +376,7 @@ export class DuckLinkHub implements DuckLink {
       p.resolve({ kind: "link_lost", requestId, sentSeq: p.sentSeq });
     }
     for (const w of [...this.waiters]) w.finish("link_lost");
+    for (const p of [...this.photos.values()]) p.deliver("link_lost");
     this.log(`鴨子連線結束（${reason}）`);
     for (const l of this.linkListeners) l({ up: false, reason });
   }
@@ -480,6 +497,33 @@ export class DuckLinkHub implements DuckLink {
       options.signal?.addEventListener("abort", onAbort, { once: true });
       this.waiters.add(waiter);
     });
+  }
+
+  /** ADR-0004：登記等一則 photo 訊息（送指令之前呼叫）。每個 request_id 只收第一則。 */
+  expectPhoto(requestId: string, want: PhotoMessage["want"]): PhotoTicket {
+    type Result = PhotoMessage | "timeout" | "link_lost" | "aborted";
+    let resolve!: (result: Result) => void;
+    const result = new Promise<Result>((r) => (resolve = r));
+    const settle = (value: Result) => {
+      this.photos.delete(requestId);
+      resolve(value);
+    };
+    this.photos.set(requestId, { want, deliver: settle });
+    return {
+      wait: async (timeoutMs, signal) => {
+        const timer = setTimeout(() => settle("timeout"), timeoutMs);
+        const onAbort = () => settle("aborted");
+        if (signal?.aborted) onAbort();
+        signal?.addEventListener("abort", onAbort, { once: true });
+        try {
+          return await result;
+        } finally {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+        }
+      },
+      cancel: () => settle("aborted"),
+    };
   }
 
   snapshot(): LinkSnapshot {

@@ -12,6 +12,7 @@ import { headBlock, headBlockText, HEAD_ENGAGE_WAIT_MS, LOOK_AMOUNT_DEG, LOOK_AM
 import type { DuckPlacesFile } from "../../duck/places.ts";
 import type { DuckMissionSpeech } from "../../duck/mission-speech.ts";
 import { errandToolDefinitions, type ErrandTools } from "../../duck/errand-tools.ts";
+import { seeToolDefinitions, type DuckSee } from "../../duck/see/see.ts";
 import { DEFAULT_DUCK_TERMINAL } from "../../../shared/duck-terminal.ts";
 
 // DUCK-1：DuckAdapter，service = "duck"。把 app.duck.* 工具轉成 duck-link 指令，交給一隻會動的機器鴨（Nous Duck repo（pcpcchen-coder/Open_Duck_Mini））。
@@ -19,7 +20,8 @@ import { DEFAULT_DUCK_TERMINAL } from "../../../shared/duck-terminal.ts";
 // - 結果語意見 duck-exec.ts 開頭。所有動作類工具的 confirmed 都只代表「鴨子已接受並開始」，不是做完、走到或找到。
 // - 這個 Adapter 不知道也不保存鴨子在哪個位址：連線由 duck-link hub 持有（鴨子主動連進來），這裡只拿到 DuckLink 介面。
 // - 模型不能做的事（刻意不提供工具）：關扭力、重開機、寫舵機設定、解除緊急停止、串流關節角度、
-//   建圖與改禁區、取得影像或錄音、放寬隱私設定。duck-link v0 的 schema 裡也沒有這些操作。
+//   建圖與改禁區、錄音、放寬隱私設定。duck-link v0 的 schema 裡也沒有這些操作。
+//   影像只有一個例外（ADR-0004，NOUS_DUCK_SEE=on 才有）：使用者開口要求時拍單張，模型只拿到文字描述。
 //
 // 不給模型的 duck-link 指令：
 //   presence：由語音工作階段的真實事件驅動（server/duck/session-bridge.ts），不是模型的決定；讓模型呼叫等於讓它演「正在聽」。
@@ -414,6 +416,8 @@ export interface DuckAdapterOptions {
    * 與靜態總表（DUCK_CATALOG）裡，因為預設關閉，而且兩端都還沒有實機驗證。
    */
   errands?: Pick<ErrandTools, "execute">;
+  /** ADR-0004：看東西（NOUS_DUCK_SEE=on 才有）。有給才多出 app.duck.see、app.duck.camera；和 errands 一樣不在靜態總表。 */
+  see?: Pick<DuckSee, "execute">;
 }
 
 /** DUCK-4：具名動作的指令時效。具名動作可能有停留（例如抬頭停 2 秒再回正），比動作庫的動作長。 */
@@ -544,7 +548,8 @@ export class DuckAdapter implements IntegrationAdapter {
     this.timing = { ...DUCK_TIMING, ...options.timing };
     const terminal = options.terminal ?? DEFAULT_DUCK_TERMINAL;
     const tools = DUCK_TOOLS.map((tool) => (tool.pages ? { ...tool, pages: [terminal] } : tool));
-    this.definitions = [...(options.enableAllTools ? tools.map((tool) => ({ ...tool, enabled: true })) : tools), ...(options.errands ? errandToolDefinitions(terminal) : [])];
+    this.definitions = [...(options.enableAllTools ? tools.map((tool) => ({ ...tool, enabled: true })) : tools), ...(options.errands ? errandToolDefinitions(terminal) : []), ...(options.see ? seeToolDefinitions(terminal) : [])];
+    this.see = options.see;
     this.errands = options.errands;
     this.log = options.log;
     this.places = options.places;
@@ -574,6 +579,7 @@ export class DuckAdapter implements IntegrationAdapter {
   private readonly missions: DuckAdapterOptions["missions"];
   private readonly power: DuckAdapterOptions["power"];
   private readonly errands: DuckAdapterOptions["errands"];
+  private readonly see: DuckAdapterOptions["see"];
 
   /** DUCK-9：go_to／return_home 拿到 mission_id 就交給任務紀錄追蹤（工具結果已經是失敗時，之後的事件不再講）。 */
   private trackMission(result: ToolResult, kind: "go_to" | "return_home", place: string | null): ToolResult {
@@ -747,6 +753,8 @@ export class DuckAdapter implements IntegrationAdapter {
   async execute(toolId: IntegrationToolId, args: Record<string, unknown>, ctx: ExecutionContext): Promise<ToolResult> {
     const errand = await this.errands?.execute(toolId, args, ctx);
     if (errand) return this.mock ? { ...errand, message: `${DUCK_TEXT.mockPrefix}${errand.message}`, data: { mock: true, ...(errand.data as Record<string, unknown> | undefined) } } : errand;
+    const seen = await this.see?.execute(toolId, args, ctx);
+    if (seen) return { ...this.wrap(seen.status, seen.message, this.link.snapshot(), seen.data), ...(seen.reason ? { reason: seen.reason } : {}) };
     const base = { signal: ctx.signal, requestId: ctx.requestId };
     const run = (spec: Omit<CommandSpec, "signal" | "requestId">, requestId?: string) => {
       if (spec.action !== "presence") this.log?.(`鴨子：送出 ${spec.action}${spec.params ? ` ${JSON.stringify(spec.params).slice(0, 200)}` : ""}`);
