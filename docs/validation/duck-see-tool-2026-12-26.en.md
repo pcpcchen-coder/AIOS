@@ -36,10 +36,16 @@ Verification level: **unit tests**, against a mock duck and a fake vision model.
 - For a malformed `photo` message (too long, not base64, data in the wrong field), errors and logs contain only the field and the rule, and the link stays up.
 - With the flag off the two tools do not exist, and the tool list and rules given to the model are unchanged.
 
+<a id="之後做的驗證2026-12-26"></a>
+## Later checks (2026-12-26)
+
+- **Connected to the real duckd and camera service**: the real processes of both ends ran against each other on a Mac and 52 checks passed; the camera picture, the body, the cyan ring and the vision backend were all mock. See the [Nous Duck record](https://github.com/pcpcchen-coder/Open_Duck_Mini/blob/v2/nous_duck/docs/validation/photo-e2e-mac-2026-12-26.md) (Traditional Chinese).
+- **First synthetic picture sent to the real backend** (with the user's consent at the time): a computer-drawn 640×360 picture with a red circle on the left, a green triangle in the middle, a blue square on the right and the text "DUCK 42" below. `gpt-6.1-terra` got the shapes, colours, positions and text right. It took 6.0 seconds in total, 1.3 of them fetching the model list. This was done once, without the duck, the tool or voice.
+
 <a id="沒有驗證"></a>
 ## Not verified
 
-- **No real photo, no real camera, and no image sent to the real backend.** The duck's duckd does not accept the `photo` command yet.
+- **No real photo and no real camera.** Only one synthetic picture has been sent to the real backend (see above).
 - Not tried by voice: whether the model picks the right tool and reports honestly.
 - How long a photo of about 59 KB takes on the home network.
 - **Too dark and greyscale**: `luma` and `chroma` are not used yet; that waits for measurements on the real duck. In an earlier trial with synthetic pictures the Mac's built-in model did not say that a very dark picture was too dark; the cloud model has not been tried.
@@ -49,5 +55,7 @@ Verification level: **unit tests**, against a mock duck and a fake vision model.
 
 The user has approved the exception to the red line in `CLAUDE.md`, and this batch adds it (ADR-0004 §3). Still needed:
 
-1. The duck side is written and turned on.
-2. After the user agrees, send the first synthetic picture to the real backend.
+1. The duck side is deployed to the duck and turned on.
+2. 8791 is updated and `NOUS_DUCK_SEE` is turned on.
+
+Each step needs the user's consent at the time.

@@ -235,8 +235,8 @@
       "source": "docs/adr/ADR-0004-duck-single-photo-to-cloud.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/adr/ADR-0004-duck-single-photo-to-cloud.en.md",
-      "sourceSha256": "b53b12529f04a452fc5d6ed86943ac44fa2810c1b9768dadf6134d2b909e1b40",
-      "translationSha256": "da3a86804e3e91dcfa1495555b0b44bf0ea1f1bb9ff8b98456d450ffc0f1e657"
+      "sourceSha256": "1bd7c32e1d62719c45ab8a6faed93487e473d8570b5f72d0fc79bc50e8e1de94",
+      "translationSha256": "a15d141aae92fb82d5837abff9fefb852392d1ffe0e48c639e5f1e6ddd7d7038"
     },
     {
       "source": "docs/development/adding-an-adapter.md",
@@ -333,8 +333,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "63e17ce1b959a583d07119c2655d737dadb6e478aefd0485327edb8b3a138d05",
-      "translationSha256": "f035162dc208faa1c3acf1388505afa6f12ad62a4a123ceda1d771a427716fc0"
+      "sourceSha256": "1e87a19e448c21ce6315515c59f003dccfbc9e962c84001667de4d76a72a6883",
+      "translationSha256": "44d6f5636cd3fd86acd9c58428a017e9d67af0a528e32232ce8618f05e2b3fa7"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -669,8 +669,8 @@
       "source": "docs/validation/duck-see-tool-2026-12-26.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-see-tool-2026-12-26.en.md",
-      "sourceSha256": "afed8bb3bf25a75f73c3facab85e9457ae3f1c5aa7735f6753bff0d0f8b8869f",
-      "translationSha256": "32866f6d5d255acc044e6064e0633e7fbd7a7dd56ebcbc78f325edabd2336d42"
+      "sourceSha256": "67e3b97929767b1c8296e33be5199f6f4f4bfa6578f91c9883f492cb236e25bf",
+      "translationSha256": "19eb2a508e68e7964a376007680aaf282c6888a158c8e11f2be5936e4cdaf8ab"
     },
     {
       "source": "docs/validation/duck-speak-only-2026-12-25.md",
