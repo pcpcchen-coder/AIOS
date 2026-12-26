@@ -18,7 +18,7 @@ const ACK_TIMEOUT_MS = 1_500;
 /** 從收到 ack 起算（協定 README「對話裡拍一張」；duckd 最多 12 秒會有結果）。 */
 export const PHOTO_WAIT_MS = 15_000;
 const TTL_MS = 5_000;
-export const SEE_TIMEOUT_MS = 35_000;
+export const SEE_TIMEOUT_MS = 45_000;
 const CAMERA_TIMEOUT_MS = 20_000;
 if (ACK_TIMEOUT_MS + PHOTO_WAIT_MS + DESCRIBE_TIMEOUT_MS >= SEE_TIMEOUT_MS) throw new Error("app.duck.see 的時限太短");
 

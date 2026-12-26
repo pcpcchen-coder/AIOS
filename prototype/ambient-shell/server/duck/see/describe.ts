@@ -8,8 +8,8 @@ import { CodexError, type CodexFailure, type CodexResponses, type CodexTurnReque
 
 /** 鴨子端的上限（JPEG 位元組）；一個 duck-link 訊息框 64 KiB，base64 之後放得下。 */
 export const PHOTO_MAX_BYTES = 44_000;
-/** 看圖這一輪的時限（毫秒）。 */
-export const DESCRIBE_TIMEOUT_MS = 10_000;
+/** 看圖這一輪的時限（毫秒）。2026-12-26 實拍時 10 秒太短：三張裡兩張逾時，成功的那張也用了約 8.5 秒。 */
+export const DESCRIBE_TIMEOUT_MS = 20_000;
 /** 描述的字數上限：放得進 ToolResult 的 message（500 字）。 */
 export const DESCRIPTION_MAX_CHARS = 300;
 const QUESTION_MAX_CHARS = 200;

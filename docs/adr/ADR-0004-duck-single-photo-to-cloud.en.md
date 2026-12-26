@@ -5,7 +5,7 @@
 <a id="adr-0004使用者開口要求時鴨子的單張照片可以送雲端看圖"></a>
 # ADR-0004: A single duck photo may go to a cloud vision model when the user asks
 
-Status: **Proposed** (2026-12-26). Sending photos to the cloud, where they may be used for training, is the user's informed decision (§1); §2 says who set the detailed rules. The user directly approved the exception to the red line in `CLAUDE.md` (§3), and it has been added. Both ends are written, with the flag off by default, and were tested connected to each other on a Mac with fake photos. **Nothing is installed on the duck, and the duck cannot look at things yet.**
+Status: **Proposed** (2026-12-26). Sending photos to the cloud, where they may be used for training, is the user's informed decision (§1); §2 says who set the detailed rules. The user directly approved the exception to the red line in `CLAUDE.md` (§3), and it has been added. Both ends are written, with the flag off by default, and were installed on the duck on 2026-12-26. Asked by voice for three real pictures, it read one and timed out on two, so **it is not reliable yet.**
 
 Related: [11 Stereo camera](../11_Stereo_Camera_Interaction_2026-10.en.md) §4, and ADR-0039 in the Nous Duck repo (duck side).
 
@@ -69,6 +69,6 @@ Sources: [API data controls](https://developers.openai.com/api/docs/guides/your-
 <a id="6-還沒做"></a>
 ## 6. Not done yet
 
-- Deploying the duck side to the duck, updating 8791, and opening the real camera for the first time. On the Nous side `app.duck.see`, `app.duck.camera` and the flag `NOUS_DUCK_SEE` are written; see the [validation record](../validation/duck-see-tool-2026-12-26.en.md).
-- Reading a real photo: only one synthetic picture has been sent to the real backend, and it was answered correctly (2026-12-26).
+- Taking real pictures again after raising the reading limit from 10 to 20 seconds. On the Nous side `app.duck.see`, `app.duck.camera` and the flag `NOUS_DUCK_SEE` are written; see the [validation record](../validation/duck-see-tool-2026-12-26.en.md).
+- Accuracy: one synthetic picture was answered correctly; only one real picture got a result, too few to conclude anything (2026-12-26).
 - Thresholds for too dark and greyscale: waiting for measurements on the real duck.

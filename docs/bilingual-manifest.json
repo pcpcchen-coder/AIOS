@@ -235,8 +235,8 @@
       "source": "docs/adr/ADR-0004-duck-single-photo-to-cloud.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/adr/ADR-0004-duck-single-photo-to-cloud.en.md",
-      "sourceSha256": "1bd7c32e1d62719c45ab8a6faed93487e473d8570b5f72d0fc79bc50e8e1de94",
-      "translationSha256": "a15d141aae92fb82d5837abff9fefb852392d1ffe0e48c639e5f1e6ddd7d7038"
+      "sourceSha256": "c965081268a80f308dba3955edc29f6ec8e950153e0b17f7c9916f63e93fb6d1",
+      "translationSha256": "343955a0824865c546bfa35d64fb74bb628553a112ace16066465b03d29c5d57"
     },
     {
       "source": "docs/development/adding-an-adapter.md",
@@ -333,8 +333,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "1e87a19e448c21ce6315515c59f003dccfbc9e962c84001667de4d76a72a6883",
-      "translationSha256": "44d6f5636cd3fd86acd9c58428a017e9d67af0a528e32232ce8618f05e2b3fa7"
+      "sourceSha256": "68e1fd1254d32f7bc6d4306a05be45156ae65b632951746e14b6c34a2f833143",
+      "translationSha256": "4a468fdde7dd88d178408ad422fd9a70a68864923d487171406bd6d36b805e21"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -662,15 +662,15 @@
       "source": "docs/validation/duck-see-2026-12-26.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-see-2026-12-26.en.md",
-      "sourceSha256": "a928f7fa195d36e158707c9506ad6bb4f096e2171e29899c851a93bc2a868ea4",
-      "translationSha256": "1fd7be231d60c2abf8d35dd808fe7aff692f9f008e1b1f94490eacf71608c1df"
+      "sourceSha256": "4e1b6eca5f051a5c8db28e4650e5217aa1c25a21bdece752ac339d32c3d276a5",
+      "translationSha256": "86093ca4680338bc7ecdb08c0fdd8271c7df1ed125e7f2f278b4faea5a747b6a"
     },
     {
       "source": "docs/validation/duck-see-tool-2026-12-26.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-see-tool-2026-12-26.en.md",
-      "sourceSha256": "67e3b97929767b1c8296e33be5199f6f4f4bfa6578f91c9883f492cb236e25bf",
-      "translationSha256": "19eb2a508e68e7964a376007680aaf282c6888a158c8e11f2be5936e4cdaf8ab"
+      "sourceSha256": "1f504d01629bb5e9701f52f32daf11bb7c399dd53636ca6b558cc801250c5d9d",
+      "translationSha256": "ba15dda7a1efb0fb1f14fe15764ce6fb0893c6fdb5922a8296caff198092aebf"
     },
     {
       "source": "docs/validation/duck-speak-only-2026-12-25.md",
