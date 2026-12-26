@@ -21,7 +21,7 @@ With the flag `NOUS_DUCK_SEE` on (default off; only `on` and `off` are accepted)
 - The protocol is a verbatim copy of the schema at Open_Duck_Mini `264ca90d`. The same file also brings in the proposed format for "Nous says the name when waking someone", which Nous does not use yet.
 - **Photos have their own path**: the hub hands a `photo` message only to the party that sent that `request_id`. It does not enter the observation record or reach event listeners. Unmatched, repeated and late ones are dropped and only counted.
 - **Results**: `ok: true` is `confirmed`; `timeout`, `too_large` and `internal` are `failed`; other and unknown reasons are `refused`.
-- No photo **within 15 seconds of the `ack`** is `unknown`, and a `close` is sent. The whole tool takes at most 35 seconds.
+- No photo **within 15 seconds of the `ack`** is `unknown`, and a `close` is sent. The whole tool takes at most 45 seconds (it was 35; the time limit for reading the picture went from 10 to 20 seconds, see below).
 - With `mock: true` the result begins by saying it is simulated.
 - The duck decides whether the conversation was started with the wake word (it answers `not_present`); Nous only restricts the tools to calls started on the duck terminal. Calls made by proactive behaviour carry no terminal, so they cannot use these tools.
 - If the duck's `hello` has no `photo: true`, no command is sent and the tool says plainly that the feature is not turned on.
@@ -42,10 +42,12 @@ Verification level: **unit tests**, against a mock duck and a fake vision model.
 - **Connected to the real duckd and camera service**: the real processes of both ends ran against each other on a Mac and 52 checks passed; the camera picture, the body, the cyan ring and the vision backend were all mock. See the [Nous Duck record](https://github.com/pcpcchen-coder/Open_Duck_Mini/blob/v2/nous_duck/docs/validation/photo-e2e-mac-2026-12-26.md) (Traditional Chinese).
 - **First synthetic picture sent to the real backend** (with the user's consent at the time): a computer-drawn 640×360 picture with a red circle on the left, a green triangle in the middle, a blue square on the right and the text "DUCK 42" below. `gpt-6.1-terra` got the shapes, colours, positions and text right. It took 6.0 seconds in total, 1.3 of them fetching the model list. This was done once, without the duck, the tool or voice.
 
+- **First real pictures** (the user present, asked by voice): all three photos arrived. The first was read successfully, with 9.4 seconds for the whole tool; the next two failed because reading took more than 10 seconds (10.8 and 11.9 seconds). The limit for reading was therefore raised to 20 seconds. No real picture has been taken since then, and why these were slower than the synthetic picture is not known.
+
 <a id="沒有驗證"></a>
 ## Not verified
 
-- **No real photo and no real camera.** Only one synthetic picture has been sent to the real backend (see above).
+- **Real pictures with the longer limit.** Only three were taken, before the change (see above).
 - Not tried by voice: whether the model picks the right tool and reports honestly.
 - How long a photo of about 59 KB takes on the home network.
 - **Too dark and greyscale**: `luma` and `chroma` are not used yet; that waits for measurements on the real duck. In an earlier trial with synthetic pictures the Mac's built-in model did not say that a very dark picture was too dark; the cloud model has not been tried.

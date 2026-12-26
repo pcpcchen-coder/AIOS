@@ -76,6 +76,17 @@ describe("describePhoto 的邊界", () => {
     expect(await describePhoto({ turn: async () => { throw new CodexError({ kind: "auth", reason: "not_logged_in" }, PHOTO); } }, photo)).toEqual({ ok: false, error: "auth" });
   });
 
+  it("看圖用了 12 秒仍算成功（2026-12-26 實拍時 10 秒太短）", async () => {
+    vi.useFakeTimers();
+    const slow = { turn: (r: CodexTurnRequest) => new Promise<CodexTurn>((resolve, reject) => {
+      r.signal!.addEventListener("abort", () => reject(new CodexError({ kind: "aborted" }, "")));
+      setTimeout(() => resolve(turnOf("一張桌子。")), 12_000);
+    }) };
+    const seen = describePhoto(slow, { jpegB64: PHOTO, question: "" });
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(await seen).toEqual({ ok: true, text: "一張桌子。" });
+  });
+
   it("超過時限回 timeout；通話先結束回 aborted", async () => {
     vi.useFakeTimers();
     const hang = { turn: (r: CodexTurnRequest) => new Promise<CodexTurn>((_, reject) => r.signal!.addEventListener("abort", () => reject(new CodexError({ kind: "aborted" }, "")))) };
