@@ -61,6 +61,12 @@ export interface SeeReply {
   data?: Record<string, unknown>;
 }
 
+/**
+ * 看一次的步驟：start 收到工具呼叫、photo 照片到了、accepted 雲端收下請求並開始回應、first_text 第一個字、
+ * done 看成了、failed 沒看成（逾時、鴨子沒拍…原因看整合層那一行）。
+ */
+export type SeeStep = "start" | "photo" | "accepted" | "first_text" | "done" | "failed";
+
 type Key = keyof typeof TEXT;
 
 /** photo 訊息的 reason：timeout、too_large、internal 是試了沒成功（failed），其他是沒有做（refused）。 */
@@ -87,6 +93,8 @@ export interface DuckSeeOptions {
   /** 只用 ChatGPT 方案的 Codex 連線（ADR-0004 §2）。 */
   responses: Pick<CodexResponses, "turn">;
   timing?: { ackMs?: number; photoMs?: number };
+  /** 量時間用（../voice-timing.ts；這個資料夾不寫 log）：只有步驟名稱。 */
+  onStep?: (step: SeeStep) => void;
 }
 
 export class DuckSee {
@@ -101,7 +109,12 @@ export class DuckSee {
   /** 不是這裡的工具回 null。 */
   async execute(toolId: IntegrationToolId, args: Record<string, unknown>, ctx: { signal: AbortSignal }): Promise<SeeReply | null> {
     if (toolId === SEE_TOOL.camera) return args.action === "close" ? this.close(ctx.signal) : this.open(ctx.signal);
-    if (toolId === SEE_TOOL.see) return this.see(typeof args.question === "string" ? args.question : "", ctx.signal);
+    if (toolId === SEE_TOOL.see) {
+      this.options.onStep?.("start");
+      const reply = await this.see(typeof args.question === "string" ? args.question : "", ctx.signal);
+      this.options.onStep?.(reply.status === "confirmed" ? "done" : "failed");
+      return reply;
+    }
     return null;
   }
 
@@ -114,9 +127,10 @@ export class DuckSee {
   private async see(question: string, signal: AbortSignal): Promise<SeeReply> {
     const got = await this.request("photo", signal);
     if ("reply" in got) return got.reply;
+    this.options.onStep?.("photo");
     const { jpeg_b64: jpegB64 = "", mock } = got.photo;
     const mockData = mock ? { data: { mock: true } } : {};
-    const seen = await describePhoto(this.options.responses, { jpegB64, question }, signal);
+    const seen = await describePhoto(this.options.responses, { jpegB64, question }, signal, this.options.onStep);
     if (!seen.ok) return { status: "failed", message: TEXT[DESCRIBE_TEXT[seen.error] ?? "describeFailed"], reason: seen.error === "timeout" ? "timeout" : "unavailable", ...mockData };
     return { status: "confirmed", message: `${mock ? TEXT.mockSaw : TEXT.saw}${seen.text}`, ...mockData };
   }
