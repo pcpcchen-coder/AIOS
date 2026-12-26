@@ -100,6 +100,7 @@ Nous Shell（既有狀態機）：PointerProvider 取代 06 的 GazeProvider 介
   - Only listed events leave SensePipeline.
   - Exception: On “show camera,” pipeline draws ~256×144 previews directly into two page canvases. No MediaStream exposure or pixel readback. Static checks prohibit `getImageData`, `toDataURL`, `toBlob`, `captureStream`, `createObjectURL`. No saving/tracing/upload. Preview is human-only, AI does not analyze it, and the visual brain region does not light because of it.
   - AI image inspection needs a separate ADR and per-image consent.
+  - Note added 2026-12-26: for a single photo from the duck's own camera, see [ADR-0004](adr/ADR-0004-duck-single-photo-to-cloud.en.md) (proposed). The stereo camera in this document is unchanged: its images stay local.
 - **Host policy**: Relax `app.ts` `Permissions-Policy: camera=()` only for SensePipeline origins, never generated UI. Note added 2026-11-10: implemented in `server/page-headers.ts`: the main page gets `camera=(self)` when `NOUS_CAMERA=on` and `camera=()` when off; the standalone results-history page (`/history`) always gets `camera=()`.
 - **Indicator**: Minimal active-camera status (06 `sensor_status`). “Camera off” releases immediately.
 

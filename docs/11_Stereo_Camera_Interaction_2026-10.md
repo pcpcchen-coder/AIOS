@@ -94,6 +94,7 @@ Nous Shell（既有狀態機）：PointerProvider 取代 06 的 GazeProvider 介
   - 只有上面列出的事件離開 SensePipeline。
   - 例外：使用者要求「顯示鏡頭畫面」時，管線自己把縮小的畫面（約 256×144）畫到本頁的兩個預覽畫布。不交出 MediaStream，不讀回像素（前端不得使用 `getImageData`、`toDataURL`、`toBlob`、`captureStream`、`createObjectURL`，由靜態測試檢查），不寫檔、不進 trace、不外傳。預覽只給人看，AI 不分析這些畫面，電子腦的視覺區也不因此亮起。
   - 要讓 AI「看一眼」某個畫面時，需另立 ADR，並設計逐張同意的流程。
+  - 2026-12-26 補記：鴨子自己鏡頭的單張照片另見 [ADR-0004](adr/ADR-0004-duck-single-photo-to-cloud.md)（提案）。本文件的雙目鏡頭不變：影像仍然只在本機。
 - **宿主政策**：`app.ts` 目前的 `Permissions-Policy: camera=()` 需要放寬，但只開放給 SensePipeline 的來源，不開放給生成 UI（CLAUDE.md 紅線）。2026-11-10 補記：已實作在 `server/page-headers.ts`：`NOUS_CAMERA=on` 時主頁面是 `camera=(self)`，關閉時是 `camera=()`；成果紀錄獨立網頁（`/history`）一律 `camera=()`。
 - **感測器指示**：鏡頭啟用時畫面角落顯示最小指示（06 `sensor_status`）。說「鏡頭關掉」立即釋放串流。
 

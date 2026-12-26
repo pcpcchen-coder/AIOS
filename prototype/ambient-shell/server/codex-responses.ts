@@ -28,7 +28,8 @@ export type CodexToolSpec = FunctionToolSpec | { type: "web_search"; external_we
 /** 模型這一輪輸出的項目，下一輪要原樣帶回（store:false，狀態由用戶端保存）。不透明、不寫 log。 */
 export type ReplayItem = { readonly __replay: unique symbol };
 
-export type CodexInputItem = ReplayItem | { role: "user"; content: string } | { type: "function_call_output"; call_id: string; output: string };
+/** jpeg_b64：附一張 JPEG（ADR-0004，只有 server/duck/see/ 使用）。 */
+export type CodexInputItem = ReplayItem | { role: "user"; content: string; jpeg_b64?: string } | { type: "function_call_output"; call_id: string; output: string };
 
 export interface CodexTurnRequest {
   instructions: string;
@@ -330,7 +331,8 @@ function withinDeadline<T>(work: Promise<T>, deadline: Deadline, turnTimeoutMs: 
 function toWire(item: CodexInputItem): Record<string, unknown> {
   const value = item as unknown as Record<string, unknown>;
   if (value.role === "user" && typeof value.content === "string") {
-    return { type: "message", role: "user", content: [{ type: "input_text", text: value.content }] };
+    const image = typeof value.jpeg_b64 === "string" ? [{ type: "input_image", image_url: `data:image/jpeg;base64,${value.jpeg_b64}` }] : [];
+    return { type: "message", role: "user", content: [{ type: "input_text", text: value.content }, ...image] };
   }
   return value;
 }

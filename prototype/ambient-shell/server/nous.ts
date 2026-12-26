@@ -463,6 +463,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     // 看著說話的問候（ID-02）：頁面只帶互動 ID，短句由家人辨識的核心決策組成；瀏覽器版（沒有 identity）一律「我在」。
     greeting: liveGreetingSource(() => identity, greetings, proactive),
     palmQuietDelegation: config.palmQuietDelegation,
+    ...(duckLink ? { logLengthOnly: (page: string | undefined) => page === config.duck.terminal } : {}),
     ...(duckCalls ? { calls: duckCalls } : {}),
     log,
   });

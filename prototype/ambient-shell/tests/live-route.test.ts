@@ -33,7 +33,7 @@ function answer(headers: Record<string, string> = { Location: "/v1/realtime/call
   return new Response("v=0 live-answer", { status: 201, headers });
 }
 
-async function setup(options: { model?: string | null; handler?: (req: Recorded) => Response | Promise<Response>; runner?: (req: DelegationRequest, signal: AbortSignal) => Promise<DelegationResult>; approval?: () => ApprovalSnapshot; greeting?: (interaction: string, sessionId: string) => LiveGreeting | null; memory?: (ctx: SessionContext) => LiveMemoryPort | null; ctx?: Partial<SessionContext>; palmQuiet?: boolean; log?: (line: string) => void; followUp?: (sessionId: string) => CallFollowUp | null } = {}) {
+async function setup(options: { logLengthOnly?: (page: string | undefined) => boolean; model?: string | null; handler?: (req: Recorded) => Response | Promise<Response>; runner?: (req: DelegationRequest, signal: AbortSignal) => Promise<DelegationResult>; approval?: () => ApprovalSnapshot; greeting?: (interaction: string, sessionId: string) => LiveGreeting | null; memory?: (ctx: SessionContext) => LiveMemoryPort | null; ctx?: Partial<SessionContext>; palmQuiet?: boolean; log?: (line: string) => void; followUp?: (sessionId: string) => CallFollowUp | null } = {}) {
   sideband = await startFakeSideband();
   const dir = mkdtempSync(join(tmpdir(), "nous-live-"));
   const creds = writeCredentials(dir);
@@ -73,6 +73,7 @@ async function setup(options: { model?: string | null; handler?: (req: Recorded)
     ...(options.memory ? { memory: options.memory } : {}),
     ...(options.palmQuiet ? { palmQuietDelegation: true } : {}),
     ...(options.followUp ? { followUp: options.followUp } : {}),
+    ...(options.logLengthOnly ? { logLengthOnly: options.logLengthOnly } : {}),
   });
   return { route, ctx, events, requests, delegations, creds, setOutstanding: (n: number) => (outstanding = n) };
 }
@@ -931,5 +932,18 @@ describe("DUCK-4：通話結束的診斷計數（fixture sideband）", () => {
     const line = logs.find((l) => l.includes("通話結束"));
     expect(line).toMatch(/通話結束（ended）：上游事件 3 則（最後一則 \d+ 秒前）、使用者逐字稿 1 則（最後一則 \d+ 秒前）、助理逐字稿 1 則、交辦 0 次/);
     expect(logs.join("\n")).not.toContain("鴨子抬頭");
+  });
+});
+
+describe("ADR-0004：鴨子終端的交辦文字不進 log（fixture sideband）", () => {
+  it.each([["duck", true], ["main", false]] as const)("page %s：只記字數＝%s", async (page, lengthOnly) => {
+    const logs: string[] = [];
+    const t = await setup({ log: (line) => logs.push(line), logLengthOnly: (p) => p === "duck", ctx: { page } });
+    calls.push(await t.route.connect("v=0 offer", t.ctx));
+    const conn = await sideband!.next();
+    conn.send({ type: "delegation.created", item: { type: "delegation", target: "client", id: "d1", content: [{ type: "input_text", text: "桌上那個紅色的是什麼" }] } });
+    await vi.waitFor(() => expect(t.delegations).toHaveLength(1));
+    expect(logs.some((l) => l.includes("收到交辦（10 字）"))).toBe(lengthOnly);
+    expect(logs.join("\n").includes("紅色")).toBe(!lengthOnly);
   });
 });

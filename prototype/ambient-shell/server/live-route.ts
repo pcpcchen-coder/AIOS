@@ -102,6 +102,8 @@ export interface LiveRouteOptions {
    * 只用 commentary 結束交辦沒有在上游驗證過）。
    */
   palmQuietDelegation?: boolean;
+  /** ADR-0004：這個頁面的交辦文字在 log 只記字數（鴨子終端：之後的追問可能帶到照片的描述）。 */
+  logLengthOnly?: (page: string | undefined) => boolean;
   fetch?: typeof fetch;
   WebSocket?: SidebandSocketCtor;
   urls?: { call: string; sideband: (callId: string) => string };
@@ -228,7 +230,7 @@ export class LiveRoute implements RealtimeRoute {
     const revoked = () => new RouteStartError("upstream", 409, "記憶在連線期間更新了，這次即時語音沒有開始；請再開始一次。", false);
     const base = this.options.instructions(ctx, memoryActive);
     const { answer, socket } = await this.dial(offerSdp, this.sessionBody(block ? `${base}\n${block}` : base), signal, revoked);
-    const call = new LiveCall(answer, this.options.model.display, socket, ctx, this.options.caller, memory, this.options.log, this.options.greeting, this.options.palmQuietDelegation === true, this.options.followUp);
+    const call = new LiveCall(answer, this.options.model.display, socket, ctx, this.options.caller, memory, this.options.log, this.options.greeting, this.options.palmQuietDelegation === true, this.options.followUp, this.options.logLengthOnly?.(ctx.page) === true);
     memory?.bind(call);
     this.options.calls?.add({ sessionId: ctx.sessionId, page: ctx.page ?? "main", locale: ctx.locale ?? "zh-TW", call });
     return call;
@@ -520,6 +522,7 @@ class LiveCall implements RouteCall, LiveCallPort {
     private readonly greetingText?: (interaction: string, sessionId: string, locale?: Locale, use?: boolean) => LiveGreeting | null,
     private readonly palmQuietDelegation = false,
     private readonly followUpFor?: (sessionId: string) => CallFollowUp | null,
+    private readonly logLengthOnly = false,
   ) {
     this.closed = new Promise<void>((resolve) => (this.resolveClosed = resolve));
     // 中文：先建好台灣繁體轉換的字典（約 0.15 秒），第一則逐字稿不必等。
@@ -622,7 +625,7 @@ class LiveCall implements RouteCall, LiveCallPort {
         // 帶著記憶的通話：交辦文字可能含記憶內容，log 只記長度。
         // MEM-4b 審查 minor 2：放行受保護語音交辦時也只記長度（旗標關閉時和之前一樣）。
         this.diag.delegations += 1;
-        this.log?.(this.memory?.carriesMemory() || this.voiceDelegation ? `即時語音（ChatGPT 方案）：收到交辦（${[...event.text].length} 字）` : `即時語音（ChatGPT 方案）：收到交辦「${preview(event.text)}」`);
+        this.log?.(this.logLengthOnly || this.memory?.carriesMemory() || this.voiceDelegation ? `即時語音（ChatGPT 方案）：收到交辦（${[...event.text].length} 字）` : `即時語音（ChatGPT 方案）：收到交辦「${preview(event.text)}」`);
         this.enqueue(event.id, taiwanTranscript(event.text, this.ctx.locale), "voice");
         break;
       case "speech.started":
