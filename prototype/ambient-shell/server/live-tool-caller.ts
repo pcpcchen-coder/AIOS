@@ -78,6 +78,9 @@ export const MAX_HOST_TIMEOUT_MS = Math.max(...Object.values(HOST_TIMEOUT_MS));
  */
 export const DELEGATION_BUDGET_MS = CALLER_LIMITS.maxTurns * CALLER_LIMITS.turnTimeoutMs + CALLER_LIMITS.maxHostCalls * MAX_HOST_TIMEOUT_MS + CALLER_LIMITS.marginMs;
 
+/** 看東西的工具（server/duck/see/see.ts 的 SEE_TOOL.see）在模型工具表裡的名稱。 */
+const SEE_WIRE_NAME = "app__duck__see";
+
 /** 確認卡結束後多久內，「確認執行／取消」的交辦算是在回答那張卡。 */
 export const APPROVAL_WINDOW_MS = 8_000;
 
@@ -222,6 +225,12 @@ export class LiveToolCaller {
           if (!result.text && executed.some((e) => fromWireName(e.name) && e.output.status !== "confirmed")) {
             const unknown = executed.some((e) => e.output.status === "unknown");
             return { ok: false, channel: "speakable", text: `${done()}。`, reason: unknown ? "unknown" : "upstream", tools };
+          }
+          // ADR-0004：這次看東西沒有成功時，不用模型自己寫的話（最近的對話裡可能有上一張的描述），只說工具的固定句。
+          const look = executed.findLast((e) => e.name === SEE_WIRE_NAME);
+          if (look && look.output.status !== "confirmed") {
+            const fixed = `${done()}。`;
+            return ended ? { ok: true, channel: "speakable", text: fixed, tools, ended: true } : { ok: false, channel: "speakable", text: fixed, reason: look.output.status === "unknown" ? "unknown" : "upstream", tools };
           }
           const text = result.text || (tools.length ? "處理好了，但沒有可以轉述的結果。" : "我沒有聽懂，請再說一次。");
           return ended ? { ok: true, channel: "speakable", text, tools, ended: true } : { ok: true, channel: "speakable", text, tools };

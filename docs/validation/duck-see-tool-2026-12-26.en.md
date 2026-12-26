@@ -44,9 +44,12 @@ Verification level: **unit tests**, against a mock duck and a fake vision model.
 
 - **First real pictures** (the user present, asked by voice): all three photos arrived. The first was read successfully, with 9.4 seconds for the whole tool; the next two failed because reading took more than 10 seconds (10.8 and 11.9 seconds). The limit for reading was therefore raised to 20 seconds. No real picture has been taken since then, and why these were slower than the synthetic picture is not known.
 
+- **No answer from an old description when a look fails**: on a failure the tool says the picture was not read, and the rules forbid using an earlier description, but the model used to write the final words and it can see the recent conversation. Whether this happened in the two real timeouts was not confirmed. On the ChatGPT plan route the program now decides: if this look is not `confirmed`, only the tool's fixed sentence is handed over, not the model's words (unit tests).
+
 <a id="沒有驗證"></a>
 ## Not verified
 
+- **The voice model's own memory.** After the fixed sentence is handed over, the voice model could still bring up a picture it described earlier; only rules cover this, not the program. The API key route also has rules only.
 - **Real pictures with the longer limit.** Only three were taken, before the change (see above).
 - Not tried by voice: whether the model picks the right tool and reports honestly.
 - How long a photo of about 59 KB takes on the home network.

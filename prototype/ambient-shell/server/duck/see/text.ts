@@ -35,10 +35,10 @@ export const DUCK_SEE_TEXT = {
   internal: "鴨子那邊的程式出錯，沒有拍到。",
   otherReason: "沒有拍到，原因不明。",
   // 拍到了，但看圖沒有成功
-  describeAuth: "照片拍到了，但 ChatGPT 方案沒有登入或登入失效，沒有看成。不要描述畫面。",
-  describeUsage: "照片拍到了，但 ChatGPT 方案的額度用完了，沒有看成。不要描述畫面。",
-  describeTimeout: "照片拍到了，但看圖太久沒有回應，沒有看成。不要描述畫面。",
-  describeFailed: "照片拍到了，但看圖沒有成功。不要描述畫面。",
+  describeAuth: "照片拍到了，但 ChatGPT 方案沒有登入或登入失效，這次沒有看成，不知道畫面裡有什麼。",
+  describeUsage: "照片拍到了，但 ChatGPT 方案的額度用完了，這次沒有看成，不知道畫面裡有什麼。",
+  describeTimeout: "照片拍到了，但看圖太久沒有回應，這次沒有看成，不知道畫面裡有什麼。",
+  describeFailed: "照片拍到了，但看圖沒有成功，不知道畫面裡有什麼。",
 } as const;
 
 export const DUCK_SEE_TEXT_EN: Record<keyof typeof DUCK_SEE_TEXT, string> = {
@@ -73,8 +73,8 @@ export const DUCK_SEE_TEXT_EN: Record<keyof typeof DUCK_SEE_TEXT, string> = {
   moving: "The duck started moving and gave up this picture.",
   internal: "A program error on the duck; no picture was taken.",
   otherReason: "No picture was taken; the reason is unknown.",
-  describeAuth: "The picture was taken, but the ChatGPT plan is not signed in or the sign-in has expired, so it was not read. Do not describe it.",
-  describeUsage: "The picture was taken, but the ChatGPT plan's quota is used up, so it was not read. Do not describe it.",
-  describeTimeout: "The picture was taken, but reading it took too long. Do not describe it.",
-  describeFailed: "The picture was taken, but reading it did not succeed. Do not describe it.",
+  describeAuth: "The picture was taken, but the ChatGPT plan is not signed in or the sign-in has expired, so it was not read this time and what is in it is not known.",
+  describeUsage: "The picture was taken, but the ChatGPT plan's quota is used up, so it was not read this time and what is in it is not known.",
+  describeTimeout: "The picture was taken, but reading it took too long, so what is in it is not known.",
+  describeFailed: "The picture was taken, but reading it did not succeed, so what is in it is not known.",
 };

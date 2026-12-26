@@ -8,6 +8,7 @@ import { DUCK_SEE_TEXT as TEXT, DUCK_SEE_TEXT_EN } from "../server/duck/see/text
 import { DuckAdapter } from "../server/integrations/adapters/duck.ts";
 import { IntegrationDispatcher } from "../server/integrations/dispatcher.ts";
 import { IntegrationRegistry } from "../server/integrations/registry.ts";
+import { LiveToolCaller } from "../server/live-tool-caller.ts";
 import { DUCK_SEE_RULE, realtimeToolRules } from "../server/realtime.ts";
 import type { CommandMessage } from "../shared/duck-link.ts";
 import type { ToolResult } from "../shared/integrations.ts";
@@ -22,6 +23,7 @@ const PHOTO = { ok: true, jpeg_b64: JPEG, width: 640, height: 360, age_s: 0.05, 
 
 let r: Rig | null = null;
 let dispatcher: IntegrationDispatcher;
+let registry: IntegrationRegistry;
 let turn: ReturnType<typeof vi.fn<(request: CodexTurnRequest) => Promise<CodexTurn>>>;
 let audit: unknown[] = [];
 
@@ -37,7 +39,7 @@ async function start(duck: Partial<MockDuckOptions>, photoMs = 300): Promise<voi
   turn = vi.fn(async () => say("桌上有一個杯子。"));
   audit = [];
   const see = new DuckSee({ link: r.hub, responses: { turn }, timing: { ackMs: 200, photoMs } });
-  const registry = new IntegrationRegistry({ enabled: { has: () => true } });
+  registry = new IntegrationRegistry({ enabled: { has: () => true } });
   registry.register(new DuckAdapter(r.hub, { timing: FAST, see, log: (l) => r!.logs.push(l) }));
   dispatcher = new IntegrationDispatcher(registry, { audit: (e) => audit.push(e) });
 }
@@ -206,6 +208,52 @@ describe("app.duck.see", () => {
     expect(result).toMatchObject({ status: "failed" });
     expect(result.message).toContain(text);
     expect(JSON.stringify([result, r!.logs])).not.toContain(CANARY);
+  });
+});
+
+describe("沒有看成時，交給語音模型的話", () => {
+  const OLD = "桌上有一個紅色杯子";
+  /** 交辦：模型先叫看東西的工具，再寫一段話。最近的對話裡有上一張的描述。 */
+  async function delegate(calls: string[], written: string) {
+    const plan = [...calls.map((name, n) => ({ ...say(""), calls: [{ call_id: `c${n}`, name, arguments: name === "end_conversation" ? "{}" : '{"question":"現在呢？"}' }] })), say(written)];
+    const caller = new LiveToolCaller({
+      responses: { turn: async () => plan.shift()! },
+      caps: () => ({ webSearch: false, mcp: [], home: false, integrations: (l) => registry.functionSpecs("live", l, "duck") }),
+      host: { call: async () => ({ ok: true }) } as never,
+      tasks: () => [],
+      approval: () => ({ open: false, resolvedAt: null }),
+      integrations: { dispatcher, sessionId: "s", page: "duck" },
+    });
+    return caller.run({ id: "d", text: "現在看到什麼？", source: "voice", transcript: [{ role: "assistant", text: OLD }] } as never, new AbortController().signal);
+  }
+  const SEE = "app__duck__see";
+
+  it("看圖逾時：模型拿上一張的描述來答也不會說出口，只說沒看成", async () => {
+    await start({ photo: () => PHOTO });
+    turn.mockRejectedValue(new CodexError({ kind: "timeout" }, ""));
+    const result = await delegate([SEE], `還是一樣，${OLD}。`);
+    expect(result).toMatchObject({ ok: false, text: `（模擬）${TEXT.describeTimeout}` });
+    expect(result.text).toContain("沒有看成");
+    expect(result.text).not.toContain("杯子");
+  });
+
+  it("鴨子沒有拍：同樣只說原因", async () => {
+    await start({ photo: () => ({ ok: false, reason: "busy" }) });
+    expect(await delegate([SEE], `${OLD}。`)).toMatchObject({ ok: false, text: `（模擬）${TEXT.busy}` });
+  });
+
+  it("前一次成功、這一次逾時：以最後一次為準，不用模型寫的話", async () => {
+    await start({ photo: () => PHOTO });
+    turn.mockResolvedValueOnce(say("第一張。")).mockRejectedValueOnce(new CodexError({ kind: "timeout" }, ""));
+    const result = await delegate([SEE, SEE], `${OLD}。`);
+    expect(result.ok).toBe(false);
+    expect(result.text).toContain("沒有看成");
+    expect(result.text).not.toContain(OLD);
+  });
+
+  it("看成了：照模型轉述的話說", async () => {
+    await start({ photo: () => PHOTO });
+    expect(await delegate([SEE], "桌上有一個杯子。")).toMatchObject({ ok: true, text: "桌上有一個杯子。" });
   });
 });
 
