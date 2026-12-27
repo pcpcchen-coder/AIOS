@@ -249,6 +249,18 @@ describe("影子模式服務", () => {
     expect(saved()[0]).toMatchObject({ would_block: [], decision: "act", tool: "gesture", choice: "nod", input_tokens: 800 });
   });
 
+  it("有燈的時候想開燈：只記，不送", async () => {
+    const plain = link.snapshot;
+    link.snapshot = () => ({ ...plain(), hello: { ...hello, light: { status: "mock" } } as unknown as HelloMessage });
+    const turn = vi.fn<Turn>(async () => reply("light:on"));
+    shadow = startAutonomyShadow({ configDir: dir, link: link as AutonomyLink, inCall: () => false, responses: { available: true, turn }, light: true, log: (l) => logs.push(l) });
+    link.event("mission_done");
+    await settle();
+    expect(JSON.stringify(turn.mock.calls[0]![0])).toContain("light:off");
+    expect(saved()[0]).toMatchObject({ decision: "act", tool: "light", choice: "on" });
+    expect(link.sent).toBe(0);
+  });
+
   it("ChatGPT 方案沒登入：只跑閘門，記 no_model", async () => {
     const turn = vi.fn<Turn>(async () => reply());
     start(turn, { available: false });

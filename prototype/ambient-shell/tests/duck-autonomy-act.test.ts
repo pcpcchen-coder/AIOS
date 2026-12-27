@@ -106,6 +106,40 @@ describe("真的執行：規則與紀錄（假連線、假工具）", () => {
     expect(AUTONOMY_SYSTEM).toContain("say speaks");
   });
 
+  const withLamp = (snapshot: LinkSnapshot): LinkSnapshot => ({ ...snapshot, hello: { ...snapshot.hello, light: { status: "mock" } } as unknown as HelloMessage });
+
+  it("燈：旗標開著而且鴨子有燈才會開關；任務中也可以，對話中不行；模擬的照記", async () => {
+    const plain = link.snapshot;
+    link.snapshot = () => withLamp(plain());
+    execute.mockResolvedValue(toolResult("confirmed", "x", { data: { mock: true } }));
+    let during = () => {};
+    start(async () => (during(), reply("light:on")), { light: true });
+    link.state = link.make({ mission: { kind: "go_to" }, light: { on: false, mock: true } });
+    link.event("mission_done");
+    await settle();
+    expect(execute.mock.lastCall?.[0]).toMatchObject({ tool: "app.duck.light", args: { on: true }, actor: "agent" });
+    expect(saved(dir)[0]).toMatchObject({ tool: "light", choice: "on", result: "confirmed", result_mock: true });
+    vi.setSystemTime(Date.now() + 16 * 60_000);
+    link.state = link.make({ light: { on: false, mock: true } });
+    during = () => { link.state = link.make({ presence: "wake" }); };
+    link.event("mission_done");
+    await settle();
+    expect(saved(dir)[1]).toMatchObject({ skipped: "in_call", result: null, result_mock: null });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("燈的旗標關著：選了也不送，沒有燈的工具照樣能啟動；開著卻沒有工具就不啟動", async () => {
+    const plain = link.snapshot;
+    link.snapshot = () => withLamp(plain());
+    const tools = { execute, handles: (t: string) => t !== "app.duck.light" } as unknown as AutonomyActOptions["tools"];
+    expect(start(async () => reply("light:on"), { light: true, tools })).toBeNull();
+    expect(start(async () => reply("light:on"), { tools })).not.toBeNull();
+    link.event("mission_done");
+    await settle();
+    expect(execute).not.toHaveBeenCalled();
+    expect(saved(dir)[0]).toMatchObject({ error: "invalid", result: null });
+  });
+
   it("沒有定時檢查：放著不管就什麼都不想", async () => {
     const turn = vi.fn<Turn>(async () => reply("look:left"));
     start(turn);

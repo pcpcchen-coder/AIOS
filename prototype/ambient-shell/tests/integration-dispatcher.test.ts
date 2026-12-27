@@ -112,7 +112,7 @@ describe("IntegrationDispatcher execution", () => {
     expect(a.audit).toHaveLength(2);
     expect(JSON.stringify(a.audit)).not.toContain("SECRET-CONTENT");
     expect(a.audit[0]).toMatchObject({ tool: "app.mock.echo", adapter: "mock", effect: "read", route: "api_key", status: "confirmed" });
-    expect(Object.keys(a.audit[0]!).sort()).toEqual(["adapter", "effect", "ms", "reason", "requestId", "route", "status", "tool"]);
+    expect(Object.keys(a.audit[0]!).sort()).toEqual(["adapter", "effect", "mock", "ms", "reason", "requestId", "route", "status", "tool"]);
   });
 
   it("handles() only answers for tools available on that route", () => {

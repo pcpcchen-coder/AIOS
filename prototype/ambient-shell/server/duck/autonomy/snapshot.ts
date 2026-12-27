@@ -19,10 +19,15 @@ export interface AutonomySummary {
   said_today: number;
   /** 現在有根據的句型代號。 */
   sayable: SayCode[];
+  /** 鴨子身上的燈；沒有燈或沒有打開旗標時沒有這一欄。on 是 null＝不知道。 */
+  light?: { on: boolean | null; mock: boolean };
 }
 
 /** 白名單（含巢狀）；tests/duck-autonomy.test.ts 固定送出的內容只有這些。 */
 export const SUMMARY_KEYS = ["trigger", "local_time", "mode", "head", "head.yaw_deg", "head.pitch_deg", "battery", "battery.alert_level", "battery.voltage_v", "battery.reading_age_s", "battery.charging", "mission", "said_today", "sayable"] as const;
+
+/** 有燈時才多出來的欄位（NOUS_DUCK_LIGHT）。 */
+export const SUMMARY_LIGHT_KEYS = ["light", "light.on", "light.mock"] as const;
 
 /** 電壓讀值超過這麼久就不主動說（ADR-0036 §3.2，暫定）。 */
 export const VOLTAGE_FRESH_S = 30;
@@ -47,7 +52,7 @@ export function sayable(state: StateMessage, trigger: AutonomyTrigger): SayCode[
   return out;
 }
 
-export function summarize(state: StateMessage, trigger: AutonomyTrigger, clock: { hour: number; minute: number }, saidToday: number): AutonomySummary {
+export function summarize(state: StateMessage, trigger: AutonomyTrigger, clock: { hour: number; minute: number }, saidToday: number, light: AutonomySummary["light"] | null = null): AutonomySummary {
   const b = state.battery;
   const two = (n: number) => String(n).padStart(2, "0");
   return {
@@ -59,5 +64,6 @@ export function summarize(state: StateMessage, trigger: AutonomyTrigger, clock: 
     mission: state.mission ? (KINDS.has(state.mission.kind ?? "") ? state.mission.kind! : "other") : null,
     said_today: saidToday,
     sayable: sayable(state, trigger),
+    ...(light ? { light } : {}),
   };
 }

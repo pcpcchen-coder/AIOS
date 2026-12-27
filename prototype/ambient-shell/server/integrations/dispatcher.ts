@@ -11,7 +11,7 @@ import { validateArgs } from "./schema.ts";
 // 4. 速率限制 → refused rate_limited。
 // 5. 執行：工具自己的時限＋呼叫端的中止。逾時或中止 → unknown（不能推定沒有執行）；Adapter 丟錯：read → failed，有副作用 → unknown。
 // 6. 結果驗證：不符合契約 → failed invalid_result；data 太大 → 拿掉 data。ok 一律由 status 推導。
-// 稽核紀錄只有 request-id、工具 ID、Adapter、effect、路徑、status、毫秒數；不記參數、結果內容或權杖。
+// 稽核紀錄只有 request-id、工具 ID、Adapter、effect、路徑、status、毫秒數、是不是模擬；不記參數、結果內容或權杖。
 
 export interface DispatchRequest {
   /** 工具 ID（app.x.y）或模型看到的函式名稱（app__x__y）。 */
@@ -35,6 +35,8 @@ export interface AuditEntry {
   status: ToolResult["status"];
   reason: ToolResult["reason"] | null;
   ms: number;
+  /** 結果是模擬的（data.mock）；不是模擬時沒有這一欄。 */
+  mock?: true;
 }
 
 export interface DispatcherOptions {
@@ -83,6 +85,7 @@ export class IntegrationDispatcher {
         status: result.status,
         reason: result.reason ?? null,
         ms: this.now() - started,
+        ...((result.data as { mock?: unknown } | null | undefined)?.mock === true ? { mock: true as const } : {}),
       });
       return result;
     };
