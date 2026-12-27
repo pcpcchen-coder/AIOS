@@ -136,7 +136,7 @@ describe("app.duck.see", () => {
 
   it.each([
     ["not_present", undefined, TEXT.notPresent], ["not_allowed", "photo_pending", TEXT.photoPending], ["not_allowed", "photo_limit", TEXT.photoLimit],
-    ["not_allowed", "conversation_too_long", TEXT.conversationTooLong], ["not_allowed", "something_new", TEXT.notAllowed], ["busy_mission", undefined, TEXT.notAllowed],
+    ["not_allowed", "conversation_too_long", TEXT.conversationTooLong], ["unsupported", "photo_off", TEXT.photoOff], ["not_allowed", "something_new", TEXT.notAllowed], ["busy_mission", undefined, TEXT.notAllowed],
   ])("指令被拒 %s／%s", async (reason, cause, text) => {
     await start({ photo: () => PHOTO, rejectWith: (c: CommandMessage) => (c.action === "photo" ? { reason: reason as "internal", ...(cause ? { cause } : {}) } : null) });
     const result = await call(SEE_TOOL.see);
@@ -190,6 +190,36 @@ describe("app.duck.see", () => {
     expect(await call(SEE_TOOL.see)).toMatchObject({ status: "confirmed" });
     await until(() => r!.hub.snapshot().counters.droppedPhotos === 3);
     expect(turn).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["cancelled", TEXT.cancelled], ["privacy", TEXT.privacy]])("拍到一半在設定頁關掉（%s）：說沒有照片；關著時不送，再打開不用重連就能用", async (reason, text) => {
+    let id = "";
+    let answer = false;
+    await start({ photo: (c) => (answer ? PHOTO : ((id = c.request_id), null)) }, 2_000);
+    const { photo: _on, ...off } = r!.hub.snapshot().hello!;
+    const tools = () => registry.functionSpecs("live", "zh-TW", "duck").map((s) => s.name);
+    const before = tools();
+    const pending = call(SEE_TOOL.see);
+    await until(() => id !== "");
+    // duckd 重送的 hello 可能比那一則 photo 先到：等待中的請求不受影響。
+    raw({ ...off });
+    await until(() => r!.hub.snapshot().hello?.photo === undefined);
+    raw({ type: "photo", request_id: id, want: "photo", mock: false, ok: false, reason });
+    const result = await pending;
+    expect(result).toMatchObject({ status: "refused", data: { duck_reason: reason } });
+    expect(result.message).toContain(text);
+
+    const refused = await call(SEE_TOOL.see);
+    expect(refused).toMatchObject({ status: "refused", data: { sent: false } });
+    expect(refused.message).toContain(TEXT.notOffered);
+    expect(wants()).toEqual(["photo"]);
+    expect(tools()).toEqual(before); // 工具表不跟著收起，由工具照實說沒有打開
+    expect(turn).not.toHaveBeenCalled();
+
+    answer = true;
+    raw({ ...off, photo: true });
+    await until(() => r!.hub.snapshot().hello?.photo === true);
+    expect(await call(SEE_TOOL.see)).toMatchObject({ status: "confirmed" });
   });
 
   it("鴨子沒有宣告 photo 或沒有連線：不送", async () => {
