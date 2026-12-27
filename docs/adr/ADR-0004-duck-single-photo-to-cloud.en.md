@@ -26,7 +26,7 @@ The direction in point 1 is the user's decision. Points 2 to 8 are rules set by 
 
 1. **Only this one case**: a **single** photo taken by the duck, when the user asks for it aloud in a conversation started with the duck's wake word, may be sent to a cloud vision model.
 2. **Not included**: continuous images, recording, proactive behaviour, shadow mode, speak-only calls, and the cameras of the Mac or other terminals. The original rules still apply to them.
-3. **Nous keeps no photo**: it stays in memory and is dropped after use. It is not written to a file, trace, log, memory or tool result, and is not sent to a web page.
+3. **Nous keeps no photo** (relaxed by one item by the user on 2026-12-28, see §7): it stays in memory and is dropped after use. It is not written to a file, trace, log, memory or tool result, and is not sent to a web page.
 4. **A separate vision request**: the core sends the photo and the user's question to the Codex backend of the ChatGPT plan, gets text back, and returns that as the tool result. The photo is not placed in the voice conversation.
 5. **ChatGPT plan quota only**: if it is not signed in or the quota is used up, Nous says it cannot look. It **does not fall back to an API key**, because that costs extra money.
 6. **No seeing without a result**: when taking or reading the photo did not succeed, Nous says so.
@@ -72,3 +72,29 @@ Sources: [API data controls](https://developers.openai.com/api/docs/guides/your-
 - Taking real pictures again after raising the reading limit from 10 to 20 seconds. On the Nous side `app.duck.see`, `app.duck.camera` and the flag `NOUS_DUCK_SEE` are written; see the [validation record](../validation/duck-see-tool-2026-12-26.en.md).
 - Accuracy: one synthetic picture was answered correctly; only one real picture got a result, too few to conclude anything (2026-12-26).
 - Thresholds for too dark and greyscale: waiting for measurements on the real duck.
+
+<a id="7-補記2026-12-28送給模型的照片在-mac-上存一份"></a>
+## 7. Note added 2026-12-28: keeping a copy on the Mac of each photo sent to the model
+
+On 2026-12-27 the user first asked for each photo sent to the model to be mailed to their mailbox. After reading the coordinating session's list, they changed this on 2026-12-28 (relayed by that session; translated):
+
+> "Mailing a copy of the photo to your mailbox" can also be replaced by keeping a copy locally on the MAC!
+
+The developers read this as local saving **replacing** mail, not doing both. The mail version ([#198](https://github.com/pcpcchen-coder/AIOS/pull/198)) was **not adopted**.
+
+This relaxes §2 point 3 by one item: the photo sent to the vision model stays on the user's own Mac until they delete it. The rest is unchanged: it does not go into a trace, log, memory, tool result or web page, and is not sent anywhere else.
+
+How it is done was set by the developers, and the user can change it:
+
+1. A copy is saved at the moment the photo is really sent to the model. Photos not sent to the model are not saved, and the duck still keeps none.
+2. Only the photo is saved, named by the time it was taken. The user's question and the model's answer are not included.
+3. The default folder is `~/NousDuckPrivate/photos/`, outside every repo; folder 0700, files 0600. The path can be changed in local settings.
+4. **Nothing is deleted automatically**: there is no retention period and no limit on the number of photos. The user deletes them.
+5. When saving fails, the answer still goes ahead and the failure is stated plainly; there is no retry.
+6. The flag `NOUS_DUCK_SEE_SAVE` is off by default.
+
+**`CLAUDE.md` has not been changed.** The exception in §3 says the photo "must still not be written to a file", so before this is turned on in the user's environment they have to agree directly to changing the second half of that exception to the following (translated):
+
+> - It must still not go into a trace or log, and is dropped after use; only when `NOUS_DUCK_SEE_SAVE` is on may this one photo sent to the model be saved on the user's own Mac (ADR-0004 §7). It must not be put in a repo or sent anywhere else.
+
+Verified only at unit-test level (synthetic bytes, temporary folders); see the [validation record](../validation/duck-see-save-2026-12-28.en.md).
