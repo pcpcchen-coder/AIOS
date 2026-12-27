@@ -39,6 +39,11 @@ export const DUCK_SEE_TEXT = {
   describeUsage: "照片拍到了，但 ChatGPT 方案的額度用完了，這次沒有看成，不知道畫面裡有什麼。",
   describeTimeout: "照片拍到了，但看圖太久沒有回應，這次沒有看成，不知道畫面裡有什麼。",
   describeFailed: "照片拍到了，但看圖沒有成功，不知道畫面裡有什麼。",
+  // §7：照片副本寄到使用者信箱沒有確認成功時，接在結果後面
+  copyFailed: "（另外告訴使用者：這張照片的副本沒有寄到信箱。）",
+  copyAuth: "（另外告訴使用者：這張照片的副本沒有寄到信箱，因為信箱的應用程式密碼登不進去。）",
+  copyNotSetUp: "（另外告訴使用者：這張照片的副本沒有寄到信箱，因為寄信還沒設定好。）",
+  copyUnknown: "（另外告訴使用者：還不確定這張照片的副本有沒有寄到信箱。）",
 } as const;
 
 export const DUCK_SEE_TEXT_EN: Record<keyof typeof DUCK_SEE_TEXT, string> = {
@@ -77,4 +82,8 @@ export const DUCK_SEE_TEXT_EN: Record<keyof typeof DUCK_SEE_TEXT, string> = {
   describeUsage: "The picture was taken, but the ChatGPT plan's quota is used up, so it was not read this time and what is in it is not known.",
   describeTimeout: "The picture was taken, but reading it took too long, so what is in it is not known.",
   describeFailed: "The picture was taken, but reading it did not succeed, so what is in it is not known.",
+  copyFailed: " (Also tell the user: the copy of this picture was not sent to their mailbox.)",
+  copyAuth: " (Also tell the user: the copy of this picture was not sent to their mailbox, because the mailbox app password was not accepted.)",
+  copyNotSetUp: " (Also tell the user: the copy of this picture was not sent to their mailbox, because sending mail is not set up yet.)",
+  copyUnknown: " (Also tell the user: it is not certain yet whether the copy of this picture reached their mailbox.)",
 };
