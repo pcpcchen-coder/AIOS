@@ -12,6 +12,8 @@ import { DuckLinkHub } from "./duck/link.ts";
 import { DuckErrands } from "./duck/errands.ts";
 import { ErrandReporter, type DuckNotification } from "./duck/errand-reporter.ts";
 import { ErrandTools } from "./duck/errand-tools.ts";
+import { photoMailAddress, photoMailLogin } from "./duck/photo-mail-login.ts";
+import { PhotoMail } from "./duck/see/photo-mail.ts";
 import { DuckSee } from "./duck/see/see.ts";
 import { SeeTiming } from "./duck/voice-timing.ts";
 import { DuckPlacesFile } from "./duck/places.ts";
@@ -406,7 +408,10 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   const duckErrandReporter = duckErrands ? new ErrandReporter({ errands: duckErrands, configDir: config.configDir, terminal: config.duck.terminal, log: (line) => log(`鴨子：${line}`), ...(options.duckNotify ? { show: options.duckNotify } : {}), ...(duckCalls ? { calls: duckCalls } : {}), ...(duckPlaces ? { placeName: (place: string) => duckPlaces.spokenName(place) } : {}) }) : null;
   // ADR-0004：看東西（NOUS_DUCK_SEE=on 才建立）。看圖只用 ChatGPT 方案的 codex 連線。
   const seeTiming = duckLink && config.duck.see ? new SeeTiming({ log: (line) => log(`鴨子：${line}`) }) : null;
-  const duckSee = duckLink && config.duck.see ? new DuckSee({ link: duckLink, responses: codex, onStep: (step) => seeTiming?.see(step) }) : null;
+  // ADR-0004 §7：交給模型的照片寄一份給使用者自己（NOUS_DUCK_SEE_MAIL=on 才建立）。log 只有結果，沒有地址。
+  const photoMail = duckLink && config.duck.see && config.duck.seeMail ? new PhotoMail({ login: () => photoMailLogin(config.configDir), onResult: (result) => log(`鴨子：照片副本寄信 ${result}`) }) : null;
+  if (photoMail) log(`鴨子：照片副本寄信已打開${photoMailAddress(config.configDir) ? "" : "，但本機還沒有設定信箱地址（duck/photo-mail.json）"}`);
+  const duckSee = duckLink && config.duck.see ? new DuckSee({ link: duckLink, responses: codex, ...(photoMail ? { mail: photoMail } : {}), onStep: (step) => seeTiming?.see(step) }) : null;
   const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, ...(duckPlaces ? { duckPlaces } : {}), ...(duckMissions ? { duckMissions } : {}), ...(dockPlug ? { duckPower: dockPlug } : {}), ...(duckErrandTools ? { duckErrands: duckErrandTools } : {}), ...(duckSee ? { duckSee } : {}), ...(config.duck.light ? { duckLight: true } : {}) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
   // ADR-0036 階段 1：鴨子自己轉頭、換表情、做動作（NOUS_DUCK_AUTONOMY_ACT=on 才建立）。動作一律經整合層的 Dispatcher。
   const duckAct = duckLink && duckCalls && config.duck.autonomyAct ? startAutonomyAct({ configDir: config.configDir, link: { snapshot: () => duckLink.snapshot(), onState: (l) => duckLink.onState(l), onEvent: (l) => duckLink.onEvent(l) }, inCall: () => duckCalls.anyActive(), responses: codex, tools: ail?.dispatcher ?? null, shadow: config.duck.autonomy === "shadow", light: config.duck.light, log: (line) => log(`鴨子：${line}`) }) : null;

@@ -72,3 +72,28 @@ Sources: [API data controls](https://developers.openai.com/api/docs/guides/your-
 - Taking real pictures again after raising the reading limit from 10 to 20 seconds. On the Nous side `app.duck.see`, `app.duck.camera` and the flag `NOUS_DUCK_SEE` are written; see the [validation record](../validation/duck-see-tool-2026-12-26.en.md).
 - Accuracy: one synthetic picture was answered correctly; only one real picture got a result, too few to conclude anything (2026-12-26).
 - Thresholds for too dark and greyscale: waiting for measurements on the real duck.
+
+<a id="7-補記2026-12-27送給模型的照片寄一份給使用者自己"></a>
+## 7. Note added 2026-12-27: mailing the user a copy of each photo sent to the model
+
+The user's request (relayed by the coordinating session, mail address masked; translated):
+
+> In the photo feature, add one more thing: every photo sent to the AI model should also be mailed to my mailbox (〈mailbox〉)
+
+This is the user's decision about their own data, and it relaxes §2 point 3 by one item: besides going to the vision model, the photo is also mailed to the user's own mailbox. It passes through Google and stays there until the user deletes it. Nous itself still writes no file, no trace and no log, and keeps no copy.
+
+How it is done was set by the developers, and the user can change it:
+
+1. Every photo sent to the model is mailed; photos not sent to the model are not. The only recipient is the user, taken only from local settings; the model cannot choose it.
+2. The mail has only the time and the photo. Whether to add the question and the model's answer is for the user to decide.
+3. Gmail's mail server with an app password, which the user puts in the macOS keychain. See the comparison in the [validation record](../validation/duck-see-mail-2026-12-27.en.md).
+4. When mailing fails, the answer still goes ahead and the failure is stated plainly. Photos are not stored for another try.
+5. The flag `NOUS_DUCK_SEE_MAIL` is off by default.
+
+`CLAUDE.md` requires confirmation each time something is sent. Here the user decided in advance and the recipient is always the user, so it does not ask per mail; the existing "mail to myself" feature works the same way.
+
+**`CLAUDE.md` has not been changed.** The exception in §3 only covers sending to the vision model, not mailing, so the user has to agree directly to adding this line before it is turned on in their environment (translated):
+
+> - A copy of this photo sent to the model is also mailed to the user's own mailbox (ADR-0004 §7); the recipient may only be the user, and Nous itself still keeps nothing.
+
+Verified only at unit-test level; no mail has really been sent.
