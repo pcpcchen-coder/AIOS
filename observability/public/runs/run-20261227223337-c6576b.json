@@ -6,10 +6,10 @@
   "playbook": "feature",
   "branch": "",
   "commit_sha": "",
-  "status": "running",
+  "status": "passed",
   "started_at": "2026-12-27T22:33:37.071Z",
-  "updated_at": "2026-12-27T23:23:27.075Z",
-  "ended_at": null,
+  "updated_at": "2026-12-27T23:23:30.416Z",
+  "ended_at": "2026-12-27T23:23:30.415Z",
   "steps": [
     {
       "id": "how",
@@ -118,6 +118,13 @@
       "step_id": "pr",
       "status": "passed",
       "note": "Review fixes 9d3fd54 (dry-run 247, vitest 4652 + 2 pre-existing root-only failures)"
+    },
+    {
+      "at": "2026-12-27T23:23:30.416Z",
+      "type": "run_finished",
+      "step_id": null,
+      "status": "passed",
+      "note": ""
     }
   ],
   "provenance": "Agent self-reported"
