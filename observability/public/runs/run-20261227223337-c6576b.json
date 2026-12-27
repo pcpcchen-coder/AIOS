@@ -8,7 +8,7 @@
   "commit_sha": "",
   "status": "running",
   "started_at": "2026-12-27T22:33:37.071Z",
-  "updated_at": "2026-12-27T22:35:29.650Z",
+  "updated_at": "2026-12-27T22:35:32.948Z",
   "ended_at": null,
   "steps": [
     {
@@ -23,8 +23,8 @@
     {
       "id": "implement",
       "title": "implement",
-      "status": "pending",
-      "started_at": null,
+      "status": "running",
+      "started_at": "2026-12-27T22:35:32.948Z",
       "ended_at": null,
       "note": "",
       "evidence": []
@@ -71,6 +71,13 @@
       "step_id": "how",
       "status": "passed",
       "note": "Night effects in shared/day-night.ts (screen_off run by Pi aios-display polling /api/terminal/display). George: official Pi 4 case fan (gpio-fan, GPIO14); daytime threshold control already exists via firmware. Plan: night_fan_off pref (default off) + Pi-side controller with thermal guard."
+    },
+    {
+      "at": "2026-12-27T22:35:32.948Z",
+      "type": "step_updated",
+      "step_id": "implement",
+      "status": "running",
+      "note": ""
     }
   ],
   "provenance": "Agent self-reported"
