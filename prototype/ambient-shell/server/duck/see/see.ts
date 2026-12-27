@@ -4,13 +4,14 @@ import type { IntegrationToolId, ToolResultReason, ToolResultStatus } from "../.
 import type { CodexResponses } from "../../codex-responses.ts";
 import type { ToolDefinition } from "../../integrations/contracts.ts";
 import type { DuckLink, PhotoTicket } from "../link.ts";
+import type { PhotoSave, SaveResult } from "../photo-save.ts";
 import { DESCRIBE_TIMEOUT_MS, describePhoto, type DescribeError } from "./describe.ts";
 import { DUCK_SEE_TEXT as TEXT } from "./text.ts";
 
 // ADR-0004：使用者開口要求時，請鴨子拍一張、看完就丟，只把文字交回。只有 NOUS_DUCK_SEE=on 才註冊。
 // - 是不是喚醒詞開始的對話由鴨子判斷（不是就回 not_present）；這裡只限定鴨子終端開始的通話。
 // - 只有 photo 訊息的 ok:true 才算拍到或打開；沒有收到就是 unknown，不描述。
-// - 照片只經過 PhotoTicket → describePhoto，不放進回傳值；這個檔案沒有 log。
+// - 照片只經過 PhotoTicket → describePhoto（與 §7 存在本機的那一份），不放進回傳值；這個檔案沒有 log。
 
 export const SEE_TOOL = { see: "app.duck.see", camera: "app.duck.camera" } as const satisfies Record<string, IntegrationToolId>;
 
@@ -20,7 +21,10 @@ export const PHOTO_WAIT_MS = 15_000;
 const TTL_MS = 5_000;
 export const SEE_TIMEOUT_MS = 45_000;
 const CAMERA_TIMEOUT_MS = 20_000;
-if (ACK_TIMEOUT_MS + PHOTO_WAIT_MS + DESCRIBE_TIMEOUT_MS >= SEE_TIMEOUT_MS) throw new Error("app.duck.see 的時限太短");
+
+/** 答案好了而檔案還沒存完時，最多再等這麼久；存檔照樣在背景做完。 */
+const SAVE_GRACE_MS = 1_500;
+if (ACK_TIMEOUT_MS + PHOTO_WAIT_MS + DESCRIBE_TIMEOUT_MS + SAVE_GRACE_MS >= SEE_TIMEOUT_MS) throw new Error("app.duck.see 的時限太短");
 
 const ROUTES = ["api_key", "live"] as const;
 const NEEDS = "鴨子要開機並連上 Nous，而且用喚醒詞叫它。";
@@ -92,7 +96,9 @@ export interface DuckSeeOptions {
   link: Pick<DuckLink, "snapshot" | "sendCommand"> & { expectPhoto(requestId: string, want: "open" | "photo"): PhotoTicket };
   /** 只用 ChatGPT 方案的 Codex 連線（ADR-0004 §2）。 */
   responses: Pick<CodexResponses, "turn">;
-  timing?: { ackMs?: number; photoMs?: number };
+  /** §7：送給模型的照片在本機存一份（NOUS_DUCK_SEE_SAVE=on 才有）。 */
+  copy?: Pick<PhotoSave, "save">;
+  timing?: { ackMs?: number; photoMs?: number; saveGraceMs?: number };
   /** 量時間用（../voice-timing.ts；這個資料夾不寫 log）：只有步驟名稱。 */
   onStep?: (step: SeeStep) => void;
 }
@@ -100,10 +106,12 @@ export interface DuckSeeOptions {
 export class DuckSee {
   private readonly ackMs: number;
   private readonly photoMs: number;
+  private readonly saveGraceMs: number;
 
   constructor(private readonly options: DuckSeeOptions) {
     this.ackMs = options.timing?.ackMs ?? ACK_TIMEOUT_MS;
     this.photoMs = options.timing?.photoMs ?? PHOTO_WAIT_MS;
+    this.saveGraceMs = options.timing?.saveGraceMs ?? SAVE_GRACE_MS;
   }
 
   /** 不是這裡的工具回 null。 */
@@ -128,11 +136,27 @@ export class DuckSee {
     const got = await this.request("photo", signal);
     if ("reply" in got) return got.reply;
     this.options.onStep?.("photo");
-    const { jpeg_b64: jpegB64 = "", mock } = got.photo;
+    const { jpeg_b64: jpegB64 = "", mock, age_s: ageS } = got.photo;
+    const takenAt = new Date(Date.now() - (ageS ?? 0) * 1000);
     const mockData = mock ? { data: { mock: true } } : {};
-    const seen = await describePhoto(this.options.responses, { jpegB64, question }, signal, this.options.onStep);
-    if (!seen.ok) return { status: "failed", message: TEXT[DESCRIBE_TEXT[seen.error] ?? "describeFailed"], reason: seen.error === "timeout" ? "timeout" : "unavailable", ...mockData };
-    return { status: "confirmed", message: `${mock ? TEXT.mockSaw : TEXT.saw}${seen.text}`, ...mockData };
+    let saving: Promise<SaveResult> | null = null;
+    const seen = await describePhoto(this.options.responses, { jpegB64, question }, signal, this.options.onStep, () => {
+      // 真的送往模型的那一刻存一份；不跟著通話中止，也不擋看圖。
+      saving = this.options.copy?.save({ jpegB64, takenAt, mock }) ?? null;
+    });
+    const note = await this.saveNote(saving);
+    if (!seen.ok) return { status: "failed", message: `${TEXT[DESCRIBE_TEXT[seen.error] ?? "describeFailed"]}${note}`, reason: seen.error === "timeout" ? "timeout" : "unavailable", ...mockData };
+    return { status: "confirmed", message: `${mock ? TEXT.mockSaw : TEXT.saw}${seen.text}${note}`, ...mockData };
+  }
+
+  /** 存好了不多說；沒存成或還不知道時照實加一句。 */
+  private async saveNote(saving: Promise<SaveResult> | null): Promise<string> {
+    if (!saving) return "";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const pending = new Promise<"unknown">((resolve) => (timer = setTimeout(() => resolve("unknown"), this.saveGraceMs)));
+    const result = await Promise.race([saving, pending]);
+    clearTimeout(timer);
+    return result === "saved" ? "" : result === "failed" ? TEXT.saveFailed : TEXT.saveUnknown;
   }
 
   private async close(signal: AbortSignal): Promise<SeeReply> {

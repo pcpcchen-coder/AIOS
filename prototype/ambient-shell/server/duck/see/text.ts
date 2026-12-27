@@ -39,6 +39,9 @@ export const DUCK_SEE_TEXT = {
   describeUsage: "照片拍到了，但 ChatGPT 方案的額度用完了，這次沒有看成，不知道畫面裡有什麼。",
   describeTimeout: "照片拍到了，但看圖太久沒有回應，這次沒有看成，不知道畫面裡有什麼。",
   describeFailed: "照片拍到了，但看圖沒有成功，不知道畫面裡有什麼。",
+  // §7：本機那一份沒有確認存好時，接在結果後面
+  saveFailed: "（另外告訴使用者：這張照片沒有存到 Mac 上。）",
+  saveUnknown: "（另外告訴使用者：還不確定這張照片有沒有存到 Mac 上。）",
 } as const;
 
 export const DUCK_SEE_TEXT_EN: Record<keyof typeof DUCK_SEE_TEXT, string> = {
@@ -77,4 +80,6 @@ export const DUCK_SEE_TEXT_EN: Record<keyof typeof DUCK_SEE_TEXT, string> = {
   describeUsage: "The picture was taken, but the ChatGPT plan's quota is used up, so it was not read this time and what is in it is not known.",
   describeTimeout: "The picture was taken, but reading it took too long, so what is in it is not known.",
   describeFailed: "The picture was taken, but reading it did not succeed, so what is in it is not known.",
+  saveFailed: " (Also tell the user: this picture was not saved on the Mac.)",
+  saveUnknown: " (Also tell the user: it is not certain yet whether this picture was saved on the Mac.)",
 };

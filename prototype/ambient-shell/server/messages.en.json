@@ -1148,6 +1148,8 @@
   "照片拍到了，但 ChatGPT 方案的額度用完了，這次沒有看成，不知道畫面裡有什麼。": "The picture was taken, but the ChatGPT plan's quota is used up, so it was not read this time and what is in it is not known.",
   "照片拍到了，但看圖太久沒有回應，這次沒有看成，不知道畫面裡有什麼。": "The picture was taken, but reading it took too long, so what is in it is not known.",
   "照片拍到了，但看圖沒有成功，不知道畫面裡有什麼。": "The picture was taken, but reading it did not succeed, so what is in it is not known.",
+  "（另外告訴使用者：這張照片沒有存到 Mac 上。）": " (Also tell the user: this picture was not saved on the Mac.)",
+  "（另外告訴使用者：還不確定這張照片有沒有存到 Mac 上。）": " (Also tell the user: it is not certain yet whether this picture was saved on the Mac.)",
   "請鴨子拍一張照片，告訴你它看到什麼。": "Asks the duck to take a picture and tells you what it sees.",
   "打開或關掉鴨子的鏡頭。": "Opens or closes the duck's camera.",
   "你看到什麼？": "What do you see?",

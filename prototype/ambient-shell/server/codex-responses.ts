@@ -38,6 +38,8 @@ export interface CodexTurnRequest {
   signal?: AbortSignal;
   /** 量時間用：accepted 是上游開始回應，first_text 是第一個字；只有步驟，沒有內容。 */
   onStep?: (step: "accepted" | "first_text") => void;
+  /** 內容正要送往上游時叫一次（還沒登入、查不到模型或先中止時不會叫）。 */
+  onSend?: () => void;
 }
 
 export interface CodexCall {
@@ -176,7 +178,7 @@ export class CodexResponses {
       include: ["reasoning.encrypted_content"],
     };
     try {
-      return await this.stream(model, body, deadline, request.onStep);
+      return await this.stream(model, body, deadline, request.onStep, request.onSend);
     } catch (err) {
       if (err instanceof CodexError) throw err;
       if (request.signal?.aborted) throw new CodexError({ kind: "aborted" }, "Codex 推論已中止。");
@@ -185,12 +187,13 @@ export class CodexResponses {
     }
   }
 
-  private async stream(model: string, body: Record<string, unknown>, deadline: Deadline, onStep?: CodexTurnRequest["onStep"]): Promise<CodexTurn> {
+  private async stream(model: string, body: Record<string, unknown>, deadline: Deadline, onStep?: CodexTurnRequest["onStep"], onSend?: () => void): Promise<CodexTurn> {
     const res = await this.send(
       `${this.base}/responses`,
       { method: "POST", headers: { "OpenAI-Beta": "responses=experimental", accept: "text/event-stream", "Content-Type": "application/json" }, body: JSON.stringify(body) },
       deadline,
       "Codex 推論",
+      onSend,
     );
     if (!res.body) throw new CodexError({ kind: "upstream", status: res.status }, "Codex 推論沒有回應內容。");
     onStep?.("accepted");
@@ -257,12 +260,18 @@ export class CodexResponses {
   }
 
   /** 帶憑證送出；401 交給 withAuth 更新一次。逾時與中止分開回報。 */
-  private async send(url: string, init: RequestInit, deadline: Deadline, stage: string): Promise<Response> {
+  private async send(url: string, init: RequestInit, deadline: Deadline, stage: string, onSend?: () => void): Promise<Response> {
+    // 401 更新登入後會再送一次，仍然只算一次。
+    let announced = false;
     const combined = deadline.signal;
     const signal = deadline.outer;
     try {
       return await this.auth.withAuth(async (auth) => {
         let res: Response;
+        if (!announced && !combined.aborted) {
+          announced = true;
+          onSend?.();
+        }
         try {
           res = await this.fetch(url, {
             ...init,
