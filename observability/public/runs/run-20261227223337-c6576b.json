@@ -8,7 +8,7 @@
   "commit_sha": "",
   "status": "running",
   "started_at": "2026-12-27T22:33:37.071Z",
-  "updated_at": "2026-12-27T23:04:01.529Z",
+  "updated_at": "2026-12-27T23:04:04.579Z",
   "ended_at": null,
   "steps": [
     {
@@ -32,10 +32,10 @@
     {
       "id": "verify",
       "title": "verify",
-      "status": "pending",
-      "started_at": null,
-      "ended_at": null,
-      "note": "",
+      "status": "passed",
+      "started_at": "2026-12-27T23:04:04.579Z",
+      "ended_at": "2026-12-27T23:04:04.579Z",
+      "note": "tsc, vitest 4652 passed (2 duck-autonomy failures also on main when run as root), build, bilingual, rpi4 dry-run 221 PASS, shellcheck clean",
       "evidence": []
     },
     {
@@ -85,6 +85,13 @@
       "step_id": "implement",
       "status": "passed",
       "note": "86851d8: fan_off pref, /api/terminal/display fan field, /api/terminal/fan status, aios-fan service (gpio-fan cur_state + user_space governor, 75/65 °C guard, fail-safe hand-back), udev rule"
+    },
+    {
+      "at": "2026-12-27T23:04:04.579Z",
+      "type": "step_updated",
+      "step_id": "verify",
+      "status": "passed",
+      "note": "tsc, vitest 4652 passed (2 duck-autonomy failures also on main when run as root), build, bilingual, rpi4 dry-run 221 PASS, shellcheck clean"
     }
   ],
   "provenance": "Agent self-reported"
