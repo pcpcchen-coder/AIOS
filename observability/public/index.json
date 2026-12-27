@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "pcpcchen-coder/AIOS",
-  "updated_at": "2026-12-27T23:04:05.552Z",
+  "updated_at": "2026-12-27T23:04:08.570Z",
   "runs": [
     {
       "repo": "pcpcchen-coder/AIOS",
@@ -9,7 +9,7 @@
       "title": "夜間模式關閉 Pi 風扇（可勾選，含溫度保護）",
       "playbook": "feature",
       "status": "running",
-      "updated_at": "2026-12-27T23:04:04.579Z",
+      "updated_at": "2026-12-27T23:04:07.677Z",
       "started_at": "2026-12-27T22:33:37.071Z",
       "ended_at": null,
       "branch": "",
