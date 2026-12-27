@@ -37,7 +37,9 @@ const turnOf = (text: string): CodexTurn => ({ text, calls: [], citations: [], m
 describe("看圖請求（假的 chatgpt.com）", () => {
   it("照片放在 input_image，store:false、不帶工具，只用方案的端點；回傳只有文字", async () => {
     const t = backend(() => codexTurn({ text: "桌上有一個紅色的杯子。" }));
-    const result = await describePhoto(t.responses, { jpegB64: PHOTO, question: "桌上有什麼？" });
+    const steps: string[] = [];
+    const result = await describePhoto(t.responses, { jpegB64: PHOTO, question: "桌上有什麼？" }, undefined, (step) => steps.push(step));
+    expect(steps).toEqual(["accepted", "first_text"]);
     expect(result).toEqual({ ok: true, text: "桌上有一個紅色的杯子。" });
     expect(t.calls.map((c) => c.url)).toEqual(["https://chatgpt.fixture/backend-api/codex/responses"]);
     const body = JSON.parse(t.calls[0]!.body);

@@ -37,12 +37,12 @@ export function describeRequest(jpegB64: string, question: string): Pick<CodexTu
   return { instructions: DESCRIBE_SYSTEM, input: [{ role: "user", content: `使用者問：${asked}`, jpeg_b64: jpegB64 }], tools: [] };
 }
 
-export async function describePhoto(responses: Pick<CodexResponses, "turn">, photo: { jpegB64: string; question: string }, signal?: AbortSignal): Promise<DescribeResult> {
+export async function describePhoto(responses: Pick<CodexResponses, "turn">, photo: { jpegB64: string; question: string }, signal?: AbortSignal, onStep?: CodexTurnRequest["onStep"]): Promise<DescribeResult> {
   if (!isPhoto(photo.jpegB64)) return { ok: false, error: "bad_photo" };
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), DESCRIBE_TIMEOUT_MS);
   try {
-    const turn = await responses.turn({ ...describeRequest(photo.jpegB64, photo.question), signal: signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal });
+    const turn = await responses.turn({ ...describeRequest(photo.jpegB64, photo.question), ...(onStep ? { onStep } : {}), signal: signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal });
     const text = turn.text.replace(/\s+/g, " ").trim();
     if (!text) return { ok: false, error: "empty" };
     const chars = [...text];

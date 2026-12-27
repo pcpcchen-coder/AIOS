@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../server/config.ts";
 import { CodexError, type CodexTurn, type CodexTurnRequest } from "../server/codex-responses.ts";
 import { createValidator } from "../server/duck/schema.ts";
-import { DuckSee, PHOTO_WAIT_MS, SEE_TOOL } from "../server/duck/see/see.ts";
+import { DuckSee, PHOTO_WAIT_MS, SEE_TOOL, type SeeStep } from "../server/duck/see/see.ts";
+import { SeeTiming } from "../server/duck/voice-timing.ts";
 import { DUCK_SEE_TEXT as TEXT, DUCK_SEE_TEXT_EN } from "../server/duck/see/text.ts";
 import { DuckAdapter } from "../server/integrations/adapters/duck.ts";
 import { IntegrationDispatcher } from "../server/integrations/dispatcher.ts";
@@ -26,6 +27,7 @@ let dispatcher: IntegrationDispatcher;
 let registry: IntegrationRegistry;
 let turn: ReturnType<typeof vi.fn<(request: CodexTurnRequest) => Promise<CodexTurn>>>;
 let audit: unknown[] = [];
+let steps: SeeStep[] = [];
 
 afterEach(async () => {
   await r?.close();
@@ -38,7 +40,8 @@ async function start(duck: Partial<MockDuckOptions>, photoMs = 300): Promise<voi
   r = await rig({ duck });
   turn = vi.fn(async () => say("桌上有一個杯子。"));
   audit = [];
-  const see = new DuckSee({ link: r.hub, responses: { turn }, timing: { ackMs: 200, photoMs } });
+  steps = [];
+  const see = new DuckSee({ link: r.hub, responses: { turn }, timing: { ackMs: 200, photoMs }, onStep: (step) => steps.push(step) });
   registry = new IntegrationRegistry({ enabled: { has: () => true } });
   registry.register(new DuckAdapter(r.hub, { timing: FAST, see, log: (l) => r!.logs.push(l) }));
   dispatcher = new IntegrationDispatcher(registry, { audit: (e) => audit.push(e) });
@@ -254,6 +257,46 @@ describe("沒有看成時，交給語音模型的話", () => {
   it("看成了：照模型轉述的話說", async () => {
     await start({ photo: () => PHOTO });
     expect(await delegate([SEE], "桌上有一個杯子。")).toMatchObject({ ok: true, text: "桌上有一個杯子。" });
+  });
+});
+
+describe("計時：只有時刻與步驟名稱", () => {
+  it("看成與沒看成的步驟順序；開關鏡頭不記", async () => {
+    await start({ photo: (command) => (command.params?.want === "photo" ? PHOTO : { ok: true }) });
+    turn.mockImplementationOnce(async (request) => {
+      request.onStep?.("accepted");
+      request.onStep?.("first_text");
+      return say("桌上有一個杯子。");
+    });
+    await call(SEE_TOOL.see, { question: "這是什麼" });
+    expect(steps).toEqual(["start", "photo", "accepted", "first_text", "done"]);
+    steps = [];
+    turn.mockRejectedValueOnce(new CodexError({ kind: "timeout" }, ""));
+    await call(SEE_TOOL.see);
+    expect(steps).toEqual(["start", "photo", "failed"]);
+    steps = [];
+    await call(SEE_TOOL.camera, { action: "open" });
+    expect(steps).toEqual([]);
+  });
+
+  it("一行一個時間點；別的頁面的通話不記，也不寫出工作階段 ID", () => {
+    const lines: string[] = [];
+    let now = new Date(2026, 11, 26, 22, 1, 48, 7).getTime();
+    const timing = new SeeTiming({ log: (line) => lines.push(line), now: () => now });
+    timing.call({ kind: "delegation", sessionId: "rt_main", state: "started" });
+    timing.phase("rt_duck", "thinking");
+    timing.call({ kind: "delegation", sessionId: "rt_duck", state: "started" });
+    timing.see("start");
+    now += 9_400;
+    timing.see("done");
+    timing.call({ kind: "delegation", sessionId: "rt_duck", state: "finished" });
+    timing.phase("rt_duck", "speaking");
+    timing.call({ kind: "ended", sessionId: "rt_duck", reason: "idle" });
+    timing.call({ kind: "delegation", sessionId: "rt_duck", state: "started" });
+    expect(lines).toEqual([
+      "計時 22:01:48.007 phase thinking", "計時 22:01:48.007 delegation started", "計時 22:01:48.007 see start",
+      "計時 22:01:57.407 see done", "計時 22:01:57.407 delegation ended", "計時 22:01:57.407 phase speaking", "計時 22:01:57.407 call ended",
+    ]);
   });
 });
 

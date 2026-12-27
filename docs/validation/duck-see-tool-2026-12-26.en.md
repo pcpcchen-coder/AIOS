@@ -46,6 +46,8 @@ Verification level: **unit tests**, against a mock duck and a fake vision model.
 
 - **No answer from an old description when a look fails**: on a failure the tool says the picture was not read, and the rules forbid using an earlier description, but the model used to write the final words and it can see the recent conversation. Whether this happened in the two real timeouts was not confirmed. On the ChatGPT plan route the program now decides: if this look is not `confirmed`, only the tool's fixed sentence is handed over, not the model's words (unit tests).
 
+- **Timing**: with `NOUS_DUCK_SEE=on`, conversations on the duck terminal log one line per time point (`鴨子：計時 HH:MM:SS.mmm <step>`): the page listening, thinking or speaking, a delegation starting and ending, the photo arriving, the cloud starting to respond, the first text, and read or not read. "From question to answer" is `phase thinking` to the next `phase speaking`. No question, description, transcript, photo or session ID is logged. Unit tests; not yet used in a real conversation.
+
 <a id="沒有驗證"></a>
 ## Not verified
 

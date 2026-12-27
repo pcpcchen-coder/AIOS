@@ -13,6 +13,7 @@ import { DuckErrands } from "./duck/errands.ts";
 import { ErrandReporter, type DuckNotification } from "./duck/errand-reporter.ts";
 import { ErrandTools } from "./duck/errand-tools.ts";
 import { DuckSee } from "./duck/see/see.ts";
+import { SeeTiming } from "./duck/voice-timing.ts";
 import { DuckPlacesFile } from "./duck/places.ts";
 import { DuckPlacesEditor } from "./duck/places-editor.ts";
 import { DuckMissionSpeech } from "./duck/mission-speech.ts";
@@ -404,7 +405,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   const duckErrandTools = duckErrands ? new ErrandTools({ errands: duckErrands, ...(duckPlaces ? { places: duckPlaces } : {}) }) : null;
   const duckErrandReporter = duckErrands ? new ErrandReporter({ errands: duckErrands, configDir: config.configDir, terminal: config.duck.terminal, log: (line) => log(`鴨子：${line}`), ...(options.duckNotify ? { show: options.duckNotify } : {}), ...(duckCalls ? { calls: duckCalls } : {}), ...(duckPlaces ? { placeName: (place: string) => duckPlaces.spokenName(place) } : {}) }) : null;
   // ADR-0004：看東西（NOUS_DUCK_SEE=on 才建立）。看圖只用 ChatGPT 方案的 codex 連線。
-  const duckSee = duckLink && config.duck.see ? new DuckSee({ link: duckLink, responses: codex }) : null;
+  const seeTiming = duckLink && config.duck.see ? new SeeTiming({ log: (line) => log(`鴨子：${line}`) }) : null;
+  const duckSee = duckLink && config.duck.see ? new DuckSee({ link: duckLink, responses: codex, onStep: (step) => seeTiming?.see(step) }) : null;
   const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, ...(duckPlaces ? { duckPlaces } : {}), ...(duckMissions ? { duckMissions } : {}), ...(dockPlug ? { duckPower: dockPlug } : {}), ...(duckErrandTools ? { duckErrands: duckErrandTools } : {}), ...(duckSee ? { duckSee } : {}) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
   // ADR-0036 階段 1：鴨子自己轉頭、換表情、做動作（NOUS_DUCK_AUTONOMY_ACT=on 才建立）。動作一律經整合層的 Dispatcher。
   const duckAct = duckLink && duckCalls && config.duck.autonomyAct ? startAutonomyAct({ configDir: config.configDir, link: { snapshot: () => duckLink.snapshot(), onState: (l) => duckLink.onState(l), onEvent: (l) => duckLink.onEvent(l) }, inCall: () => duckCalls.anyActive(), responses: codex, tools: ail?.dispatcher ?? null, shadow: config.duck.autonomy === "shadow", log: (line) => log(`鴨子：${line}`) }) : null;
@@ -651,10 +653,12 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     ...(duckBridge ? { voiceSessionObserver: (event) => {
       // 鴨子終端開始新的一通：上一通念過的預約草稿作廢。
       if (event.kind === "started" && event.page === config.duck.terminal) duckErrandTools?.dropDraft();
+      seeTiming?.call(event);
       duckBridge.observe(event);
     } } : {}),
     // DUCK-2：鴨子當語音終端。喚醒權杖的核對與鴨子終端頁面回報的語音狀態（→ presence，有真的 speaking）。
     ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: () => duckWakeSilence().seconds, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => {
+      seeTiming?.phase(sessionId, phase);
       duckErrandTools?.onPhase(phase);
       duckBridge.observe({ kind: "phase", sessionId, phase });
     }, onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }), ...(duckSpeaker ? { speaker: {
