@@ -22,7 +22,7 @@ export interface DayNightPrefs {
   screen_off: boolean;
   /**
    * FAN-1（George 2026-12-27）：夜間關掉 Pi 4 官方機殼風扇（GPIO14、gpio-fan）。Pi 套件的 aios-fan 執行；
-   * SoC 達 FAN_GUARD_HIGH_C 照常轉，降到 FAN_GUARD_LOW_C 以下再關。預設關（白天與關閉時完全由 kernel 依溫度控制）。
+   * SoC 達 FAN_GUARD_HIGH_C 時 aios-fan 讓風扇轉，降到 FAN_GUARD_LOW_C 以下再關。預設關（白天與關閉時完全由 kernel 依溫度控制）。
    */
   fan_off: boolean;
 }
@@ -351,8 +351,11 @@ export function screenWanted(input: { mode: DayNightMode; prefs: Pick<DayNightPr
 // aios-fan 把實際狀態與 SoC 溫度回報到 POST /api/terminal/fan，設定頁照實顯示；沒有回報時不說風扇關了。
 
 export type FanWant = "off" | "auto";
-/** forced_off：夜間已關；auto：交給 kernel 依溫度；thermal：溫度過高照常轉；unavailable：找不到可控制的 gpio-fan。 */
-export type FanState = "forced_off" | "auto" | "thermal" | "unavailable";
+/**
+ * forced_off：夜間已關（寫入後讀回 0）；auto：交給 kernel 依溫度；thermal：溫度保護，aios-fan 讓風扇轉到 FAN_GUARD_LOW_C 以下（讀回全速）；
+ * unavailable：找不到 gpio-fan；error：有 gpio-fan 但控制不了（不能寫入、寫入沒生效或標記檔寫不進去），已交還 kernel。
+ */
+export type FanState = "forced_off" | "auto" | "thermal" | "unavailable" | "error";
 
 export const TERMINAL_FAN_PATH = "/api/terminal/fan" as const;
 /** Pi 端的安全門檻（terminals/rpi4/bin/aios-fan 用同樣的數字；docs/validation/pi-night-fan-2026-12-27.md 說明理由）。 */
@@ -373,7 +376,7 @@ export function isFanWant(value: unknown): value is FanWant {
 }
 
 export function isFanState(value: unknown): value is FanState {
-  return value === "forced_off" || value === "auto" || value === "thermal" || value === "unavailable";
+  return value === "forced_off" || value === "auto" || value === "thermal" || value === "unavailable" || value === "error";
 }
 
 /** 合理的 SoC 溫度讀值（°C）。 */

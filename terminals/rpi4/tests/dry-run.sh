@@ -345,12 +345,14 @@ reported() { called_matching "^curl .*--data \{\"terminal\":\"rpi4\",\"state\":\
 # Decision logic alone (pure function in lib/common.sh).
 decide() { bash -c 'source "$1/lib/common.sh"; fan_decide "$2" "$3" "$4"' _ "$KIT" "$@"; }
 check "decide: day means auto" test "$(decide auto 52000 "")" = auto
-check "decide: night below 75 C means forced_off" test "$(decide off 74999 "")" = forced_off
+check "decide: night below 75 C means forced_off" test "$(decide off 74999 auto)" = forced_off
 check "decide: night at 75 C means thermal" test "$(decide off 75000 forced_off)" = thermal
 check "decide: thermal stays on at 65 C (hysteresis)" test "$(decide off 65000 thermal)" = thermal
 check "decide: thermal stays on between the thresholds" test "$(decide off 70000 thermal)" = thermal
 check "decide: thermal turns off again below 65 C" test "$(decide off 64999 thermal)" = forced_off
 check "decide: forced_off between the thresholds stays off" test "$(decide off 70000 forced_off)" = forced_off
+check "decide: a fresh start at 70 C keeps the hysteresis (thermal)" test "$(decide off 70000 "")" = thermal
+check "decide: a fresh start below 65 C means forced_off" test "$(decide off 64999 "")" = forced_off
 check "decide: unknown temperature at night means auto" test "$(decide off "" forced_off)" = auto
 check "decide: garbage temperature means auto" test "$(decide off 52.0 forced_off)" = auto
 check "decide: option off at 80 C is auto (the kernel decides)" test "$(decide auto 80000 thermal)" = auto
@@ -378,12 +380,12 @@ check "night logs the change" grep -q "Fan: off for the night (52.0 °C)" "$WORK
 reset_calls
 check "aios-fan --restore after a night pass" quiet env AIOS_THERMAL_DIR="$TH" "$LBIN/aios-fan" --restore
 check "restore puts the replaced governor back" test "$(fan_policy)" = step_wise
-check "restore at 52 C (inside the kernel trip's hysteresis band) turns the fan on" test "$(fan_state)" = 1
+check "restore at 52 C turns the fan on" test "$(fan_state)" = 1
 check "restore removes the marker" test ! -e "$AIOS_FAN_MARKER"
 AIOS_THERMAL_DIR="$TH" AIOS_FAN_ONCE=1 FAKE_FAN=off "$LBIN/aios-fan" >/dev/null 2>&1
 printf '45000\n' >"$TH/thermal_zone0/temp"
 AIOS_THERMAL_DIR="$TH" "$LBIN/aios-fan" --restore >/dev/null 2>&1
-check "restore below the kernel trip minus hysteresis leaves the fan off, as the kernel would" test "$(fan_state)" = 0
+check "restore below the kernel trip still turns the fan on (no stale step_wise target; the kernel turns it off)" test "$(fan_state)" = 1
 printf '1\n' >"$TH/cooling_device1/cur_state"
 AIOS_THERMAL_DIR="$TH" "$LBIN/aios-fan" --restore >/dev/null 2>&1
 check "restore without a marker (never held) touches nothing" test "$(fan_state)" = 1
@@ -407,10 +409,65 @@ printf '76000\n' >"$TH/thermal_zone0/temp"
 reset_calls
 check "night at 76 C" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
 check "76 C turns the fan on (thermal guard)" test "$(fan_state)" = 1
-check "76 C gives the zone back to its governor" test "$(fan_policy)" = step_wise
-check "76 C clears the marker" test ! -e "$AIOS_FAN_MARKER"
+check "76 C keeps holding the zone on user_space (step_wise would stop the fan below its own trip)" test "$(fan_policy)" = user_space
+check "76 C keeps the marker with the replaced governor" test "$(tr -d '[:space:]' <"$AIOS_FAN_MARKER")" = step_wise
 check "76 C reports thermal" reported thermal 76.0
-check "76 C logs the guard" grep -q "Fan: reached 75 °C, running as usual (76.0 °C)" "$WORK/out"
+check "76 C logs the guard" grep -q "Fan: thermal guard, held on until below 65 °C (76.0 °C)" "$WORK/out"
+printf '70000\n' >"$TH/thermal_zone0/temp"
+reset_calls
+check "a restart at 70 C during the guard" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "a restart inside the hysteresis band keeps the fan on" test "$(fan_state)" = 1
+check "a restart inside the hysteresis band reports thermal" reported thermal 70.0
+printf '60000\n' >"$TH/thermal_zone0/temp"
+check "the guard ends below 65 C" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "below 65 C at night the fan is held off again" test "$(fan_state)" = 0
+AIOS_THERMAL_DIR="$TH" "$LBIN/aios-fan" --restore >/dev/null 2>&1
+
+make_thermal "$TH" 70000 "step_wise"
+printf '0\n' >"$TH/cooling_device1/cur_state"
+reset_calls
+check "guard without user_space after step_wise stopped the fan" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "guard without user_space re-asserts the fan on" test "$(fan_state)" = 1
+check "guard without user_space reports thermal" reported thermal 70.0
+AIOS_THERMAL_DIR="$TH" "$LBIN/aios-fan" --restore >/dev/null 2>&1
+
+# Marker before policy: a marker that cannot be written (its parent is a regular file) must not leave user_space set.
+make_thermal "$TH" 52000 "step_wise user_space"
+: >"$WORK/notadir"
+reset_calls
+check "night with an unwritable marker still exits 0" env FAKE_FAN=off AIOS_FAN_MARKER="$WORK/notadir/aios-fan-forced" bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "unwritable marker leaves the governor on step_wise" test "$(fan_policy)" = step_wise
+check "unwritable marker never holds the fan off" test "$(fan_state)" = 1
+check "unwritable marker logs one line" test "$(grep -c "Could not write the marker" "$WORK/out")" = 1
+check "unwritable marker reports error" reported error 52.0
+rm -f "$WORK/notadir"
+
+# A zone left on user_space with no marker is given back to step_wise in the daytime.
+make_thermal "$TH" 52000 "step_wise user_space"
+printf 'user_space\n' >"$TH/thermal_zone0/policy"
+printf '0\n' >"$TH/cooling_device1/cur_state"
+check "day with an orphaned user_space zone" env FAKE_FAN=auto AIOS_KERNEL_CONFIG="$WORK/no-kernel-config" bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "orphaned user_space goes back to step_wise" test "$(fan_policy)" = step_wise
+check "orphaned user_space turns the fan on" test "$(fan_state)" = 1
+check "orphan recovery logs one line" test "$(grep -c "left on user_space with no marker" "$WORK/out")" = 1
+printf 'user_space\n' >"$TH/thermal_zone0/policy"
+printf 'CONFIG_THERMAL_DEFAULT_GOV_USER_SPACE=y\n' >"$WORK/kernel-config"
+AIOS_THERMAL_DIR="$TH" AIOS_FAN_ONCE=1 FAKE_FAN=auto AIOS_KERNEL_CONFIG="$WORK/kernel-config" "$LBIN/aios-fan" >/dev/null 2>&1
+check "user_space as the kernel default is left alone" test "$(fan_policy)" = user_space
+printf 'user_space\n' >"$TH/thermal_zone0/available_policies"
+AIOS_THERMAL_DIR="$TH" AIOS_FAN_ONCE=1 FAKE_FAN=auto AIOS_KERNEL_CONFIG="$WORK/no-kernel-config" "$LBIN/aios-fan" >/dev/null 2>&1
+check "no step_wise on offer leaves user_space alone" test "$(fan_policy)" = user_space
+
+# A write that does not take effect is reported as error and handed back (a directory stands in for a stuck file).
+make_thermal "$TH" 52000 "step_wise user_space"
+rm -f "$TH/cooling_device1/cur_state"
+mkdir "$TH/cooling_device1/cur_state"
+reset_calls
+check "night with a cur_state that ignores writes" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "an ineffective write reports error, not forced_off" reported error 52.0
+check "an ineffective write hands the governor back" test "$(fan_policy)" = step_wise
+check "an ineffective write clears the marker" test ! -e "$AIOS_FAN_MARKER"
+check "an ineffective write says so" grep -q "did not take effect" "$WORK/out"
 
 make_thermal "$TH" 52000 "step_wise user_space"
 rm -f "$TH/thermal_zone0/temp"
@@ -446,7 +503,7 @@ if ((EUID != 0)); then
   reset_calls
   check "read-only cur_state: aios-fan still runs" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
   check "read-only cur_state names the udev rule" grep -q "not writable (re-run install.sh" "$WORK/out"
-  check "read-only cur_state reports unavailable" reported unavailable 52.0
+  check "read-only cur_state reports error (fan found, not controllable)" reported error 52.0
   check "read-only cur_state leaves the governor alone" test "$(fan_policy)" = step_wise
   chmod u+w "$TH/cooling_device1/cur_state"
 else

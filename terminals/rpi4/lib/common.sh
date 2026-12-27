@@ -19,7 +19,8 @@ AIOS_UDEV_RULE="${AIOS_UDEV_RULE:-/etc/udev/rules.d/90-aios-backlight.rules}"
 # FAN-1: udev rule that lets the gpio group drive the gpio-fan cooling device and pick the thermal governor.
 AIOS_FAN_UDEV_RULE="${AIOS_FAN_UDEV_RULE:-/etc/udev/rules.d/90-aios-fan.rules}"
 AIOS_THERMAL_DIR="${AIOS_THERMAL_DIR:-/sys/class/thermal}"
-# Written while aios-fan holds the fan off (holds the governor it replaced, if any); aios-fan --restore reads it.
+# Written while aios-fan holds the fan (off at night, on for the thermal guard), before it changes the governor; it
+# holds the governor it replaced, if any. aios-fan --restore reads it.
 # In the runtime directory: sysfs forgets the override at reboot, and so does this file.
 AIOS_FAN_MARKER="${AIOS_FAN_MARKER:-${XDG_RUNTIME_DIR:-$AIOS_CONFIG_DIR}/aios-fan-forced}"
 
@@ -203,13 +204,14 @@ fan_cooling_device() {
 }
 
 # fan_decide WANT TEMP_MC PREV -> forced_off | thermal | auto (pure; no sysfs).
-# Off only when the core says off AND the temperature is known. At FAN_GUARD_HIGH_MC the fan runs again (thermal) and
-# stays that way until the temperature is below FAN_GUARD_LOW_MC. Anything unknown means auto (the kernel decides).
+# Off only when the core says off AND the temperature is known. At FAN_GUARD_HIGH_MC aios-fan holds the fan on (thermal)
+# until the temperature is below FAN_GUARD_LOW_MC. Anything unknown means auto (the kernel decides). An empty PREV (a
+# fresh start) inside the hysteresis band counts as thermal, so a restart never turns the fan off above FAN_GUARD_LOW_MC.
 fan_decide() {
   local want="$1" temp="$2" prev="$3"
   if [[ "$want" != off || ! "$temp" =~ ^-?[0-9]+$ ]]; then
     echo auto
-  elif [[ "$prev" == thermal ]]; then
+  elif [[ "$prev" == thermal || -z "$prev" ]]; then
     if ((temp < FAN_GUARD_LOW_MC)); then echo forced_off; else echo thermal; fi
   elif ((temp >= FAN_GUARD_HIGH_MC)); then
     echo thermal

@@ -175,6 +175,9 @@ describe("HTTP (startNous, mock provider)", () => {
     expect((await settings()).day_night?.fan).toEqual({ terminal: "rpi4", state: "forced_off", temp_c: 52.3 });
     expect((await fanReport({ terminal: "rpi4", state: "unavailable", temp_c: null })).status).toBe(200);
     expect((await settings("pi")).day_night?.fan).toEqual({ terminal: "rpi4", state: "unavailable", temp_c: null });
+    // 審查修正：aios-fan 的 error（有風扇但控制不了）也收。
+    expect((await fanReport({ terminal: "rpi4", state: "error", temp_c: 52 })).status).toBe(200);
+    expect((await settings()).day_night?.fan).toEqual({ terminal: "rpi4", state: "error", temp_c: 52 });
     expect((await fanReport({ terminal: "rpi4", state: "off", temp_c: 50 })).status).toBe(400);
     expect((await fanReport({ terminal: "rpi4", state: "auto", temp_c: 900 })).status).toBe(400);
     expect((await fanReport({ terminal: "rpi4", state: "auto", temp_c: "50" })).status).toBe(400);
@@ -437,7 +440,7 @@ describe("FAN-1 Pi fan off at night", () => {
 
   it("boundary checks and the shared thresholds", () => {
     expect(isFanWant("off") && isFanWant("auto") && !isFanWant("on")).toBe(true);
-    expect(["forced_off", "auto", "thermal", "unavailable"].every(isFanState) && !isFanState("off")).toBe(true);
+    expect(["forced_off", "auto", "thermal", "unavailable", "error"].every(isFanState) && !isFanState("off")).toBe(true);
     expect(isFanTemp(52.3) && isFanTemp(-5) && !isFanTemp(Number.NaN) && !isFanTemp(151) && !isFanTemp("50")).toBe(true);
     expect([FAN_GUARD_HIGH_C, FAN_GUARD_LOW_C]).toEqual([75, 65]);
     // terminals/rpi4/lib/common.sh（aios-fan）用同樣的門檻（毫度）。

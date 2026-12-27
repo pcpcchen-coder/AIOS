@@ -761,8 +761,9 @@ export function fanStatusLine(fanOff: boolean, fan: TerminalFanStatus | null): s
   const text = VOICE_VOLUME_TEXT.fanStatus;
   if (!fan) return fanOff ? t(text.none) : null;
   if (fan.state === "unavailable") return t(text.unavailable);
+  if (fan.state === "error") return t(text.error);
   const temp = fan.temp_c === null ? t(text.unknownTemp) : `${Math.round(fan.temp_c)} °C`;
-  return t(text[fan.state], temp);
+  return t(text[fan.state], temp, String(FAN_GUARD_LOW_C));
 }
 
 function dayNightLine(state: VoiceVolumePanelState): string {

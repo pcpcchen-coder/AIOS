@@ -53,12 +53,13 @@ export const VOICE_VOLUME_TEXT = {
   screenOffNote: "夜間模式時，Pi 等終端機 5 分鐘沒人碰、也沒有對話或任務，就關掉螢幕；碰一下螢幕、按鍵或喚醒 Nous 就亮回來（叫醒螢幕的那一下不算點擊）。需要 Pi 套件的 aios-display；Mac 視窗不受影響。所有畫面共用。",
   /** FAN-1：夜間關 Pi 風扇（George 2026-12-27）。 */
   fanOff: "夜間關閉 Pi 風扇",
-  fanOffNote: "夜間模式時關掉 Pi 4 官方機殼風扇；SoC 溫度達 {0} °C 時照常轉，降到 {1} °C 以下再關。白天或關閉這個選項時，風扇和平常一樣由系統依溫度控制。需要 Pi 套件的 aios-fan；Pi 讀不到核心或服務停止時一律交還系統控制。所有畫面共用。",
+  fanOffNote: "夜間模式時關掉 Pi 4 官方機殼風扇；SoC 溫度達 {0} °C 時，aios-fan 讓風扇轉到降至 {1} °C 以下再關。白天或關閉這個選項時，風扇和平常一樣由系統依溫度控制。需要 Pi 套件的 aios-fan；Pi 讀不到核心或服務停止時交還系統控制，風扇先轉起來，之後由系統依溫度決定何時停。所有畫面共用。",
   fanStatus: {
     forced_off: "夜間已關閉風扇（{0}）",
-    thermal: "溫度過高，風扇照常轉動（{0}）",
+    thermal: "溫度保護：風扇轉動中，降到 {1} °C 以下再關（{0}）",
     auto: "風扇由系統依溫度控制（{0}）",
-    unavailable: "這台 Pi 找不到可控制的風扇（gpio-fan），風扇維持原樣",
+    unavailable: "這台 Pi 找不到風扇（沒有 gpio-fan 冷卻裝置），風扇維持原樣",
+    error: "找到 Pi 的風扇，但 aios-fan 控制不了（不能寫入或寫入沒有生效），所以不控制，交給系統依溫度控制；原因看 Pi 上的 aios-doctor 或 aios-fan 紀錄",
     none: "還沒有收到 Pi 的風扇回報（需要 Pi 套件的 aios-fan），不知道風扇現在的狀態",
     unknownTemp: "溫度不明",
   },

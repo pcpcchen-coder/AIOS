@@ -71,7 +71,7 @@ npm start                 # 建置前端並啟動本機核心
 | 選項 | 預設 | Pi 套件的服務 | 說明 |
 | --- | --- | --- | --- |
 | Pi 夜間閒置 5 分鐘關螢幕 | 開 | `aios-display` | [夜間關螢幕](../../terminals/rpi4/README.md#night-screen-off) |
-| 夜間關閉 Pi 風扇 | 關 | `aios-fan` | 夜間關掉 Pi 4 官方機殼風扇；SoC 達 75 °C 照常轉，降到 65 °C 以下再關；白天或讀不到核心時交還系統依溫度控制。選項旁照實顯示 Pi 回報的狀態與溫度。[夜間關 Pi 風扇](../../terminals/rpi4/README.md#night-fan-off)、[驗證](../../docs/validation/pi-night-fan-2026-12-27.md)（**Pi 實機未驗證**） |
+| 夜間關閉 Pi 風扇 | 關 | `aios-fan` | 夜間關掉 Pi 4 官方機殼風扇；SoC 達 75 °C 時 `aios-fan` 讓風扇轉，降到 65 °C 以下再關；白天或讀不到核心時交還系統依溫度控制。選項旁照實顯示 Pi 回報的狀態與溫度。[夜間關 Pi 風扇](../../terminals/rpi4/README.md#night-fan-off)、[驗證](../../docs/validation/pi-night-fan-2026-12-27.md)（**Pi 實機未驗證**） |
 
 ### 語音與打字指令表
 

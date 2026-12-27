@@ -268,7 +268,7 @@ describe("settings view", () => {
     const fan = toggles[1]!;
     expect(fan.attributes.get("aria-pressed")).toBe("false");
     expect(section.textContent).toContain("夜間關閉 Pi 風扇");
-    expect(section.textContent).toContain("SoC 溫度達 75 °C 時照常轉，降到 65 °C 以下再關");
+    expect(section.textContent).toContain("SoC 溫度達 75 °C 時，aios-fan 讓風扇轉到降至 65 °C 以下再關");
     // 選項關著、沒有回報：不顯示狀態。
     expect(section.all().some((e) => e.attributes.has("data-fan-status"))).toBe(false);
     fan.click();
@@ -278,9 +278,13 @@ describe("settings view", () => {
     expect(status(on(null)).textContent).toBe("還沒有收到 Pi 的風扇回報（需要 Pi 套件的 aios-fan），不知道風扇現在的狀態");
     expect(status(on(null)).attributes.get("data-fan-status")).toBe("none");
     expect(status(on({ terminal: "rpi4", state: "forced_off", temp_c: 52.4 })).textContent).toBe("夜間已關閉風扇（52 °C）");
-    expect(status(on({ terminal: "rpi4", state: "thermal", temp_c: 76.2 })).textContent).toBe("溫度過高，風扇照常轉動（76 °C）");
+    expect(status(on({ terminal: "rpi4", state: "thermal", temp_c: 76.2 })).textContent).toBe("溫度保護：風扇轉動中，降到 65 °C 以下再關（76 °C）");
     expect(status(on({ terminal: "rpi4", state: "auto", temp_c: null })).textContent).toBe("風扇由系統依溫度控制（溫度不明）");
-    expect(status(on({ terminal: "rpi4", state: "unavailable", temp_c: 50 })).textContent).toBe("這台 Pi 找不到可控制的風扇（gpio-fan），風扇維持原樣");
+    expect(status(on({ terminal: "rpi4", state: "unavailable", temp_c: 50 })).textContent).toBe("這台 Pi 找不到風扇（沒有 gpio-fan 冷卻裝置），風扇維持原樣");
+    // 審查修正：有風扇但控制不了（寫入沒生效、不能寫入）是 error，不能說成「已關閉」，也和「找不到風扇」分開。
+    const error = status(on({ terminal: "rpi4", state: "error", temp_c: 52 }));
+    expect(error.textContent).toBe("找到 Pi 的風扇，但 aios-fan 控制不了（不能寫入或寫入沒有生效），所以不控制，交給系統依溫度控制；原因看 Pi 上的 aios-doctor 或 aios-fan 紀錄");
+    expect(error.attributes.get("data-fan-status")).toBe("error");
     expect(on(null).all().find((e) => e.attributes.has("data-fan-off"))!.attributes.get("aria-pressed")).toBe("true");
     const local = views.renderVoiceVolumeSettings(dnPanel({ shared: false }) as never, {} as never) as unknown as El;
     expect(local.all().some((e) => e.attributes.has("data-fan-off"))).toBe(false);

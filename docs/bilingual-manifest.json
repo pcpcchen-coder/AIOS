@@ -200,8 +200,8 @@
       "source": "docs/Current_Implementation_Status.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/Current_Implementation_Status.en.md",
-      "sourceSha256": "16beb700271115823d5d021c84a9bf086405d5086f871b1243a7365625d01f81",
-      "translationSha256": "c6dbf197cd975d8e04f82451bd937e97c9ab94fc99a83ed6d270bc1b38b458bf"
+      "sourceSha256": "ad9b04223c2b0dd0e5b857a0c829a55cd8c2ed6cf72c803fcbad9b4171638540",
+      "translationSha256": "21006d36b5da02a7cf800f42f10c5b11c4647768208e347dc0addcc38b04f121"
     },
     {
       "source": "docs/README.md",
@@ -1040,8 +1040,8 @@
       "source": "docs/validation/pi-night-fan-2026-12-27.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/pi-night-fan-2026-12-27.en.md",
-      "sourceSha256": "9dceeb2aefd7f818f17082a97f757e0d2f4298640739e55d4dbdbf3379002f6d",
-      "translationSha256": "3cb274a274e297677aa6855d61488426392827e1b35c24b99ffeb9c3fdf9173b"
+      "sourceSha256": "ad0b379c6e159de806d50564b1aecc4ecfbb0d32229e8317d8cad89e0a6a291a",
+      "translationSha256": "7f7afd230b5c4d521d8cfa55fc8752e1efe7753fa4d73924086cf494481a7b46"
     },
     {
       "source": "docs/validation/pi-performance-2026-11-05.md",
@@ -1264,8 +1264,8 @@
       "source": "prototype/ambient-shell/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "prototype/ambient-shell/README.en.md",
-      "sourceSha256": "fd0a60c6e0562546fc4575bbd33b4308f75211b44c53e8fa58da655675afd24c",
-      "translationSha256": "0699154b74d8ae7eb12b76335e2cba390580648530d40e33569676502849adea"
+      "sourceSha256": "52c0ad34c64095e63a8df71a2c38fec9481edff0045a51185ade7de7220c23fb",
+      "translationSha256": "650c234e82c47a3f4071b68871856b4b9f2b7152b39af4e4cd361241d5a70fc2"
     },
     {
       "source": "prototype/ambient-shell/desktop/README.md",
@@ -1285,8 +1285,8 @@
       "source": "terminals/rpi4/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "terminals/rpi4/README.en.md",
-      "sourceSha256": "3678060a048c3f1450fa8dfee75a27d9b031a44a5c19181be2dfa2d2cd45db1a",
-      "translationSha256": "1d25ed4b23405aa3c502a0b2d1e46d765816ddeadc514126b13935142416e7f8"
+      "sourceSha256": "dbad50e8a7482d09f0f772a837ea33751ccd7ebdea5e229503573b1d33e861f2",
+      "translationSha256": "3cd5c3b151527faa4d4dafb7a3e13e80440c9dc9b58abf5cf1760318084c5e6f"
     }
   ]
 }

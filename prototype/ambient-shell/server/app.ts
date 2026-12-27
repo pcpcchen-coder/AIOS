@@ -758,7 +758,7 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
       // FAN-1：Pi 的 aios-fan 回報實際風扇狀態與 SoC 溫度（只有識別碼、狀態與數字，不記 log）。
       const body = await readJson(req);
       if (!isTerminalId(body.terminal)) throw new HttpError(400, "terminal must be a lowercase id (a-z, 0-9, -; up to 32 characters)");
-      if (!isFanState(body.state)) throw new HttpError(400, "state must be forced_off, auto, thermal or unavailable");
+      if (!isFanState(body.state)) throw new HttpError(400, "state must be forced_off, auto, thermal, unavailable or error");
       if (body.temp_c !== null && body.temp_c !== undefined && !isFanTemp(body.temp_c)) throw new HttpError(400, "temp_c must be a number of degrees Celsius or null");
       options.terminalDisplay.reportFan(body.terminal, body.state, isFanTemp(body.temp_c) ? body.temp_c : null);
       return sendJson(res, 200, { ok: true });

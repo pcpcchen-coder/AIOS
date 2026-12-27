@@ -76,7 +76,7 @@ The settings page section "Voice volume on this device" holds the day/night mode
 | Option | Default | Pi package service | Notes |
 | --- | --- | --- | --- |
 | Turn the Pi screen off after 5 idle minutes at night | On | `aios-display` | [Night screen off](../../terminals/rpi4/README.en.md#night-screen-off) |
-| Turn off the Pi fan at night | Off | `aios-fan` | Turns the official Pi 4 case fan off at night; it still runs at 75 °C and stops again below 65 °C; in the daytime, or when the core cannot be read, the system controls the fan by temperature again. The state and temperature the Pi reports are shown next to the option. [Pi fan off at night](../../terminals/rpi4/README.en.md#night-fan-off), [validation](../../docs/validation/pi-night-fan-2026-12-27.en.md) (**not verified on a real Pi**) |
+| Turn off the Pi fan at night | Off | `aios-fan` | Turns the official Pi 4 case fan off at night; at 75 °C `aios-fan` runs the fan until it is below 65 °C; in the daytime, or when the core cannot be read, the system controls the fan by temperature again. The state and temperature the Pi reports are shown next to the option. [Pi fan off at night](../../terminals/rpi4/README.en.md#night-fan-off), [validation](../../docs/validation/pi-night-fan-2026-12-27.en.md) (**not verified on a real Pi**) |
 
 ### Voice and typed command table
 
