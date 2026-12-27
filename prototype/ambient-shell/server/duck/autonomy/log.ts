@@ -48,9 +48,11 @@ export interface AutonomyActRecord extends AutonomyRecord {
   /** 工具結果的狀態與原因種類（不留訊息與 data）；沒有送出是 null。 */
   result: ToolResult["status"] | null;
   result_reason: NonNullable<ToolResult["reason"]> | null;
+  /** 結果是模擬的（鴨子或燈）；沒有送出是 null。 */
+  result_mock: boolean | null;
 }
 
-export const ACT_RECORD_KEYS = [...RECORD_KEYS, "skipped", "result", "result_reason"] as const satisfies readonly (keyof AutonomyActRecord)[];
+export const ACT_RECORD_KEYS = [...RECORD_KEYS, "skipped", "result", "result_reason", "result_mock"] as const satisfies readonly (keyof AutonomyActRecord)[];
 
 export interface AutonomyLogOptions {
   dir: string;

@@ -1,6 +1,6 @@
 import { localToday } from "../../local-date.ts";
 import type { CodexResponses } from "../../codex-responses.ts";
-import { createDecide, optionsFor, type Decide } from "./decide.ts";
+import { createDecide, lightFor, optionsFor, type Decide } from "./decide.ts";
 import { gate, QUOTA_PAUSE_MS, quotaIsLow, type AutonomyTrigger } from "./gate.ts";
 import { AutonomyLog, type AutonomyRecord } from "./log.ts";
 import { summarize } from "./snapshot.ts";
@@ -22,6 +22,8 @@ export interface AutonomyShadowOptions {
   inCall: () => boolean;
   /** ChatGPT 方案的 Codex 連線（和語音交辦同一個）。沒登入時只跑閘門、記 no_model。 */
   responses: Pick<CodexResponses, "available" | "turn">;
+  /** NOUS_DUCK_LIGHT：鴨子有燈時，選項多出開燈與關燈（一樣只記不做）。 */
+  light?: boolean;
   log: (line: string) => void;
   now?: () => number;
 }
@@ -93,7 +95,7 @@ export function startAutonomyShadow(o: AutonomyShadowOptions): AutonomyShadow | 
     busy = true;
     try {
       const saidToday = says.filter((t) => day(t) === today).length;
-      const summary = summarize(state, trigger, { hour: clock.getHours(), minute: clock.getMinutes() }, saidToday);
+      const summary = summarize(state, trigger, { hour: clock.getHours(), minute: clock.getMinutes() }, saidToday, lightFor(o.light, s));
       const d = await decide(summary, optionsFor(s.hello, summary), abort.signal);
       if (d.error === "usage_limit" || quotaIsLow(d.quota)) quotaUntil = now() + QUOTA_PAUSE_MS;
       if (d.tool === "say") {

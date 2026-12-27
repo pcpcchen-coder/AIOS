@@ -1153,5 +1153,17 @@
   "你看到什麼？": "What do you see?",
   "打開鏡頭": "Open the camera",
   "關掉鏡頭": "Close the camera",
-  "鴨子要開機並連上 Nous，而且用喚醒詞叫它。": "The duck must be on, connected to Nous and called with its wake word."
+  "鴨子要開機並連上 Nous，而且用喚醒詞叫它。": "The duck must be on, connected to Nous and called with its wake word.",
+  "鴨子的燈打開了（讀回控制燈的輸出是開）。可以說「我把燈打開了」；鴨子看不到燈有沒有真的亮，不要說燈亮了。": "The duck's lamp was switched on (its control output reads back as on). You may say \"I switched my lamp on\"; the duck cannot see whether it really gives light, so do not say it is lit.",
+  "鴨子的燈關掉了（讀回控制燈的輸出是關）。可以說「我把燈關掉了」。": "The duck's lamp was switched off (its control output reads back as off). You may say \"I switched my lamp off\".",
+  "鴨子收下了，但沒有回報燈現在是開還是關，沒有確認。": "The duck accepted, but did not report whether the lamp is now on or off; not confirmed.",
+  "鴨子沒有回報身上有可以用的燈（還沒裝、沒有打開，或鴨子的程式太舊），沒有送出。照實說現在沒有燈可以用。": "The duck does not report a usable lamp (not fitted, not turned on, or its software is too old); nothing was sent. Say plainly that there is no lamp to use right now.",
+  "鴨子那邊沒有打開燈的功能，燈沒有動。照實說燈沒有啟用。": "The lamp feature is not turned on at the duck; the lamp was not changed. Say plainly that the lamp is not enabled.",
+  "鴨子的程式正在結束，這次沒有開關燈。": "The duck's software is shutting down; the lamp was not switched this time.",
+  "鴨子打不開控制燈的腳位，這次沒有動。照實說燈現在不能用。": "The duck could not open the pin that controls the lamp; nothing changed this time. Say plainly that the lamp cannot be used right now.",
+  "鴨子試了，但沒有成功，不確定燈現在是開還是關。照實說不確定，請使用者看一下。": "The duck tried but did not succeed, and it is not certain whether the lamp is on or off. Say so plainly and ask the user to look.",
+  "開關鴨子身上的燈。": "Switches the lamp on the duck's body.",
+  "鴨子，把你的燈打開": "Duck, turn your light on",
+  "鴨子關燈": "Duck, light off",
+  "鴨子要裝好燈並打開這個功能。": "The duck needs a lamp fitted and this feature turned on."
 }

@@ -19,6 +19,8 @@ export const DUCK_ACTIONS = [
   "errand_list", "errand_create", "errand_cancel", "errand_notice", "errand_unattended_off",
   // Open_Duck_Mini ADR-0039（2026-12-26）：對話裡拍一張。
   "photo",
+  // 鴨子燈（2026-12-27）：只有開和關。
+  "light",
 ] as const;
 export type DuckAction = (typeof DUCK_ACTIONS)[number];
 
@@ -116,6 +118,8 @@ export interface HelloMessage extends Base {
   errands?: { max?: number };
   /** ADR-0039：鴨子收 photo 指令，而且開關開著。沒有這個欄位的鴨子不送。 */
   photo?: boolean;
+  /** 鴨子身上有燈，而且功能開著。沒有這個欄位的鴨子不收 light。開放物件，之後可能多欄位。 */
+  light?: { status: "available" | "degraded" | "unsupported" | "mock"; reason?: string };
 }
 
 /** ADR-0035：一張委託單（$defs/errand）。kind、state、source、reason 是開放的名稱，不認得的 state 要當成「不知道」。 */
@@ -241,6 +245,8 @@ export interface StateMessage extends Base {
   battery?: BatteryState;
   /** ADR-0033：Pi 的供電旗標。刻意沒有電壓欄位（Pi 4 量不到 5 V 輸入）。 */
   pi_power?: PiPower;
+  /** 鴨子燈的 GPIO 輸出（null＝讀不到）；不代表燈真的亮了。 */
+  light?: { on: boolean | null; mock: boolean };
   temperature_c?: { servo_max?: number; cpu?: number };
   tilt_deg?: number | null;
   mission?: { mission_id?: string; kind?: "go_to" | "find_person" | "return_home" | "follow_me"; phase?: string; progress?: number } | null;

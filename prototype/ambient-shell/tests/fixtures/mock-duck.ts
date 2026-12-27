@@ -97,6 +97,8 @@ export interface MockDuckOptions {
    * 陣列＝送好幾則。沒給就不宣告，指令回 invalid（照舊版 duckd）。
    */
   photo?: (command: CommandMessage) => Record<string, unknown> | Record<string, unknown>[] | null;
+  /** 鴨子燈：hello 宣告 light，並收 light 指令。applied 可以換掉 ack 的 applied（測沒帶或不一致）。 */
+  light?: { status: "available" | "degraded" | "unsupported" | "mock"; applied?: Record<string, unknown> };
   battery?: StateMessage["battery"];
   piPower?: StateMessage["pi_power"];
   log?: (line: string) => void;
@@ -139,6 +141,7 @@ export class MockDuck {
   private controlSource: StateMessage["control_source"] = "none";
   private presence: PresenceState = "idle";
   private expression = "neutral";
+  private lightOn = false;
   private tracking: "none" | "face" | "sound" = "none";
   private readonly head: Record<HeadJoint, number> = { neck_pitch: 0, head_pitch: 0, head_yaw: 0, head_roll: 0 };
   private headMove: { from: Record<HeadJoint, number>; to: Record<HeadJoint, number>; startedAt: number; durationMs: number } | null = null;
@@ -249,6 +252,7 @@ export class MockDuck {
       ...(this.options.lookRelative ? { look_relative: true } : {}),
       ...(this.options.errands ? { errands: { max: 50 } } : {}),
       ...(this.options.photo ? { photo: true } : {}),
+      ...(this.options.light ? { light: { status: this.options.light.status } } : {}),
     });
   }
 
@@ -636,6 +640,10 @@ export class MockDuck {
         for (const body of results === null ? [] : [results].flat()) setImmediate(() => this.send({ type: "photo", request_id: command.request_id, want: params.want, mock: false, ...body }));
         return { status: "accepted" };
       }
+      case "light":
+        if (!this.options.light) return this.reject("invalid", "light: not declared in hello");
+        this.lightOn = params.on === true;
+        return { status: "accepted", applied: this.options.light.applied ?? { on: this.lightOn } };
       case "dock_power":
         if (this.options.dockPower) return { status: "accepted" };
         // 沒有宣告 dock_power 時照 duckd 批 2 之前的行為：不認得的指令過不了 schema，回 invalid。
@@ -738,6 +746,7 @@ export class MockDuck {
       velocity_cmd: this.walk ? { vx: this.walk.vx, vy: this.walk.vy, yaw_rate: this.walk.yaw_rate, remaining_s: Math.max(0, ((this.walk.until - Date.now()) * this.speed) / 1000) } : { vx: 0, vy: 0, yaw_rate: 0, remaining_s: 0 },
       battery: this.options.battery ?? { source: "none", charging: null },
       ...(this.options.piPower ? { pi_power: this.options.piPower } : {}),
+      ...(this.options.light ? { light: { on: this.lightOn, mock: true } } : {}),
       mission: this.mission,
       location: { place: this.place, localized: true, uncertainty_m: 0.2, on_dock: this.onDock },
       link: { lease_ok: this.leaseOk, rtt_ms: null },
