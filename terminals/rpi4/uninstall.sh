@@ -59,6 +59,11 @@ systemctl --user daemon-reload >/dev/null 2>&1 || true
 if [[ -e "$AIOS_UDEV_RULE" ]]; then
   sudo rm -f "$AIOS_UDEV_RULE"
 fi
+# FAN-1: stopping aios-fan.service above already handed the fan back (ExecStopPost); the attributes go back to
+# root-only at the next boot.
+if [[ -e "$AIOS_FAN_UDEV_RULE" ]]; then
+  sudo rm -f "$AIOS_FAN_UDEV_RULE"
+fi
 
 if [[ -f "$AIOS_LINGER_MARKER" ]]; then
   sudo loginctl disable-linger "$user_name"

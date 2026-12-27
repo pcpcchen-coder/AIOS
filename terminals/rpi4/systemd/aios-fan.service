@@ -1,0 +1,16 @@
+# FAN-1: turns the official Pi 4 Case Fan off at night when the Nous page says so, with a 75 °C thermal guard.
+# Needs no desktop session, so it is enabled like the tunnel. ExecStopPost hands the fan back to the kernel's
+# trip-point control whenever the loop ends, including a crash or SIGKILL.
+[Unit]
+Description=AIOS Pi terminal fan off at night (thermal guard)
+After=aios-tunnel.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/.local/share/aios-terminal/bin/aios-fan
+ExecStopPost=%h/.local/share/aios-terminal/bin/aios-fan --restore
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

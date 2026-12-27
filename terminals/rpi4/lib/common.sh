@@ -12,10 +12,16 @@ AIOS_PROFILE_DIR="$AIOS_SHARE_DIR/chromium-profile"
 AIOS_LOCAL_BIN="$HOME/.local/bin"
 AIOS_UNIT_DIR="$HOME/.config/systemd/user"
 AIOS_AUTOSTART_FILE="$HOME/.config/autostart/aios-kiosk.desktop"
-AIOS_COMMANDS=(aios-doctor aios-tunnel aios-kiosk aios-session-start aios-display)
-AIOS_UNITS=(aios-tunnel.service aios-kiosk.service aios-display.service)
+AIOS_COMMANDS=(aios-doctor aios-tunnel aios-kiosk aios-session-start aios-display aios-fan)
+AIOS_UNITS=(aios-tunnel.service aios-kiosk.service aios-display.service aios-fan.service)
 # DN-3: udev rule that lets the video group switch a DSI backlight (overridable for the dry run).
 AIOS_UDEV_RULE="${AIOS_UDEV_RULE:-/etc/udev/rules.d/90-aios-backlight.rules}"
+# FAN-1: udev rule that lets the gpio group drive the gpio-fan cooling device and pick the thermal governor.
+AIOS_FAN_UDEV_RULE="${AIOS_FAN_UDEV_RULE:-/etc/udev/rules.d/90-aios-fan.rules}"
+AIOS_THERMAL_DIR="${AIOS_THERMAL_DIR:-/sys/class/thermal}"
+# Written while aios-fan holds the fan off (holds the governor it replaced, if any); aios-fan --restore reads it.
+# In the runtime directory: sysfs forgets the override at reboot, and so does this file.
+AIOS_FAN_MARKER="${AIOS_FAN_MARKER:-${XDG_RUNTIME_DIR:-$AIOS_CONFIG_DIR}/aios-fan-forced}"
 
 t() {
   case "${AIOS_LANG:-${LANG:-}}" in
@@ -176,4 +182,38 @@ set_screen() {
     none) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# FAN-1 (George 2026-12-27): the official Pi 4 Case Fan on GPIO14 runs through dtoverlay=gpio-fan, which registers a
+# thermal cooling device whose type is "gpio-fan" and binds it to the CPU thermal zone with a trip point.
+# Safety thresholds in millidegrees Celsius (same numbers as FAN_GUARD_HIGH_C / FAN_GUARD_LOW_C in shared/day-night.ts).
+readonly FAN_GUARD_HIGH_MC=75000
+readonly FAN_GUARD_LOW_MC=65000
+
+# Prints the gpio-fan cooling device directory.
+fan_cooling_device() {
+  local dir
+  for dir in "$AIOS_THERMAL_DIR"/cooling_device*; do
+    if [[ -r "$dir/type" && "$(head -c 32 "$dir/type" 2>/dev/null)" == gpio-fan ]]; then
+      printf '%s' "$dir"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# fan_decide WANT TEMP_MC PREV -> forced_off | thermal | auto (pure; no sysfs).
+# Off only when the core says off AND the temperature is known. At FAN_GUARD_HIGH_MC the fan runs again (thermal) and
+# stays that way until the temperature is below FAN_GUARD_LOW_MC. Anything unknown means auto (the kernel decides).
+fan_decide() {
+  local want="$1" temp="$2" prev="$3"
+  if [[ "$want" != off || ! "$temp" =~ ^-?[0-9]+$ ]]; then
+    echo auto
+  elif [[ "$prev" == thermal ]]; then
+    if ((temp < FAN_GUARD_LOW_MC)); then echo forced_off; else echo thermal; fi
+  elif ((temp >= FAN_GUARD_HIGH_MC)); then
+    echo thermal
+  else
+    echo forced_off
+  fi
 }

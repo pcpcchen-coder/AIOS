@@ -30,6 +30,7 @@ Kit contents:
 | `bin/aios-kiosk` | Waits for the core, then opens Chromium full screen (run by `aios-kiosk.service`) |
 | `bin/aios-session-start` | On desktop login, hands the display environment to systemd and starts `aios-kiosk.service` and `aios-display.service` |
 | `bin/aios-display` | Night screen off: reads the core over the tunnel every 2 s and turns the screen off or on as the Pi page decides; also applies "Exit full screen/Back to full screen" from the settings (saved in `~/.config/aios-terminal/window-mode`, then restarts `aios-kiosk.service`) (run by `aios-display.service`) |
+| `bin/aios-fan` | Pi fan off at night: reads the core over the tunnel every 2 s and, at night with the setting on, turns the official case fan (gpio-fan) off; at 75 °C the fan runs again until the SoC is below 65 °C. In every other case it hands the fan back to the kernel's temperature control, and it reports the real state and temperature to the core (run by `aios-fan.service`; `aios-fan --restore` hands the fan back when it stops) |
 | `bin/aios-doctor` | Diagnostics with one PASS / WARN / FAIL / SKIP line per check |
 | `systemd/`, `autostart/` | User services and the desktop autostart entry |
 | `tests/dry-run.sh` | Dry-run test with fake commands that runs in a container; CI and `scripts/verify-aios.mjs` run it |
@@ -161,6 +162,24 @@ The method is picked automatically in this order (or forced with `AIOS_DISPLAY_M
 | `none` | None of the above found | — | The screen stays on, and `aios-doctor` shows a WARN |
 
 The "night screen off" line of `aios-doctor` shows the method and the service state. Turning the screen off does not end realtime voice (see the next section). Uninstalling also removes the udev rule.
+
+<a id="night-fan-off"></a>
+## Pi fan off at night
+
+Since 2026-12-27 (FAN-1, [validation](../../docs/validation/pi-night-fan-2026-12-27.en.md), **not verified on a real Pi**). For the official Raspberry Pi 4 Case Fan on GPIO14, with `dtoverlay=gpio-fan,gpiopin=14,temp=<millidegrees>` in `/boot/firmware/config.txt` so the kernel switches the fan by temperature.
+
+- **Switch**: "Turn off the Pi fan at night" in the settings page, below "Turn the Pi screen off after 5 idle minutes at night". **Off by default**, shared by every screen.
+- **When it turns off**: in night mode (night hours, a manual switch or a dark camera reading, the same decision as the night screen off), whether or not someone is using the Pi. Like the screen off, it ignores the "At night, also dim the screen…" switch.
+- **Thermal guard**: when the SoC temperature (`/sys/class/thermal/thermal_zone0/temp`) reaches **75 °C** the fan runs as usual, and it turns off again only **below 65 °C**.
+- **Day, or the option off**: `aios-fan` does not touch the fan at all, so the original `dtoverlay=gpio-fan` temperature threshold behaviour stays.
+- **Always hands back**: when the core cannot be read, the page has not reported for 30 s, the temperature cannot be read, or the service stops or crashes (`ExecStopPost` runs then too), control goes back to the kernel, so the fan is never left stopped.
+- **Who decides, who acts**: the Pi page reports it together with the screen state; `aios-fan` reads `fan` (`off` or `auto`) from `GET /api/terminal/display?terminal=rpi4` every 2 s, applies it, and sends the real state and temperature to `POST /api/terminal/fan`. The settings page shows that next to the option, for example "Fan off for the night (52 °C)" or "Too hot, the fan runs as usual (76 °C)"; with no report it says the fan's current state is unknown.
+
+**How**: the gpio-fan driver is a thermal cooling device in the kernel (`/sys/class/thermal/cooling_deviceN` whose `type` is `gpio-fan`). To turn the fan off, `aios-fan` switches the fan's thermal zone to the `user_space` governor (when the kernel offers it, so `step_wise` no longer changes the fan) and writes 0 to the cooling device's `cur_state`. Handing back restores the previous governor and writes the state the kernel would pick right now from its own trip point (`trip_point_N_temp` and `_hyst`); when unsure it writes "on". When the kernel has no `user_space` governor, it rewrites `cur_state` every 2 s (`step_wise` only changes the fan when the temperature crosses its trip point, so the fan runs for at most 2 s). It does not change the thermal zone's `mode` (that would also stop the critical overheat shutdown trip point), and it does not drive the GPIO directly (that would fight the driver for the pin).
+
+**Permission**: `install.sh` uses sudo to install the udev rule `/etc/udev/rules.d/90-aios-fan.rules`, which lets the `gpio` group (the desktop user is a member by default on Raspberry Pi OS) write only the gpio-fan cooling device's `cur_state` and the thermal zone's `policy`. If the user is not in the `gpio` group, the installer says so. If no gpio-fan is found or it cannot be written, `aios-fan` logs one line with the reason and does not control the fan; the settings page says no controllable fan was found.
+
+The "night fan off" line of `aios-doctor` shows whether a gpio-fan exists, whether it is writable and the service state. Logs: `journalctl --user -u aios-fan.service -n 50` (state changes only). Uninstalling stops the service (handing the fan back) and removes the udev rule.
 
 <a id="realtime-cost-guard"></a>
 ## Realtime voice cost guard

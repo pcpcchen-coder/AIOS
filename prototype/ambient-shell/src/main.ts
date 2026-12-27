@@ -4591,8 +4591,9 @@ window.nousDesktop?.onService?.((event) => {
 // 終端機（Pi kiosk，網址帶 ?terminal=）的心跳：Mac 選單列的「Pi 已連線」只以這個為準。
 // 心跳時也重送鏡頭回報：核心重新啟動後會忘記回報，頁面的設定卻沒變。
 // DN-3：終端機頁面（Pi）依夜間模式與閒置回報螢幕要開或關；Pi 套件的 aios-display 照著開關螢幕。Mac 主視窗不回報。
+// FAN-1：同一次回報也帶風扇要關或自動（Pi 套件的 aios-fan 照著做，有溫度保護）。
 const screenTerminal = pageTerminal(location.search, !!window.nousDesktop);
-const screenReporter = screenTerminal ? new ScreenReporter({ send: (screen) => api.terminalDisplay(screenTerminal, screen) }) : null;
+const screenReporter = screenTerminal ? new ScreenReporter({ send: (screen, fan) => api.terminalDisplay(screenTerminal, screen, fan) }) : null;
 function syncScreen(): void {
   if (!screenReporter || !settings?.day_night) return;
   screenReporter.update({ mode: voiceVolume.mode.mode, prefs: dayNightPrefs(), busy: memoriesBusy() });
@@ -4673,6 +4674,7 @@ function voiceVolumePanel(): VoiceVolumePanelState {
     prefs,
     override: dayNightOverride(),
     shared: !!settings?.day_night,
+    fan: settings?.day_night?.fan ?? null,
     light: prefs.use_camera && fresh && lightState.luma !== null ? { luma: lightState.luma, level: lightState.level } : null,
     thresholds: lumaThresholds,
   };

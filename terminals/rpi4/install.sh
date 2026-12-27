@@ -186,6 +186,24 @@ install_backlight_rule() {
   sudo udevadm trigger --subsystem-match=backlight --action=add || true
 }
 
+# FAN-1: dtoverlay=gpio-fan registers the case fan as a thermal cooling device (type gpio-fan) whose cur_state and the
+# thermal zone's policy (governor) are writable only by root. This rule gives the gpio group (the desktop user is a
+# member on Raspberry Pi OS) write access to exactly those two attributes, so aios-fan can hold the fan off at night
+# and hand it back without sudo. Nothing else under /sys/class/thermal changes.
+install_fan_rule() {
+  step "允許 gpio 群組在夜間關閉 Pi 風扇（udev 規則）" "Letting the gpio group turn the Pi fan off at night (udev rule)"
+  printf '%s\n' \
+    '# AIOS Pi terminal (aios-fan): gpio group may drive the gpio-fan cooling device and pick the thermal governor.' \
+    'SUBSYSTEM=="thermal", KERNEL=="cooling_device*", ATTR{type}=="gpio-fan", ACTION=="add", RUN+="/bin/chgrp gpio /sys%p/cur_state", RUN+="/bin/chmod g+w /sys%p/cur_state"' \
+    'SUBSYSTEM=="thermal", KERNEL=="thermal_zone*", ACTION=="add", RUN+="/bin/chgrp gpio /sys%p/policy", RUN+="/bin/chmod g+w /sys%p/policy"' |
+    sudo tee "$AIOS_FAN_UDEV_RULE" >/dev/null
+  sudo udevadm trigger --subsystem-match=thermal --action=add || true
+  if ! grep -qw gpio <<<"$(id -nG "$user_name" 2>/dev/null || true)"; then
+    t "注意：$user_name 不在 gpio 群組，aios-fan 不能控制風扇（sudo usermod -aG gpio $user_name 後重新登入）。" \
+      "Note: $user_name is not in the gpio group, so aios-fan cannot control the fan (sudo usermod -aG gpio $user_name, then log in again)."
+  fi
+}
+
 enable_linger() {
   if [[ "$(loginctl show-user "$user_name" -p Linger 2>/dev/null || true)" == "Linger=yes" ]]; then
     return
@@ -201,6 +219,9 @@ start_services() {
   systemctl --user enable aios-tunnel.service
   # restart, not start: a re-run with a new port or host must replace the running forward.
   systemctl --user restart aios-tunnel.service
+  # FAN-1: needs no desktop. restart runs the old instance's ExecStopPost first, which hands the fan back.
+  systemctl --user enable aios-fan.service
+  systemctl --user restart aios-fan.service
   systemctl --user try-restart aios-kiosk.service
   systemctl --user try-restart aios-display.service
   if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
@@ -232,6 +253,7 @@ verify_host_key
 ((skip_copy_id)) || authorize_key
 install_files
 install_backlight_rule
+install_fan_rule
 enable_linger
 start_services
 next_steps

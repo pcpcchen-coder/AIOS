@@ -35,6 +35,7 @@ export class DayNightSettingsStore extends PrefsStore<Stored> {
       use_camera: saved.use_camera ?? DEFAULT_DAY_NIGHT_PREFS.use_camera,
       night_effects: saved.night_effects ?? DEFAULT_DAY_NIGHT_PREFS.night_effects,
       screen_off: saved.screen_off ?? DEFAULT_DAY_NIGHT_PREFS.screen_off,
+      fan_off: saved.fan_off ?? DEFAULT_DAY_NIGHT_PREFS.fan_off,
     };
   }
 

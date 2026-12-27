@@ -166,7 +166,7 @@ describe("settings view", () => {
   afterAll(() => vi.unstubAllGlobals());
 
   const panel = (over: Partial<import("../src/views.ts").VoiceVolumePanelState> = {}) => ({
-    day: 60, night: 40, decision: { mode: "day", reason: "day", camera: false }, prefs: { night_start_h: 22, night_end_h: 7, use_camera: true, night_effects: true, screen_off: true }, light: null, ...over,
+    day: 60, night: 40, decision: { mode: "day", reason: "day", camera: false }, prefs: { night_start_h: 22, night_end_h: 7, use_camera: true, night_effects: true, screen_off: true, fan_off: false }, light: null, ...over,
   }) as import("../src/views.ts").VoiceVolumePanelState;
   const volumeButtons = (section: El, period: string) => section.all().find((e) => e.attributes.get("data-volume-period") === period)!.all().filter((e) => e.tagName === "button");
 
@@ -200,7 +200,7 @@ describe("settings view", () => {
     const dark = views.renderVoiceVolumeSettings(panel({ decision: { mode: "night", reason: "camera_dark", camera: true }, light: { luma: 21.6, level: "dark" } }), {} as never) as unknown as El;
     expect(dark.textContent).toContain("現在用夜間音量：鏡頭量到環境很暗");
     expect(dark.textContent).toContain("鏡頭亮度：22（暗）");
-    const off = views.renderVoiceVolumeSettings(panel({ prefs: { night_start_h: 22, night_end_h: 7, use_camera: false, night_effects: true, screen_off: true } }), {} as never) as unknown as El;
+    const off = views.renderVoiceVolumeSettings(panel({ prefs: { night_start_h: 22, night_end_h: 7, use_camera: false, night_effects: true, screen_off: true, fan_off: false } }), {} as never) as unknown as El;
     expect(off.textContent).toContain("鏡頭亮度：不使用（只看時段）");
   });
 
@@ -226,14 +226,14 @@ describe("settings view", () => {
     const toggle = section.all().find((e) => e.attributes.has("data-night-effects"))!;
     expect(toggle.attributes.get("aria-pressed")).toBe("true");
     toggle.click();
-    const off = views.renderVoiceVolumeSettings(panel({ prefs: { night_start_h: 22, night_end_h: 7, use_camera: true, night_effects: false, screen_off: true } }), { setVoiceVolume: () => {}, setDayNight: (p: unknown) => calls.push(p) } as never) as unknown as El;
+    const off = views.renderVoiceVolumeSettings(panel({ prefs: { night_start_h: 22, night_end_h: 7, use_camera: true, night_effects: false, screen_off: true, fan_off: false } }), { setVoiceVolume: () => {}, setDayNight: (p: unknown) => calls.push(p) } as never) as unknown as El;
     const offToggle = off.all().find((e) => e.attributes.has("data-night-effects"))!;
     expect(offToggle.attributes.get("aria-pressed")).toBe("false");
     offToggle.click();
     expect(calls).toEqual([{ night_effects: false }, { night_effects: true }]);
   });
 
-  const dnPanel = (over: Record<string, unknown> = {}) => ({ day: 100, night: 40, decision: { mode: "day", reason: "day", camera: false }, prefs: { night_start_h: 22, night_end_h: 7, use_camera: true, night_effects: true, screen_off: true }, light: null, override: null, shared: true, ...over });
+  const dnPanel = (over: Record<string, unknown> = {}) => ({ day: 100, night: 40, decision: { mode: "day", reason: "day", camera: false }, prefs: { night_start_h: 22, night_end_h: 7, use_camera: true, night_effects: true, screen_off: true, fan_off: false }, light: null, override: null, shared: true, ...over });
 
   it("DN-2: four manual buttons send the patch; the active one is pressed; none without a shared core", () => {
     const calls: unknown[] = [];
@@ -258,6 +258,32 @@ describe("settings view", () => {
     expect(calls).toEqual([{ screen_off: false }]);
     const local = views.renderVoiceVolumeSettings(dnPanel({ shared: false }) as never, {} as never) as unknown as El;
     expect(local.all().some((e) => e.attributes.has("data-screen-off"))).toBe(false);
+  });
+
+  it("FAN-1: the Pi fan toggle sits next to screen-off, sends fan_off, and shows only what aios-fan reported", () => {
+    const calls: unknown[] = [];
+    const section = views.renderVoiceVolumeSettings(dnPanel() as never, { setVoiceVolume: () => {}, setDayNight: (p: unknown) => calls.push(p) } as never) as unknown as El;
+    const toggles = section.all().filter((e) => e.attributes.has("data-screen-off") || e.attributes.has("data-fan-off"));
+    expect(toggles.map((e) => (e.attributes.has("data-fan-off") ? "fan" : "screen"))).toEqual(["screen", "fan"]);
+    const fan = toggles[1]!;
+    expect(fan.attributes.get("aria-pressed")).toBe("false");
+    expect(section.textContent).toContain("夜間關閉 Pi 風扇");
+    expect(section.textContent).toContain("SoC 溫度達 75 °C 時照常轉，降到 65 °C 以下再關");
+    // 選項關著、沒有回報：不顯示狀態。
+    expect(section.all().some((e) => e.attributes.has("data-fan-status"))).toBe(false);
+    fan.click();
+    expect(calls).toEqual([{ fan_off: true }]);
+    const on = (fanStatus: unknown) => views.renderVoiceVolumeSettings(dnPanel({ prefs: { ...dnPanel().prefs, fan_off: true }, fan: fanStatus }) as never, { setDayNight: () => {} } as never) as unknown as El;
+    const status = (el: El) => el.all().find((e) => e.attributes.has("data-fan-status"))!;
+    expect(status(on(null)).textContent).toBe("還沒有收到 Pi 的風扇回報（需要 Pi 套件的 aios-fan），不知道風扇現在的狀態");
+    expect(status(on(null)).attributes.get("data-fan-status")).toBe("none");
+    expect(status(on({ terminal: "rpi4", state: "forced_off", temp_c: 52.4 })).textContent).toBe("夜間已關閉風扇（52 °C）");
+    expect(status(on({ terminal: "rpi4", state: "thermal", temp_c: 76.2 })).textContent).toBe("溫度過高，風扇照常轉動（76 °C）");
+    expect(status(on({ terminal: "rpi4", state: "auto", temp_c: null })).textContent).toBe("風扇由系統依溫度控制（溫度不明）");
+    expect(status(on({ terminal: "rpi4", state: "unavailable", temp_c: 50 })).textContent).toBe("這台 Pi 找不到可控制的風扇（gpio-fan），風扇維持原樣");
+    expect(on(null).all().find((e) => e.attributes.has("data-fan-off"))!.attributes.get("aria-pressed")).toBe("true");
+    const local = views.renderVoiceVolumeSettings(dnPanel({ shared: false }) as never, {} as never) as unknown as El;
+    expect(local.all().some((e) => e.attributes.has("data-fan-off"))).toBe(false);
   });
 
   it("every new string has an English catalog entry", () => {

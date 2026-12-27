@@ -26,7 +26,7 @@ import { dayNightReasonText, VOICE_VOLUME_TEXT } from "./voice-volume.ts";
 import { TERMINAL_WINDOW_TEXT, type WindowMode } from "../shared/terminal-window.ts";
 import { WAKE_THRESHOLD_OFFSETS, type WakePrefsPatch, type WakeSettingsView } from "../shared/wake.ts";
 import { VOICE_VOLUME_DEFAULT, VOICE_VOLUME_MAX, VOICE_VOLUME_MIN, type VoiceVolumeRequest } from "../shared/voice-volume.ts";
-import { brightOptions, darkOptions, DEFAULT_LUMA_THRESHOLDS, NIGHT_VOLUME_DEFAULT, type LumaThresholds, type DayNightDecision, type DayNightMode, type DayNightOverride, type DayNightPatch, type DayNightPrefs, type LightLevel } from "../shared/day-night.ts";
+import { brightOptions, darkOptions, DEFAULT_LUMA_THRESHOLDS, FAN_GUARD_HIGH_C, FAN_GUARD_LOW_C, type TerminalFanStatus, NIGHT_VOLUME_DEFAULT, type LumaThresholds, type DayNightDecision, type DayNightMode, type DayNightOverride, type DayNightPatch, type DayNightPrefs, type LightLevel } from "../shared/day-night.ts";
 import { frameStatsText, PERFORMANCE_PROFILES, PERFORMANCE_TEXT, rendererText, type FrameStats, type PerformanceProfile, type RendererReadout } from "./performance.ts";
 import { SEARCH_ERROR_TEXT, SEARCH_TEXT, type SearchPanel } from "./search-panel.ts";
 import { imageSrc } from "./api.ts";
@@ -450,6 +450,8 @@ export interface VoiceVolumePanelState {
   override?: DayNightOverride | null;
   /** DN-2：設定存在核心（Mac 與 Pi 共用）；false 時沒有手動切換按鈕。 */
   shared?: boolean;
+  /** FAN-1：Pi 的 aios-fan 最近回報的實際風扇狀態（沒有或太舊時 null）。 */
+  fan?: TerminalFanStatus | null;
 }
 
 export interface PerformancePanelState {
@@ -654,6 +656,12 @@ export function renderVoiceVolumeSettings(state: VoiceVolumePanelState, actions:
   screenButton.setAttribute("aria-label", t("{0}：{1}", t(VOICE_VOLUME_TEXT.screenOff), prefs.screen_off ? t("開") : t("關")));
   screenButton.setAttribute("data-screen-off", "");
   screenButton.disabled = !actions.setDayNight;
+  const fanButton = button(prefs.fan_off ? "開" : "關", () => actions.setDayNight?.({ fan_off: !prefs.fan_off }), prefs.fan_off ? "btn--primary" : "");
+  fanButton.setAttribute("aria-pressed", String(prefs.fan_off));
+  fanButton.setAttribute("aria-label", t("{0}：{1}", t(VOICE_VOLUME_TEXT.fanOff), prefs.fan_off ? t("開") : t("關")));
+  fanButton.setAttribute("data-fan-off", "");
+  fanButton.disabled = !actions.setDayNight;
+  const fanLine = fanStatusLine(prefs.fan_off, state.fan ?? null);
   const effectsButton = button(prefs.night_effects ? "開" : "關", () => actions.setDayNight?.({ night_effects: !prefs.night_effects }), prefs.night_effects ? "btn--primary" : "");
   effectsButton.setAttribute("aria-pressed", String(prefs.night_effects));
   effectsButton.setAttribute("aria-label", t("{0}：{1}", t(VOICE_VOLUME_TEXT.effects), prefs.night_effects ? t("開") : t("關")));
@@ -674,6 +682,18 @@ export function renderVoiceVolumeSettings(state: VoiceVolumePanelState, actions:
       h("li", { class: "pref" }, h("div", { class: "provider-text" }, h("strong", {}, t(VOICE_VOLUME_TEXT.camera)), h("span", { class: "muted small" }, t(VOICE_VOLUME_TEXT.cameraNote))), cameraButton),
       h("li", { class: "pref" }, h("div", { class: "provider-text" }, h("strong", {}, t(VOICE_VOLUME_TEXT.effects)), h("span", { class: "muted small" }, t(VOICE_VOLUME_TEXT.effectsNote))), effectsButton),
       state.shared && h("li", { class: "pref" }, h("div", { class: "provider-text" }, h("strong", {}, t(VOICE_VOLUME_TEXT.screenOff)), h("span", { class: "muted small" }, t(VOICE_VOLUME_TEXT.screenOffNote))), screenButton),
+      state.shared && h(
+        "li",
+        { class: "pref" },
+        h(
+          "div",
+          { class: "provider-text" },
+          h("strong", {}, t(VOICE_VOLUME_TEXT.fanOff)),
+          fanLine && h("span", { class: "small", "data-fan-status": state.fan?.state ?? "none", role: "status" }, fanLine),
+          h("span", { class: "muted small" }, t(VOICE_VOLUME_TEXT.fanOffNote, String(FAN_GUARD_HIGH_C), String(FAN_GUARD_LOW_C))),
+        ),
+        fanButton,
+      ),
     ),
     h("p", { class: "muted small", "data-light": "" }, lightLine(state)),
     state.thresholds && thresholdRows(state.thresholds, actions),
@@ -731,6 +751,18 @@ export function renderWakeThresholdSettings(wake: WakeSettingsView, actions: Vie
     thresholds && h("p", { class: "muted small", "data-wake-thresholds": "" }, t(WAKE_THRESHOLD_TEXT.current, thresholds)),
     h("p", { class: "muted small" }, t(WAKE_THRESHOLD_TEXT.note)),
   );
+}
+
+/**
+ * FAN-1：「夜間關閉 Pi 風扇」旁的實際狀態，只照 aios-fan 的回報寫（沒有回報時不說風扇關了）。
+ * 選項關著又沒有回報時不顯示（null）。
+ */
+export function fanStatusLine(fanOff: boolean, fan: TerminalFanStatus | null): string | null {
+  const text = VOICE_VOLUME_TEXT.fanStatus;
+  if (!fan) return fanOff ? t(text.none) : null;
+  if (fan.state === "unavailable") return t(text.unavailable);
+  const temp = fan.temp_c === null ? t(text.unknownTemp) : `${Math.round(fan.temp_c)} °C`;
+  return t(text[fan.state], temp);
 }
 
 function dayNightLine(state: VoiceVolumePanelState): string {

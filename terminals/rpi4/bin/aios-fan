@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# FAN-1 (George 2026-12-27): turns the official Pi 4 Case Fan (GPIO14, dtoverlay=gpio-fan) off at night.
+# The Nous page on this Pi decides (night mode + "Turn off the Pi fan at night") and tells the core; this loop reads the
+# core through the SSH tunnel every 2 seconds and applies it, with a thermal guard: at 75 °C the fan runs again until the
+# SoC is below 65 °C. Day, the option off, an unreachable core, an unknown temperature or a stopped service all hand the
+# fan back to the kernel's own trip-point control. It never touches the fan unless it is holding it off.
+#
+# How: the gpio-fan driver is a thermal cooling device. While holding the fan off, this switches the fan's thermal zone
+# to the user_space governor (when the kernel offers it, so step_wise stops changing the fan) and writes cur_state 0.
+# Handing back restores the previous governor and writes the state the kernel's trip point asks for right now
+# (on when unsure). The governor never matters for the zone's critical trip, which the thermal core handles itself.
+#
+# Usage: aios-fan            run the loop (aios-fan.service)
+#        aios-fan --restore  hand the fan back to the kernel if this script was holding it (ExecStopPost)
+set -euo pipefail
+# shellcheck source-path=SCRIPTDIR
+# shellcheck source=../lib/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/common.sh"
+
+cdev="" zone="" bind="" max_state=1
+
+# Finds the gpio-fan cooling device, the thermal zone it is bound to and the binding (cdevN) inside that zone.
+detect_fan() {
+  local target z link
+  cdev="" zone="" bind=""
+  cdev="$(fan_cooling_device)" || return 1
+  max_state="$(head -c 8 "$cdev/max_state" 2>/dev/null || true)"
+  if ! [[ "$max_state" =~ ^[1-9][0-9]*$ ]]; then max_state=1; fi
+  target="$(readlink -f "$cdev")"
+  for z in "$AIOS_THERMAL_DIR"/thermal_zone*; do
+    for link in "$z"/cdev[0-9]*; do
+      [[ -L "$link" ]] || continue
+      if [[ "$(readlink -f "$link")" == "$target" ]]; then
+        zone="$z"
+        bind="${link##*/}"
+        return 0
+      fi
+    done
+  done
+  # Not bound (unexpected for gpio-fan): the first zone is the SoC on a Pi; hand-back then always means on.
+  [[ -d "$AIOS_THERMAL_DIR/thermal_zone0" ]] && zone="$AIOS_THERMAL_DIR/thermal_zone0"
+  return 0
+}
+
+int_file() {
+  local value
+  value="$(head -c 16 "$1" 2>/dev/null || true)"
+  value="${value//[[:space:]]/}"
+  [[ "$value" =~ ^-?[0-9]+$ ]] || return 1
+  printf '%s' "$value"
+}
+
+read_temp() {
+  [[ -n "$zone" ]] && int_file "$zone/temp" && return 0
+  int_file "$AIOS_THERMAL_DIR/thermal_zone0/temp"
+}
+
+# What the kernel's trip point asks for right now: max at or above the trip, 0 below trip - hysteresis, max otherwise.
+kernel_state() {
+  local temp idx trip hyst
+  temp="$(read_temp)" || { echo "$max_state"; return 0; }
+  if [[ -z "$bind" ]] || ! idx="$(int_file "$zone/${bind}_trip_point")" || ! trip="$(int_file "$zone/trip_point_${idx}_temp")"; then
+    echo "$max_state"
+    return 0
+  fi
+  hyst="$(int_file "$zone/trip_point_${idx}_hyst")" || hyst=0
+  if ((temp >= trip)); then echo "$max_state"
+  elif ((temp < trip - hyst)); then echo 0
+  else echo "$max_state"; fi
+}
+
+write_sysfs() { { printf '%s' "$2" >"$1"; } 2>/dev/null; }
+
+policy() { head -c 32 "$zone/policy" 2>/dev/null | tr -d '[:space:]'; }
+
+# Holds the fan off (re-asserted every pass: without user_space, step_wise may switch it on at its trip).
+# The marker says "aios-fan is holding the fan" and keeps the governor it replaced, for hand_back and --restore.
+force_off() {
+  local current
+  current="$(policy || true)"
+  if [[ -n "$zone" && -n "$current" && "$current" != user_space ]] && grep -qw user_space "$zone/available_policies" 2>/dev/null &&
+    write_sysfs "$zone/policy" user_space; then
+    mkdir -p "$(dirname "$AIOS_FAN_MARKER")"
+    printf '%s\n' "$current" >"$AIOS_FAN_MARKER"
+  elif [[ ! -f "$AIOS_FAN_MARKER" ]]; then
+    mkdir -p "$(dirname "$AIOS_FAN_MARKER")"
+    : >"$AIOS_FAN_MARKER"
+  fi
+  [[ "$(int_file "$cdev/cur_state" || true)" == 0 ]] || write_sysfs "$cdev/cur_state" 0 ||
+    t "無法寫入 $cdev/cur_state" "Could not write $cdev/cur_state" >&2
+}
+
+# Gives the fan back to the kernel: previous governor, then the state its trip point asks for (on when unsure).
+# An argument overrides that state (the thermal guard passes max_state: on now).
+hand_back() {
+  local want="${1:-}" saved="" restored=1 candidate
+  if [[ -f "$AIOS_FAN_MARKER" ]]; then
+    saved="$(head -c 32 "$AIOS_FAN_MARKER" | tr -d '[:space:]')"
+  fi
+  if [[ -n "$zone" && "$(policy || true)" == user_space ]]; then
+    restored=0
+    for candidate in "$saved" step_wise; do
+      [[ -n "$candidate" && "$candidate" != user_space ]] || continue
+      if write_sysfs "$zone/policy" "$candidate"; then
+        restored=1
+        break
+      fi
+    done
+  fi
+  # The kernel is not deciding while the governor is stuck on user_space: keep the fan on.
+  ((restored)) || want="$max_state"
+  [[ -n "$want" ]] || want="$(kernel_state)"
+  [[ -z "$cdev" ]] || write_sysfs "$cdev/cur_state" "$want" ||
+    t "無法寫入 $cdev/cur_state" "Could not write $cdev/cur_state" >&2
+  rm -f "$AIOS_FAN_MARKER"
+}
+
+if [[ "${1:-}" == --restore ]]; then
+  # ExecStopPost (also after a crash or SIGKILL): only acts if this script was holding the fan.
+  if [[ -f "$AIOS_FAN_MARKER" ]]; then
+    detect_fan || true
+    hand_back
+    t "風扇：交還系統依溫度控制" "Fan: handed back to the kernel's temperature control"
+  fi
+  exit 0
+elif [[ -n "${1:-}" ]]; then
+  die "用法：aios-fan [--restore]" "Usage: aios-fan [--restore]" 2
+fi
+
+load_config || die "$CONFIG_ERROR" "$CONFIG_ERROR" 2
+interval="${AIOS_FAN_INTERVAL:-2}"
+if ! [[ "$interval" =~ ^[1-9][0-9]*$ ]]; then
+  die "AIOS_FAN_INTERVAL 必須是正整數。" "AIOS_FAN_INTERVAL must be a positive integer." 2
+fi
+
+state=""
+note=""
+last_report=-100
+once="${AIOS_FAN_ONCE:-}"
+if [[ -z "$once" ]]; then
+  # Never leave the fan held off when this loop ends (ExecStopPost covers crashes and SIGKILL too).
+  trap 'if [[ -f "$AIOS_FAN_MARKER" ]]; then hand_back; fi' EXIT
+  trap 'exit 143' TERM INT
+fi
+
+temp_text() {
+  [[ -n "$1" ]] || return 0
+  awk -v m="$1" 'BEGIN { printf " (%.1f °C)", m / 1000 }'
+}
+
+report() {
+  local temp_c=null
+  [[ -n "$2" ]] && temp_c="$(awk -v m="$2" 'BEGIN { printf "%.1f", m / 1000 }')"
+  curl -fsS --max-time 3 -X POST -H 'content-type: application/json' \
+    --data "{\"terminal\":\"rpi4\",\"state\":\"$1\",\"temp_c\":$temp_c}" "$(core_url /api/terminal/fan)" >/dev/null 2>&1 || true
+}
+
+while :; do
+  temp="" next="" why=""
+  if ! detect_fan; then
+    next=unavailable
+    why="$(t "找不到 gpio-fan 冷卻裝置（/boot/firmware/config.txt 要有 dtoverlay=gpio-fan,gpiopin=14）；不控制風扇。" \
+      "No gpio-fan cooling device found (/boot/firmware/config.txt needs dtoverlay=gpio-fan,gpiopin=14); not controlling the fan.")"
+  elif [[ ! -w "$cdev/cur_state" ]]; then
+    next=unavailable
+    why="$(t "$cdev/cur_state 不能寫入（重新執行 install.sh 安裝 udev 規則，或重新開機）；不控制風扇。" \
+      "$cdev/cur_state is not writable (re-run install.sh for the udev rule, or reboot); not controlling the fan.")"
+  fi
+  temp="$(read_temp || true)"
+  if [[ -z "$next" ]]; then
+    body="$(curl -fsS --max-time 3 "$(core_url '/api/terminal/display?terminal=rpi4')" 2>/dev/null || true)"
+    want=auto
+    [[ "$body" == *'"fan":"off"'* ]] && want=off
+    next="$(fan_decide "$want" "$temp" "$state")"
+    case "$next" in
+      forced_off) force_off ;;
+      thermal) [[ "$state" == thermal ]] || hand_back "$max_state" ;;
+      auto) if [[ -f "$AIOS_FAN_MARKER" ]]; then hand_back; fi ;;
+    esac
+  fi
+  if [[ "$next" != "$state" || "$why" != "$note" ]]; then
+    case "$next" in
+      forced_off) t "風扇：夜間關閉$(temp_text "$temp")" "Fan: off for the night$(temp_text "$temp")" ;;
+      thermal) t "風扇：溫度達 $((FAN_GUARD_HIGH_MC / 1000)) °C，照常轉動$(temp_text "$temp")" "Fan: reached $((FAN_GUARD_HIGH_MC / 1000)) °C, running as usual$(temp_text "$temp")" ;;
+      auto) t "風扇：由系統依溫度控制$(temp_text "$temp")" "Fan: the kernel controls it by temperature$(temp_text "$temp")" ;;
+      unavailable) printf '%s\n' "$why" >&2 ;;
+    esac
+  fi
+  if [[ "$next" != "$state" ]] || ((SECONDS - last_report >= 10)) || [[ -n "$once" ]]; then
+    report "$next" "$temp"
+    last_report=$SECONDS
+  fi
+  state="$next"
+  note="$why"
+  [[ -z "$once" ]] || break
+  sleep "$interval"
+done
