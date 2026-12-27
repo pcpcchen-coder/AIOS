@@ -8,7 +8,7 @@
   "commit_sha": "",
   "status": "running",
   "started_at": "2026-12-27T22:33:37.071Z",
-  "updated_at": "2026-12-27T23:04:07.677Z",
+  "updated_at": "2026-12-27T23:09:37.318Z",
   "ended_at": null,
   "steps": [
     {
@@ -41,10 +41,10 @@
     {
       "id": "review",
       "title": "review",
-      "status": "running",
+      "status": "passed",
       "started_at": "2026-12-27T23:04:07.677Z",
-      "ended_at": null,
-      "note": "",
+      "ended_at": "2026-12-27T23:09:37.318Z",
+      "note": "Review of 86851d8: 6 findings (marker written after policy switch, stale step_wise target on hand-back, 75 °C guard not holding fan, forced_off reported on write failure, hysteresis lost on restart, user_space side effects undocumented); fix round delegated",
       "evidence": []
     },
     {
@@ -99,6 +99,13 @@
       "step_id": "review",
       "status": "running",
       "note": ""
+    },
+    {
+      "at": "2026-12-27T23:09:37.318Z",
+      "type": "step_updated",
+      "step_id": "review",
+      "status": "passed",
+      "note": "Review of 86851d8: 6 findings (marker written after policy switch, stale step_wise target on hand-back, 75 °C guard not holding fan, forced_off reported on write failure, hysteresis lost on restart, user_space side effects undocumented); fix round delegated"
     }
   ],
   "provenance": "Agent self-reported"
