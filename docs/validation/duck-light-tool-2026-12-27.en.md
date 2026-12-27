@@ -12,7 +12,7 @@ Date: 2026-12-27, Asia/Taipei. Branch: `claude/duck-light` (based on main `d7435
 
 With the flag `NOUS_DUCK_LIGHT` on (default `off`, only `on` and `off` are accepted; also needs `NOUS_DUCK=on` and `duck` in the integration layer) there is one more tool, `app.duck.light`. Its only parameter is `on` and its effect is `reversible_write`. Conversations on any page can use it. On and off only, no brightness; Nous adds no limit on time of day, duration or number of uses.
 
-**Whether there is a lamp comes only from the duck**: a command is sent only when `hello.light` is present on this connection. The tool description ends with a sentence saying whether there is a lamp now and whether it is on or off, and `app.duck.status` gains `light` (`null` when there is no lamp). On or off comes from `state.light`; values from before a disconnect are not reused.
+**Whether there is a lamp comes only from the duck**: a command is sent only when `hello.light` is present on this connection. The tool description ends with a sentence saying whether there is a lamp now and whether it is on or off (or, when the duck is not connected, that this is not known), and `app.duck.status` gains `light` (`null` when there is no lamp). On or off comes from `state.light`; values from before a disconnect are not reused.
 
 | Case | Result | What to say |
 |---|---|---|

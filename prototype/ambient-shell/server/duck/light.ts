@@ -35,6 +35,7 @@ export const LIGHT_TEXT_EN: Record<keyof typeof LIGHT_TEXT, string> = {
 };
 
 const NOTE = {
+  offline: ["鴨子現在沒有連線，不知道身上有沒有燈：不要說自己有燈。", "The duck is not connected, so it is not known whether it has a lamp: do not claim to have one."],
   none: ["鴨子現在沒有回報身上有燈：不要說自己有燈。", "The duck does not report a lamp right now: do not claim to have one."],
   on: ["現在是開著。", "It is on now."],
   off: ["現在是關著。", "It is off now."],
@@ -72,11 +73,10 @@ export function lightView(s: Pick<LinkSnapshot, "connected" | "connectedAt" | "h
   return { status: light.status, on: state?.on ?? null, mock: light.status === "mock" || state?.mock === true };
 }
 
-/** 工具說明後面接的一句：現在有沒有燈、開著還是關著。沒有連線時不加。 */
+/** 工具說明後面接的一句：現在有沒有燈、開著還是關著；沒有連線時說不知道。 */
 export function lightNote(s: Parameters<typeof lightView>[0], locale: "zh-TW" | "en"): string {
-  if (!s.connected) return "";
   const v = lightView(s);
-  const keys: (keyof typeof NOTE)[] = !v ? ["none"] : [v.status === "unsupported" ? "broken" : v.on === null ? "unknown" : v.on ? "on" : "off", ...(v.mock ? (["mock"] as const) : [])];
+  const keys: (keyof typeof NOTE)[] = !s.connected ? ["offline"] : !v ? ["none"] : [v.status === "unsupported" ? "broken" : v.on === null ? "unknown" : v.on ? "on" : "off", ...(v.mock ? (["mock"] as const) : [])];
   return keys.map((k) => (locale === "en" ? ` ${NOTE[k][1]}` : NOTE[k][0])).join("");
 }
 

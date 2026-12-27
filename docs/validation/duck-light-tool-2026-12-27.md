@@ -12,7 +12,7 @@
 
 旗標 `NOUS_DUCK_LIGHT`（預設 `off`，只認得 `on`、`off`；另需 `NOUS_DUCK=on` 與整合層的 `duck`）打開時多一個工具 `app.duck.light`，參數只有 `on`，effect 是 `reversible_write`。任何頁面的對話都能用。只有開和關，沒有亮度；Nous 沒有加時段、時間長度或次數的限制。
 
-**有沒有燈只看鴨子回報**：這次連線的 `hello.light` 有帶才送指令。工具說明會接一句現在有沒有燈、開著還是關著，`app.duck.status` 也多 `light`（沒有燈是 `null`）。開或關看 `state.light`，斷線前的值不沿用。
+**有沒有燈只看鴨子回報**：這次連線的 `hello.light` 有帶才送指令。工具說明會接一句現在有沒有燈、開著還是關著（鴨子沒有連線時說不知道有沒有燈），`app.duck.status` 也多 `light`（沒有燈是 `null`）。開或關看 `state.light`，斷線前的值不沿用。
 
 | 情形 | 結果 | 說法 |
 |---|---|---|

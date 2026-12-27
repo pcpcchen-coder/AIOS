@@ -43,9 +43,9 @@ const snapshotOf = (light: Light, extra: Partial<LinkSnapshot> = {}): LinkSnapsh
   state: { mode: "standing", control_source: "none", capabilities: {}, faults: [], ...(light.state ? { light: light.state } : {}) } as unknown as StateMessage,
   ...extra,
 });
-const fakeLink = (light: Light, ack: Partial<AckMessage>): DuckLink => ({
+const fakeLink = (light: Light, ack: Partial<AckMessage>, outcome?: CommandOutcome): DuckLink => ({
   snapshot: () => snapshotOf(light),
-  sendCommand: async (): Promise<CommandOutcome> => ({ kind: "ack", ack: { status: "accepted", ...ack } as AckMessage, requestId: "req_00000001", sentSeq: 0, ackSeq: 0, rttMs: 1 }),
+  sendCommand: async (): Promise<CommandOutcome> => outcome ?? ({ kind: "ack", ack: { status: "accepted", ...ack } as AckMessage, requestId: "req_00000001", sentSeq: 0, ackSeq: 0, rttMs: 1 }),
 } as unknown as DuckLink);
 
 describe("旗標、工具表與規則", () => {
@@ -105,7 +105,7 @@ describe("有沒有燈、開或關，只看鴨子回報", () => {
     expect(note({ hello: { status: "unsupported" }, state: { on: null, mock: false } })).toContain("不能用");
     expect(note({ hello: { status: "mock" }, state: { on: true, mock: true } })).toContain("模擬");
     expect(note({ hello, state: { on: true, mock: false } }, { connectedAt: Date.now() + 1_000 })).toContain("不知道");
-    expect(note({ hello, state: { on: true, mock: false } }, { connected: false })).toBe("");
+    expect(note({ hello, state: { on: true, mock: false } }, { connected: false })).toBe("鴨子現在沒有連線，不知道身上有沒有燈：不要說自己有燈。");
     expect(lightView(snapshotOf({}))).toBeNull();
   });
 
@@ -149,6 +149,27 @@ describe("app.duck.light 的結果", () => {
     const result = await call(hub, true);
     expect(result).toMatchObject({ ok: false, status, data: { duck_reason: reason, cause } });
     expect(result.message).toContain(text);
+  });
+
+  it("不認得的拒絕原因走一般的拒絕說法", async () => {
+    const hub = await start({ light: { status: "mock" }, rejectWith: () => ({ reason: "expired" }) });
+    const result = await call(hub, true);
+    expect(result).toMatchObject({ ok: false, status: "refused", reason: "timeout", data: { duck_reason: "expired" } });
+    expect(result.message).toContain("鴨子拒絕了，沒有執行");
+  });
+
+  it.each([
+    ["refused", { status: "rejected", reason: "unsupported", cause: "light_disabled" }, undefined],
+    ["refused", { status: "rejected", reason: "expired" }, undefined],
+    ["failed", { status: "rejected", reason: "hardware_fault", cause: "light_write_failed" }, undefined],
+    ["unconfirmed", {}, undefined],
+    ["unknown", {}, { kind: "no_ack", requestId: "req_00000001", sentSeq: 0 }],
+    ["unknown", {}, { kind: "link_lost", requestId: "req_00000001", sentSeq: 0 }],
+  ] satisfies [string, Partial<AckMessage>, CommandOutcome | undefined][])("只有燈是模擬、結果是 %s：照樣標示（%j）", async (status, ack, outcome) => {
+    const result = await call(fakeLink({ hello: { status: "mock" } }, ack, outcome), true);
+    expect(result).toMatchObject({ ok: false, status, data: { mock: true } });
+    expect(result.message.startsWith("（模擬）")).toBe(true);
+    expect(audit).toMatchObject([{ status, mock: true }]);
   });
 
   it("沒有回覆、送出後斷線是 unknown；沒連線是 failed", async () => {
