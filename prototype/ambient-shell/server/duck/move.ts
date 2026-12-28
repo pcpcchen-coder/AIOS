@@ -24,7 +24,9 @@ export const MOVE_ACK_TIMEOUT_MS = MOVE_TTL_MS + 2_000;
 /** 等 walk_done：duckd 端最長是轉向 30 s 逾時加停穩 2 s（A 線 2026-12-24）。 */
 export const MOVE_DONE_TIMEOUT_MS = 35_000;
 
-export type MovePlan = { params: { distance_m: number } | { turn_deg: number } } | { refuse: string; data?: Record<string, unknown> };
+/** Nous 自己擋下、沒有送給鴨子的原因代碼（只進 log）。 */
+export type MoveBlock = "mixed" | "not_positive" | "cap_unknown" | "over_limit" | "not_supported";
+export type MovePlan = { params: { distance_m: number } | { turn_deg: number } } | { refuse: string; why: MoveBlock; data?: Record<string, unknown> };
 
 const cm = (m: number) => Math.round(m * 1000) / 10;
 
@@ -38,20 +40,46 @@ const FORMAT_MAX = { m: 2, deg: 360 };
 export function planMove(args: Record<string, unknown>, limits: MoveLimits | null): MovePlan {
   const direction = args.direction as MoveDirection;
   const straight = direction === "forward" || direction === "backward";
-  if (straight ? args.degrees !== undefined : args.distance_cm !== undefined) return { refuse: DUCK_TEXT.moveMixed };
+  if (straight ? args.degrees !== undefined : args.distance_cm !== undefined) return { refuse: DUCK_TEXT.moveMixed, why: "mixed" };
   if (straight) {
     const want = typeof args.distance_cm === "number" ? args.distance_cm : MOVE_DEFAULT_CM;
-    if (!(want > 0)) return { refuse: DUCK_TEXT.moveNotPositive };
-    if (!limits && want > FORMAT_MAX.m * 100) return { refuse: DUCK_TEXT.moveFarUnknown };
+    if (!(want > 0)) return { refuse: DUCK_TEXT.moveNotPositive, why: "not_positive" };
+    if (!limits && want > FORMAT_MAX.m * 100) return { refuse: DUCK_TEXT.moveFarUnknown, why: "cap_unknown" };
     const max = !limits ? Infinity : cm(direction === "forward" ? limits.forward_m : limits.backward_m);
-    if (want > max) return { refuse: DUCK_TEXT.moveTooFar, data: { requested_cm: want, limit_cm: max, direction } };
+    if (want > max) return { refuse: DUCK_TEXT.moveTooFar, why: "over_limit", data: { requested_cm: want, limit_cm: max, direction, limits: capsFor(limits!, true) } };
     return { params: { distance_m: (direction === "forward" ? 1 : -1) * Number((want / 100).toFixed(4)) } };
   }
   const want = typeof args.degrees === "number" ? args.degrees : MOVE_DEFAULT_TURN_DEG;
-  if (!(want > 0)) return { refuse: DUCK_TEXT.moveNotPositive };
-  if (!limits && want > FORMAT_MAX.deg) return { refuse: DUCK_TEXT.moveFarUnknown };
-  if (limits && want > limits.turn_deg) return { refuse: DUCK_TEXT.moveTurnTooFar, data: { requested_deg: want, limit_deg: limits.turn_deg, direction } };
+  if (!(want > 0)) return { refuse: DUCK_TEXT.moveNotPositive, why: "not_positive" };
+  if (!limits && want > FORMAT_MAX.deg) return { refuse: DUCK_TEXT.moveFarUnknown, why: "cap_unknown" };
+  if (limits && want > limits.turn_deg) return { refuse: DUCK_TEXT.moveTurnTooFar, why: "over_limit", data: { requested_deg: want, limit_deg: limits.turn_deg, direction } };
   return { params: { turn_deg: direction === "turn_left" ? want : -want } };
+}
+
+/** 給模型的上限：只帶和這次有關的（往前後給兩個方向的公分，轉身給度數），免得把往後的上限說成所有移動的上限。 */
+export function capsFor(limits: MoveLimits, straight: boolean): Record<string, number> {
+  return straight ? { forward_cm: cm(limits.forward_m), backward_cm: cm(limits.backward_m) } : { turn_deg: limits.turn_deg };
+}
+
+/** 被 Nous 自己擋下時的 log：代碼、方向和數值，沒有對話內容。 */
+export function moveBlockedLine(why: MoveBlock, args: Record<string, unknown>, data: Record<string, unknown> = {}): string {
+  const parts = [`direction=${(MOVE_DIRECTIONS as readonly unknown[]).includes(args.direction) ? String(args.direction) : "?"}`];
+  for (const key of ["distance_cm", "degrees"]) if (typeof args[key] === "number") parts.push(`${key}=${args[key]}`);
+  for (const key of ["limit_cm", "limit_deg"]) if (typeof data[key] === "number") parts.push(`${key}=${data[key]}`);
+  return `move 沒有送出 why=${why} ${parts.join(" ")}`;
+}
+
+/** cause 是 not_started 時，duckd 把方向感測器的精確代碼放在 detail（Open_Duck_Mini PR 559 的協定說明）。 */
+const NOT_STARTED_TEXT: Readonly<Record<string, string>> = {
+  imu_unavailable: DUCK_TEXT.moveImuUnavailable,
+  imu_bias_not_ready: DUCK_TEXT.moveImuBias,
+  imu_calibration_invalid: DUCK_TEXT.moveImuCalibration,
+};
+const notStartedCode = (ack: AckMessage): string | null => (ack.cause === "not_started" && ack.detail !== undefined && Object.hasOwn(NOT_STARTED_TEXT, ack.detail) ? ack.detail : null);
+
+/** 被鴨子拒絕時的 log：只有代碼。detail 是自由文字，只記上面認得的三個代碼。 */
+export function moveRejectedLine(ack: AckMessage): string {
+  return `move 被拒 duck_reason=${ack.reason ?? "internal"} cause=${ack.cause ?? "-"}${notStartedCode(ack) ? ` detail=${notStartedCode(ack)}` : ""}`;
 }
 
 const STOPPED_TEXT: Readonly<Record<string, string>> = {
@@ -69,6 +97,8 @@ const FAILED_TEXT: Readonly<Record<string, string>> = {
   fell: DUCK_TEXT.moveFailedFell,
   hardware_fault: DUCK_TEXT.moveFailedHardware,
   not_started: DUCK_TEXT.moveNotStarted,
+  tilt: DUCK_TEXT.moveFailedTilt,
+  tilt_unknown: DUCK_TEXT.moveFailedTiltUnknown,
 };
 
 /**
@@ -88,13 +118,23 @@ export function moveRejectText(ack: AckMessage): string | null {
     throttled: DUCK_TEXT.moveThrottled,
     head_not_engaged: DUCK_TEXT.moveHeadDown,
     not_started: DUCK_TEXT.moveNotStarted,
+    tilt: DUCK_TEXT.moveTilted,
+    tilt_unknown: DUCK_TEXT.moveTiltUnknown,
+    estop: DUCK_TEXT.moveEstop,
+    expired: DUCK_TEXT.moveExpired,
+    cancelled: DUCK_TEXT.moveCancelled,
   };
+  const imu = notStartedCode(ack);
+  if (imu) return NOT_STARTED_TEXT[imu]!;
   if (ack.cause !== undefined && Object.hasOwn(byCause, ack.cause)) return byCause[ack.cause]!;
   if (ack.reason === "busy_mission") return DUCK_TEXT.moveBusy;
   if (ack.reason === "not_present") return DUCK_TEXT.moveNotPresent;
   if (ack.reason === "voice_not_listening") return DUCK_TEXT.moveNotListening;
   if (ack.reason === "out_of_range") return DUCK_TEXT.moveOutOfRange;
   if (ack.reason === "unsupported") return DUCK_TEXT.moveNotSupported;
+  if (ack.reason === "estop_latched") return DUCK_TEXT.moveEstop;
+  if (ack.reason === "expired") return DUCK_TEXT.moveExpired;
+  if (ack.reason === "cancelled") return DUCK_TEXT.moveCancelled;
   return null;
 }
 

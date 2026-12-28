@@ -5,9 +5,9 @@ import { toolResult, type IntegrationToolId, type ToolResult } from "../../../sh
 import type { AdapterCatalog, ExecutionContext, HealthReport, IntegrationAdapter, ToolDefinition } from "../contracts.ts";
 import { VOICE_DIRECTIONS, type AckMessage, type DuckMove, type PresenceState, type VoiceExpression, type VoiceSetting } from "../../../shared/duck-link.ts";
 import type { Locale } from "../../../shared/i18n.mjs";
-import { compactState, DUCK_TIMING, isMock, missionReadback, NAV_ACK_TIMEOUT_MS, navReadback, runDuckCommand, sendDuckPresence, stateReadback, type CommandSpec, type DuckTiming, type ReadbackContext, type ReadbackVerdict } from "../../duck/exec.ts";
+import { compactState, DUCK_TIMING, isMock, missionReadback, NAV_ACK_TIMEOUT_MS, navReadback, rejectedResult, runDuckCommand, sendDuckPresence, stateReadback, type CommandSpec, type DuckTiming, type ReadbackContext, type ReadbackVerdict } from "../../duck/exec.ts";
 import { DUCK_TEXT } from "../../duck/text.ts";
-import { MOVE_DEFAULT_CM, MOVE_DEFAULT_TURN_DEG, MOVE_ACK_TIMEOUT_MS, MOVE_DIRECTIONS, MOVE_TTL_MS, moveReadback, moveRejectText, planMove } from "../../duck/move.ts";
+import { capsFor, moveBlockedLine, moveRejectedLine, MOVE_DEFAULT_CM, MOVE_DEFAULT_TURN_DEG, MOVE_ACK_TIMEOUT_MS, MOVE_DIRECTIONS, MOVE_TTL_MS, moveReadback, moveRejectText, planMove } from "../../duck/move.ts";
 import { headBlock, headBlockText, HEAD_ENGAGE_WAIT_MS, LOOK_AMOUNT_DEG, LOOK_AMOUNTS, LOOK_DIRECTIONS, LOOK_PITCH_DEG, lookRejectCause, lookRejectText, lookResultReadback, lookTtlMs, planLook, waitHeadMovable } from "../../duck/look.ts";
 import type { DuckPlacesFile } from "../../duck/places.ts";
 import type { DuckMissionSpeech } from "../../duck/mission-speech.ts";
@@ -816,9 +816,13 @@ export class DuckAdapter implements IntegrationAdapter {
         const limits = snapshot.hello?.move_limits ?? null;
         // move_limits＝現在可以動；只有 look_relative＝這版鴨子認得 move，但開關關著或履帶沒開（送出去由 ack.cause 說是哪一種，
         // 整合線 2026-12-24）；兩個都沒有＝舊版，不送。沒連線時交給 runDuckCommand 回「沒有連線」。
-        if (snapshot.connected && !limits && snapshot.hello?.look_relative !== true) return { ...this.wrap("refused", DUCK_TEXT.moveNotSupported, snapshot, { duck_reason: "unsupported", sent: false }), reason: "unavailable" as const };
+        if (snapshot.connected && !limits && snapshot.hello?.look_relative !== true) {
+          this.log?.(`鴨子：${moveBlockedLine("not_supported", args)}`);
+          return { ...this.wrap("refused", DUCK_TEXT.moveNotSupported, snapshot, { duck_reason: "unsupported", sent: false }), reason: "unavailable" as const };
+        }
         const plan = planMove(args, limits);
         if ("refuse" in plan) {
+          this.log?.(`鴨子：${moveBlockedLine(plan.why, args, plan.data)}`);
           const refused = refuse(plan.refuse);
           return plan.data ? { ...refused, data: { ...(refused.data as Record<string, unknown>), ...plan.data } } : refused;
         }
@@ -831,8 +835,13 @@ export class DuckAdapter implements IntegrationAdapter {
           readback: moveReadback(plan.params),
           // 任務進行中由鴨子決定（手上的 state 可能舊 1 秒）；句子照使用者 2026-12-24 的決定。
           onRejected: (ack, snap) => {
+            this.log?.(`鴨子：${moveRejectedLine(ack)}`);
+            // 上限只在真的超過時才附：附在別的拒絕裡，模型會把「往後最多 20 公分」說成不能動的原因（使用者 2026-12-28 回報）。
+            const extra = { ...(ack.cause ? { cause: ack.cause } : {}), ...(ack.reason === "out_of_range" && limits ? { limits: capsFor(limits, "distance_m" in plan.params) } : {}) };
             const message = moveRejectText(ack);
-            return message ? { ...this.wrap("refused", message, snap, { duck_reason: ack.reason, ...(ack.cause ? { cause: ack.cause } : {}), ...(ack.detail ? { detail: ack.detail } : {}), ...(limits ? { limits: { forward_cm: Math.round(limits.forward_m * 100), backward_cm: Math.round(limits.backward_m * 100), turn_deg: limits.turn_deg } } : {}) }), reason: "unavailable" as const } : null;
+            if (message) return { ...this.wrap("refused", message, snap, { duck_reason: ack.reason, ...extra, ...(ack.detail ? { detail: ack.detail } : {}) }), reason: ack.reason === "expired" ? "timeout" as const : "unavailable" as const };
+            const general = rejectedResult(this.link, this.timing, ack);
+            return { ...general, data: { ...(general.data as Record<string, unknown>), ...extra } };
           },
         });
       }

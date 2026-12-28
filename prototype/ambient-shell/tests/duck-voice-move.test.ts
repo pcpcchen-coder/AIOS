@@ -222,6 +222,105 @@ describe("不該動的時候不送出", () => {
   });
 });
 
+describe("被拒絕時說真正的原因（使用者 2026-12-28 回報「說無法移動、又說上限 20 公分」）", () => {
+  it.each([
+    ["hardware_fault", "tilt_unknown", "方向感測器暫時沒讀到"],
+    ["fallen", "tilt", "傾斜"],
+    ["estop_latched", "estop", "緊急停止"],
+    ["expired", "expired", "已經過期"],
+    ["cancelled", "cancelled", "開始之前就被取消"],
+  ] as const)("%s／%s：有自己的句子，data 帶 cause，不帶上限", async (reason, cause, text) => {
+    await start({ rejectWith: (c) => (c.action === "move" ? { reason, cause } : null) });
+    const result = await move({ direction: "backward", distance_cm: 20 });
+    expect(result.status).toBe("refused");
+    expect(result.message).toContain(text);
+    expect(result.message).not.toContain("硬體故障");
+    expect(data(result)).toMatchObject({ duck_reason: reason, cause });
+    expect(data(result)).not.toHaveProperty("limits");
+  });
+
+  it("tilt_unknown 的句子：不叫人檢查接線、不說等一下就好", async () => {
+    await start({ rejectWith: (c) => (c.action === "move" ? { reason: "hardware_fault", cause: "tilt_unknown" } : null) });
+    const { message } = await move({ direction: "forward" });
+    expect(message).not.toMatch(/接線|接頭|等一下/);
+    expect(message).toContain("不要保證");
+  });
+
+  it.each([
+    ["imu_unavailable", "讀不到方向", " detail=imu_unavailable"],
+    ["imu_bias_not_ready", "零點還沒估好", " detail=imu_bias_not_ready"],
+    ["imu_calibration_invalid", "校正檔有問題", " detail=imu_calibration_invalid"],
+    ["not_ready", "履帶沒有開起來", ""],
+  ] as const)("not_started 的 detail 是 %s：說得出是方向感測器的哪一種；不認得的照原本的說法、不進 log", async (detail, text, logged) => {
+    const lines: string[] = [];
+    await start({ rejectWith: (c) => (c.action === "move" ? { reason: "hardware_fault", cause: "not_started", detail } : null) });
+    const adapter = new DuckAdapter(r!.hub, { timing: FAST, enableAllTools: true, log: (l) => lines.push(l) });
+    const result = await adapter.execute(DUCK_TOOL.move, { direction: "forward" }, ctx());
+    expect(result.message).toContain(text);
+    expect(result.message).not.toMatch(/接線|接頭/);
+    expect(data(result)).toMatchObject({ cause: "not_started", detail });
+    expect(lines[1]).toBe(`鴨子：move 被拒 duck_reason=hardware_fault cause=not_started${logged}`);
+  });
+
+  it("沒有專屬句子的原因：照一般說法，data 還是帶 cause、不帶上限", async () => {
+    await start({ rejectWith: (c) => (c.action === "move" ? { reason: "overheat", cause: "something_new" } : null) });
+    const result = await move({ direction: "forward" });
+    expect(result.message).toContain("過熱");
+    expect(data(result)).toMatchObject({ duck_reason: "overheat", cause: "something_new" });
+    expect(data(result)).not.toHaveProperty("limits");
+  });
+
+  it("鴨子說 out_of_range：附和這次有關的上限，數字照鴨子宣告的", async () => {
+    await start({ moveLimits: { ...LIMITS, forward_m: 0.4, backward_m: 0.15 }, reject: (c) => (c.action === "move" ? "out_of_range" : null) });
+    expect(data(await move({ direction: "backward", distance_cm: 10 })).limits).toEqual({ forward_cm: 40, backward_cm: 15 });
+    expect(data(await move({ direction: "turn_left", degrees: 90 })).limits).toEqual({ turn_deg: 180 });
+  });
+
+  it("Nous 自己擋的超過上限：往前往後分開說；轉身只說度數", async () => {
+    await start({ moveLimits: { ...LIMITS, forward_m: 0.4, backward_m: 0.15 } });
+    const back = await move({ direction: "backward", distance_cm: 30 });
+    expect(data(back)).toMatchObject({ limit_cm: 15, direction: "backward", limits: { forward_cm: 40, backward_cm: 15 } });
+    expect(back.message).toContain("往前一次最多 data.limits.forward_cm 公分、往後一次最多 data.limits.backward_cm 公分");
+    expect(back.message).not.toMatch(/\d/);
+    const turn = await move({ direction: "turn_right", degrees: 270 });
+    expect(data(turn)).toMatchObject({ limit_deg: 180 });
+    expect(data(turn)).not.toHaveProperty("limits");
+    expect(sent()).toHaveLength(0);
+  });
+
+  it.each([["tilt", "車身傾斜"], ["tilt_unknown", "方向感測器沒讀到"]] as const)("走到一半因為 %s 停下：說得出原因", async (reason, text) => {
+    await start({ moveOutcome: { result: "failed", reason } });
+    const result = await move({ direction: "forward" });
+    expect(result.status).toBe("failed");
+    expect(result.message).toContain(text);
+  });
+
+  it("log：鴨子拒絕記代碼；Nous 擋下記方向和數值；detail 的文字不記", async () => {
+    const lines: string[] = [];
+    await start({ rejectWith: (c) => (c.action === "move" ? { reason: "hardware_fault", cause: "tilt_unknown", detail: "不該進 log 的文字" } : null) });
+    const adapter = new DuckAdapter(r!.hub, { timing: FAST, enableAllTools: true, log: (l) => lines.push(l) });
+    await adapter.execute(DUCK_TOOL.move, { direction: "backward", distance_cm: 20 }, ctx());
+    await adapter.execute(DUCK_TOOL.move, { direction: "backward", distance_cm: 30 }, ctx());
+    await adapter.execute(DUCK_TOOL.move, { direction: "turn_left", degrees: 270 }, ctx());
+    await adapter.execute(DUCK_TOOL.move, { direction: "不該進 log 的文字", degrees: "不該進 log 的文字" }, ctx());
+    expect(lines.slice(0, 4)).toEqual([
+      '鴨子：送出 move {"distance_m":-0.2}',
+      "鴨子：move 被拒 duck_reason=hardware_fault cause=tilt_unknown",
+      "鴨子：move 沒有送出 why=over_limit direction=backward distance_cm=30 limit_cm=20",
+      "鴨子：move 沒有送出 why=over_limit direction=turn_left degrees=270 limit_deg=180",
+    ]);
+    expect(lines.join("\n")).not.toContain("不該進 log");
+  });
+
+  it("做完的移動：log 只有原本的送出那一行", async () => {
+    const lines: string[] = [];
+    await start();
+    const adapter = new DuckAdapter(r!.hub, { timing: FAST, enableAllTools: true, log: (l) => lines.push(l) });
+    expect((await adapter.execute(DUCK_TOOL.move, { direction: "forward", distance_cm: 10 }, ctx())).status).toBe("confirmed");
+    expect(lines).toEqual(['鴨子：送出 move {"distance_m":0.1}']);
+  });
+});
+
 describe("再往右一點（look more）", () => {
   const look = (args: Record<string, unknown>) => r!.adapter.execute(DUCK_TOOL.look, args, ctx());
 
@@ -263,5 +362,6 @@ describe("給模型的說明", () => {
     expect(tool.description).toContain("不要先複誦");
     expect(tool.description).toContain("不要自己改小");
     expect(DUCK_RULE).toContain("app__duck__move 只有 confirmed 才說做完了");
+    expect(DUCK_RULE).toContain("只有 message 說超過上限時才提上限");
   });
 });
