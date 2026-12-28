@@ -249,6 +249,8 @@ export interface StateMessage extends Base {
   light?: { on: boolean | null; mock: boolean };
   temperature_c?: { servo_max?: number; cpu?: number };
   tilt_deg?: number | null;
+  /** 現在能不能開始一次短距離移動，只供說明原因（2026-12-28）；沒帶＝不知道（舊的鴨子）。reason 不是列舉。 */
+  move?: { ready: boolean; reason?: string };
   mission?: { mission_id?: string; kind?: "go_to" | "find_person" | "return_home" | "follow_me"; phase?: string; progress?: number } | null;
   location?: { place?: string | null; localized?: boolean; uncertainty_m?: number | null; on_dock?: boolean | null } | null;
   link?: { lease_ok?: boolean; rtt_ms?: number | null };

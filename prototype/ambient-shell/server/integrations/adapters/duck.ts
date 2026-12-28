@@ -7,7 +7,7 @@ import { VOICE_DIRECTIONS, type AckMessage, type DuckMove, type PresenceState, t
 import type { Locale } from "../../../shared/i18n.mjs";
 import { compactState, DUCK_TIMING, isMock, missionReadback, NAV_ACK_TIMEOUT_MS, navReadback, rejectedResult, runDuckCommand, sendDuckPresence, stateReadback, type CommandSpec, type DuckTiming, type ReadbackContext, type ReadbackVerdict } from "../../duck/exec.ts";
 import { DUCK_TEXT } from "../../duck/text.ts";
-import { capsFor, moveBlockedLine, moveRejectedLine, MOVE_DEFAULT_CM, MOVE_DEFAULT_TURN_DEG, MOVE_ACK_TIMEOUT_MS, MOVE_DIRECTIONS, MOVE_TTL_MS, moveReadback, moveRejectText, planMove } from "../../duck/move.ts";
+import { capsFor, moveBlockedLine, moveRejectedLine, MOVE_DEFAULT_CM, MOVE_DEFAULT_TURN_DEG, MOVE_ACK_TIMEOUT_MS, MOVE_DIRECTIONS, MOVE_TTL_MS, moveReadback, moveReadyView, moveRejectText, planMove } from "../../duck/move.ts";
 import { headBlock, headBlockText, HEAD_ENGAGE_WAIT_MS, LOOK_AMOUNT_DEG, LOOK_AMOUNTS, LOOK_DIRECTIONS, LOOK_PITCH_DEG, lookRejectCause, lookRejectText, lookResultReadback, lookTtlMs, planLook, waitHeadMovable } from "../../duck/look.ts";
 import type { DuckPlacesFile } from "../../duck/places.ts";
 import type { DuckMissionSpeech } from "../../duck/mission-speech.ts";
@@ -79,8 +79,8 @@ const NEEDS = "鴨子要開機並連上 Nous。";
 const ALL_TOOLS: readonly ToolDefinition[] = [
   {
     id: DUCK_TOOL.status,
-    description: "查詢鴨子（會走路的機器人）的連線、模式、頭部角度、任務、位置與各項能力是否可用。能力標示 unsupported 的功能目前不能用；標示 mock 的是模擬。",
-    descriptionEn: "Read the duck robot's link, mode, head angles, mission, location and which capabilities are available. Capabilities marked unsupported cannot be used right now; mock means simulated.",
+    description: "查詢鴨子（會走路的機器人）的連線、模式、頭部角度、任務、位置與各項能力是否可用。能力標示 unsupported 的功能目前不能用；標示 mock 的是模擬。data.move 是身體現在能不能用履帶移動：ready 是 false 時照 say 說原因；沒有 data.move 就是不知道，不要說成不能動。這只用來回答狀態：使用者要求移動時不要因為它就不動，照樣呼叫移動的工具，以那次的結果為準。",
+    descriptionEn: "Read the duck robot's link, mode, head angles, mission, location and which capabilities are available. Capabilities marked unsupported cannot be used right now; mock means simulated. data.move says whether the body can move on its tracks right now: when ready is false, give the reason in say; without data.move it is unknown, so do not say it cannot move. This is only for answering about status: when the user asks for a move, do not hold back because of it; still call the movement tool and go by that result.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     effect: "read",
     enabled: true,
@@ -1038,20 +1038,24 @@ export class DuckAdapter implements IntegrationAdapter {
         ttlMs: 2_000,
         skipCapabilityCheck: true,
         ...base,
-        onRead: (_ack, snap) => ({
-          message: DUCK_TEXT.status,
-          data: {
-            duck: { software: snap.hello?.software ?? null, duck_id: snap.hello?.duck_id ?? null },
-            capabilities: Object.fromEntries(Object.entries(snap.state?.capabilities ?? snap.hello?.capabilities ?? {}).map(([k, v]) => [k, v?.status])),
-            gestures: snap.hello?.gestures ?? [],
-            expressions: snap.hello?.expressions ?? [],
-            // null＝鴨子沒有回報身上有燈。
-            ...(this.light ? { light: lightView(snap) } : {}),
-            link_rtt_ms: snap.rttMs,
-            // ack.data 不放進來：duckd 的 status 會回整份 state（和下面的 state 摘要重複），
-            // 加上去會讓 data 逼近 AIOS 的 4096 bytes 上限（對 duckd 實測 2750 bytes），超過就整個被丟掉。
-          },
-        }),
+        onRead: (_ack, snap) => {
+          const move = moveReadyView(snap.state?.move, snap.stateAt === null || Date.now() - snap.stateAt > this.timing.staleStateMs);
+          return {
+            message: DUCK_TEXT.status,
+            data: {
+              ...(move ? { move } : {}),
+              duck: { software: snap.hello?.software ?? null, duck_id: snap.hello?.duck_id ?? null },
+              capabilities: Object.fromEntries(Object.entries(snap.state?.capabilities ?? snap.hello?.capabilities ?? {}).map(([k, v]) => [k, v?.status])),
+              gestures: snap.hello?.gestures ?? [],
+              expressions: snap.hello?.expressions ?? [],
+              // null＝鴨子沒有回報身上有燈。
+              ...(this.light ? { light: lightView(snap) } : {}),
+              link_rtt_ms: snap.rttMs,
+              // ack.data 不放進來：duckd 的 status 會回整份 state（和下面的 state 摘要重複），
+              // 加上去會讓 data 逼近 AIOS 的 4096 bytes 上限（對 duckd 實測 2750 bytes），超過就整個被丟掉。
+            },
+          };
+        },
       },
       this.timing,
     );

@@ -1,4 +1,4 @@
-import type { AckMessage, EventMessage, MoveLimits } from "../../shared/duck-link.ts";
+import type { AckMessage, EventMessage, MoveLimits, StateMessage } from "../../shared/duck-link.ts";
 import type { ReadbackContext, ReadbackVerdict } from "./exec.ts";
 import { DUCK_TEXT } from "./text.ts";
 
@@ -67,6 +67,38 @@ export function moveBlockedLine(why: MoveBlock, args: Record<string, unknown>, d
   for (const key of ["distance_cm", "degrees"]) if (typeof args[key] === "number") parts.push(`${key}=${args[key]}`);
   for (const key of ["limit_cm", "limit_deg"]) if (typeof data[key] === "number") parts.push(`${key}=${data[key]}`);
   return `move 沒有送出 why=${why} ${parts.join(" ")}`;
+}
+
+type Say = { zh: string; en: string };
+/** state.move.reason → 現在為什麼不能移動。不是列舉：不認得的用 READY_UNKNOWN，不猜。 */
+const READY_SAY: Readonly<Record<string, Say>> = {
+  move_not_available: { zh: "履帶或停止口令的服務沒有開", en: "the tracks, or the service that hears the stop phrase, are not running" },
+  move_disabled: { zh: "鴨子設定頁的移動開關關著", en: "the movement switch in the duck's settings page is off" },
+  estop_latched: { zh: "鴨子在緊急停止狀態，要有人在旁邊解除", en: "the duck is in emergency stop and someone has to clear it at the duck" },
+  fallen: { zh: "鴨子回報跌倒了", en: "the duck reports that it has fallen" },
+  low_battery: { zh: "電量太低", en: "the battery is too low" },
+  overheat: { zh: "鴨子過熱", en: "the duck is overheated" },
+  hardware_fault: { zh: "鴨子回報硬體有問題", en: "the duck reports a hardware problem" },
+  head_not_engaged: { zh: "頭沒有出力或正在放下", en: "the head is not held up or is being put down" },
+  voltage_unknown: { zh: "讀不到電壓", en: "the voltage cannot be read" },
+  low_voltage: { zh: "電壓太低", en: "the voltage is too low" },
+  throttled: { zh: "鴨子的電腦供電不穩，或讀不到供電狀態", en: "the power to the duck's computer is unstable or cannot be read" },
+  tilt: { zh: "車身傾斜，或上次因為傾斜停車還沒解除", en: "the body is tilted, or an earlier stop because of tilt has not cleared" },
+  tilt_unknown: { zh: "方向感測器暫時沒讀到，不知道車身有沒有傾斜", en: "the heading sensor is not giving a reading, so it is unknown whether the body is tilted" },
+  imu_unavailable: { zh: "方向感測器讀不到方向", en: "the heading sensor is not giving a direction" },
+  imu_bias_not_ready: { zh: "方向感測器的零點還沒估好，要鴨子靜止不動才估得出來", en: "the heading sensor's zero point is not estimated yet, which needs the duck to be still" },
+  imu_calibration_invalid: { zh: "方向感測器的校正檔有問題", en: "the heading sensor's calibration file has a problem" },
+};
+
+/**
+ * 鴨子回報的「現在能不能移動」（state.move），只用在回答鴨子的狀態。**不拿來擋指令**：使用者要求移動時照樣送，以 ack 為準。
+ * null＝不知道（舊的鴨子沒帶，或 state 太舊）。
+ */
+export function moveReadyView(move: StateMessage["move"], stale: boolean): { ready: true } | { ready: false; reason: string | null; say: Say } | null {
+  if (!move || stale) return null;
+  if (move.ready) return { ready: true };
+  const why = move.reason !== undefined && Object.hasOwn(READY_SAY, move.reason) ? READY_SAY[move.reason]! : null;
+  return { ready: false, reason: move.reason ?? null, say: why ? { zh: `現在不能移動：${why.zh}。`, en: `It cannot move right now: ${why.en}.` } : { zh: "現在暫時不能移動。", en: "It cannot move for the moment." } };
 }
 
 /** cause 是 not_started 時，duckd 把方向感測器的精確代碼放在 detail（Open_Duck_Mini PR 559 的協定說明）。 */
