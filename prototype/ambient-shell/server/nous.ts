@@ -394,8 +394,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   const dockPlug = duckLink && config.duck.dockPlug ? startDockPlug({ configDir: config.configDir, link: duckLink, hub: { url: config.smarthomeUrl, token: config.smarthomeToken }, log: (line) => log(`鴨子：${line}`) }) : null;
   // DUCK-9：語音出發任務的結果。通話名冊只在 NOUS_DUCK 打開時建立並傳給兩條路徑；關閉時兩條路徑和之前一樣。
   const duckCalls = duckLink ? new CallDirectory() : null;
-  // ADR-0036：自主的影子模式（NOUS_DUCK_AUTONOMY=shadow 才建立）。只記錄想做什麼；只給 link 的唯讀部分，送不出指令。
-  const duckAutonomy = duckLink && duckCalls && config.duck.autonomy === "shadow" ? startAutonomyShadow({ configDir: config.configDir, link: { snapshot: () => duckLink.snapshot(), onState: (l) => duckLink.onState(l), onEvent: (l) => duckLink.onEvent(l) }, inCall: () => duckCalls.activeOnPage(config.duck.terminal) !== null, responses: codex, light: config.duck.light, log: (line) => log(`鴨子：${line}`) }) : null;
+  // ADR-0036：自主的影子模式（NOUS_DUCK_AUTONOMY=shadow 或新版 shadow2 才建立）。只記錄想做什麼；只給 link 的唯讀部分，送不出指令。
+  const duckAutonomy = duckLink && duckCalls && config.duck.autonomy !== "off" ? startAutonomyShadow({ configDir: config.configDir, ...(config.duck.autonomy === "shadow2" ? { v2: { page: config.duck.terminal, send: config.duck.autonomySend } } : {}), link: { snapshot: () => duckLink.snapshot(), onState: (l) => duckLink.onState(l), onEvent: (l) => duckLink.onEvent(l) }, inCall: () => duckCalls.activeOnPage(config.duck.terminal) !== null, responses: codex, light: config.duck.light, log: (line) => log(`鴨子：${line}`) }) : null;
   const duckPlaces = duckLink ? new DuckPlacesFile(config.configDir, isMoveText, (line) => log(line)) : null;
   // 編輯頁（/duck-places）：完整網址（含這次啟動的鑰匙）只寫進設定目錄的 0600 檔。
   const duckPlacesEditor = duckLink ? new DuckPlacesEditor({ dir: config.configDir, isText: isMoveText, link: duckLink }) : null;
@@ -409,7 +409,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   const duckSee = duckLink && config.duck.see ? new DuckSee({ link: duckLink, responses: codex, onStep: (step) => seeTiming?.see(step) }) : null;
   const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, ...(duckPlaces ? { duckPlaces } : {}), ...(duckMissions ? { duckMissions } : {}), ...(dockPlug ? { duckPower: dockPlug } : {}), ...(duckErrandTools ? { duckErrands: duckErrandTools } : {}), ...(duckSee ? { duckSee } : {}), ...(config.duck.light ? { duckLight: true } : {}) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
   // ADR-0036 階段 1：鴨子自己轉頭、換表情、做動作（NOUS_DUCK_AUTONOMY_ACT=on 才建立）。動作一律經整合層的 Dispatcher。
-  const duckAct = duckLink && duckCalls && config.duck.autonomyAct ? startAutonomyAct({ configDir: config.configDir, link: { snapshot: () => duckLink.snapshot(), onState: (l) => duckLink.onState(l), onEvent: (l) => duckLink.onEvent(l) }, inCall: () => duckCalls.anyActive(), responses: codex, tools: ail?.dispatcher ?? null, shadow: config.duck.autonomy === "shadow", light: config.duck.light, log: (line) => log(`鴨子：${line}`) }) : null;
+  const duckAct = duckLink && duckCalls && config.duck.autonomyAct ? startAutonomyAct({ configDir: config.configDir, link: { snapshot: () => duckLink.snapshot(), onState: (l) => duckLink.onState(l), onEvent: (l) => duckLink.onEvent(l) }, inCall: () => duckCalls.anyActive(), responses: codex, tools: ail?.dispatcher ?? null, shadow: config.duck.autonomy !== "off", light: config.duck.light, log: (line) => log(`鴨子：${line}`) }) : null;
   // PRO-2：CAL-1 有註冊時，認出行程擁有者（George）才說今天的行程（核心自己讀，不經模型）。
   const calendarReader = calendarReaderFrom(ail?.registry);
   const proactive = new ProactiveBriefing({ settings: proactiveSettings, log: new ProactiveDailyLog({ dir: config.configDir, log }), weather, calendar: calendarReader, logLine: log });
@@ -654,11 +654,13 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
       // 鴨子終端開始新的一通：上一通念過的預約草稿作廢。
       if (event.kind === "started" && event.page === config.duck.terminal) duckErrandTools?.dropDraft();
       seeTiming?.call(event);
+      duckAutonomy?.call(event);
       duckBridge.observe(event);
     } } : {}),
     // DUCK-2：鴨子當語音終端。喚醒權杖的核對與鴨子終端頁面回報的語音狀態（→ presence，有真的 speaking）。
     ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: () => duckWakeSilence().seconds, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => {
       seeTiming?.phase(sessionId, phase);
+      duckAutonomy?.phase(sessionId, phase);
       duckErrandTools?.onPhase(phase);
       duckBridge.observe({ kind: "phase", sessionId, phase });
     }, onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }), ...(duckSpeaker ? { speaker: {
