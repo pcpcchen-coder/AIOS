@@ -100,6 +100,8 @@ export interface MockDuckOptions {
   /** 鴨子燈：hello 宣告 light，並收 light 指令。applied 可以換掉 ack 的 applied（測沒帶或不一致）。 */
   light?: { status: "available" | "degraded" | "unsupported" | "mock"; applied?: Record<string, unknown> };
   battery?: StateMessage["battery"];
+  /** state.move（合成值）；沒給就不帶，照舊的鴨子。 */
+  moveState?: StateMessage["move"];
   piPower?: StateMessage["pi_power"];
   log?: (line: string) => void;
 }
@@ -748,6 +750,7 @@ export class MockDuck {
       battery: this.options.battery ?? { source: "none", charging: null },
       ...(this.options.piPower ? { pi_power: this.options.piPower } : {}),
       ...(this.options.light ? { light: { on: this.lightOn, mock: true } } : {}),
+      ...(this.options.moveState ? { move: this.options.moveState } : {}),
       mission: this.mission,
       location: { place: this.place, localized: true, uncertainty_m: 0.2, on_dock: this.onDock },
       link: { lease_ok: this.leaseOk, rtt_ms: null },
