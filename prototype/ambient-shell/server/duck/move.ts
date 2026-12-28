@@ -69,9 +69,17 @@ export function moveBlockedLine(why: MoveBlock, args: Record<string, unknown>, d
   return `move 沒有送出 why=${why} ${parts.join(" ")}`;
 }
 
-/** 被鴨子拒絕時的 log：只有代碼。detail 是自由文字，不記。 */
+/** cause 是 not_started 時，duckd 把方向感測器的精確代碼放在 detail（Open_Duck_Mini PR 559 的協定說明）。 */
+const NOT_STARTED_TEXT: Readonly<Record<string, string>> = {
+  imu_unavailable: DUCK_TEXT.moveImuUnavailable,
+  imu_bias_not_ready: DUCK_TEXT.moveImuBias,
+  imu_calibration_invalid: DUCK_TEXT.moveImuCalibration,
+};
+const notStartedCode = (ack: AckMessage): string | null => (ack.cause === "not_started" && ack.detail !== undefined && Object.hasOwn(NOT_STARTED_TEXT, ack.detail) ? ack.detail : null);
+
+/** 被鴨子拒絕時的 log：只有代碼。detail 是自由文字，只記上面認得的三個代碼。 */
 export function moveRejectedLine(ack: AckMessage): string {
-  return `move 被拒 duck_reason=${ack.reason ?? "internal"} cause=${ack.cause ?? "-"}`;
+  return `move 被拒 duck_reason=${ack.reason ?? "internal"} cause=${ack.cause ?? "-"}${notStartedCode(ack) ? ` detail=${notStartedCode(ack)}` : ""}`;
 }
 
 const STOPPED_TEXT: Readonly<Record<string, string>> = {
@@ -116,6 +124,8 @@ export function moveRejectText(ack: AckMessage): string | null {
     expired: DUCK_TEXT.moveExpired,
     cancelled: DUCK_TEXT.moveCancelled,
   };
+  const imu = notStartedCode(ack);
+  if (imu) return NOT_STARTED_TEXT[imu]!;
   if (ack.cause !== undefined && Object.hasOwn(byCause, ack.cause)) return byCause[ack.cause]!;
   if (ack.reason === "busy_mission") return DUCK_TEXT.moveBusy;
   if (ack.reason === "not_present") return DUCK_TEXT.moveNotPresent;

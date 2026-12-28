@@ -457,7 +457,8 @@ export class MockDuck {
     const forced = this.options.reject?.(command);
     if (forced) return this.reject(forced, "forced by test scenario");
     const custom = this.options.rejectWith?.(command);
-    if (custom) return { ...this.reject(custom.reason, custom.detail), ...(custom.cause ? { cause: custom.cause } : {}) } as ReturnType<MockDuck["reject"]>;
+    // rejectWith 的 detail 原樣送出（和 duckd 一樣），才測得到靠 detail 分辨的原因。
+    if (custom) return { ...this.reject(custom.reason), ...(custom.detail ? { detail: custom.detail } : {}), ...(custom.cause ? { cause: custom.cause } : {}) } as ReturnType<MockDuck["reject"]>;
     const params = command.params ?? {};
     const action: DuckAction = command.action;
     for (const cap of capabilitiesFor(action, params)) {

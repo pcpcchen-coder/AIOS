@@ -246,6 +246,22 @@ describe("被拒絕時說真正的原因（使用者 2026-12-28 回報「說無�
     expect(message).toContain("不要保證");
   });
 
+  it.each([
+    ["imu_unavailable", "讀不到方向", " detail=imu_unavailable"],
+    ["imu_bias_not_ready", "零點還沒估好", " detail=imu_bias_not_ready"],
+    ["imu_calibration_invalid", "校正檔有問題", " detail=imu_calibration_invalid"],
+    ["not_ready", "履帶沒有開起來", ""],
+  ] as const)("not_started 的 detail 是 %s：說得出是方向感測器的哪一種；不認得的照原本的說法、不進 log", async (detail, text, logged) => {
+    const lines: string[] = [];
+    await start({ rejectWith: (c) => (c.action === "move" ? { reason: "hardware_fault", cause: "not_started", detail } : null) });
+    const adapter = new DuckAdapter(r!.hub, { timing: FAST, enableAllTools: true, log: (l) => lines.push(l) });
+    const result = await adapter.execute(DUCK_TOOL.move, { direction: "forward" }, ctx());
+    expect(result.message).toContain(text);
+    expect(result.message).not.toMatch(/接線|接頭/);
+    expect(data(result)).toMatchObject({ cause: "not_started", detail });
+    expect(lines[1]).toBe(`鴨子：move 被拒 duck_reason=hardware_fault cause=not_started${logged}`);
+  });
+
   it("沒有專屬句子的原因：照一般說法，data 還是帶 cause、不帶上限", async () => {
     await start({ rejectWith: (c) => (c.action === "move" ? { reason: "overheat", cause: "something_new" } : null) });
     const result = await move({ direction: "forward" });
