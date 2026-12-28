@@ -1,3 +1,4 @@
+import { SEND_ITEMS, type SendItem } from "./duck/autonomy/send-items.ts";
 import { DEFAULT_DUCK_TERMINAL, DEFAULT_DUCK_WAKE_SILENCE_S, DUCK_WAKE_SILENCE_MAX_S, DUCK_WAKE_SILENCE_MIN_S, isDuckWakeSilence } from "../shared/duck-terminal.ts";
 import { isTerminalId } from "../shared/terminal.ts";
 import { readFileSync } from "node:fs";
@@ -104,7 +105,7 @@ export interface Config {
    * DUCK-1：鴨子（Nous Duck，會動的終端）的 duck-link 端點（NOUS_DUCK=on，預設關閉）。關閉時不建立 hub、不掛 WebSocket 升級，
    * duck adapter 不註冊（就算列在 NOUS_AIL_SERVICES），工作階段的觀察點不接：行為和加入之前相同。
    */
-  duck: { enabled: boolean; /** DUCK-2：鴨子終端頁面的終端 ID（NOUS_DUCK_TERMINAL，預設 duck）。 */ terminal: string; /** 鴨子喚醒後等使用者開口幾秒（NOUS_DUCK_WAKE_SILENCE_S，預設 10）。 */ wakeSilenceS: number; /** ADR-0033：讀充電座智慧插座的功率、告訴鴨子有沒有在充電（NOUS_DUCK_DOCK_PLUG=on，預設關；NOUS_DUCK 沒開時沒有作用）。 */ dockPlug: boolean; /** ADR-0036：鴨子自己判斷要做什麼的影子模式（NOUS_DUCK_AUTONOMY=shadow，預設 off；NOUS_DUCK 沒開時沒有作用）。 */ autonomy: "off" | "shadow"; /** ADR-0036 階段 1：鴨子自己轉頭、換表情、做動作（NOUS_DUCK_AUTONOMY_ACT=on，預設關；和影子模式同時打開時只跑影子模式）。 */ autonomyAct: boolean; /** ADR-0035：叫人起床的預約（NOUS_DUCK_ERRANDS=on，預設關；NOUS_DUCK 沒開時沒有作用）。 */ errands: boolean; /** ADR-0036 §3.4：只播不收（NOUS_DUCK_SPEAK_ONLY=trial，預設 off；NOUS_DUCK 沒開時沒有作用）。trial 只開試播。 */ speakOnly: "off" | "trial"; /** ADR-0004：請鴨子拍一張、送雲端看圖（NOUS_DUCK_SEE，預設關）。 */ see: boolean; /** 開關鴨子身上的燈（NOUS_DUCK_LIGHT，預設關；NOUS_DUCK 沒開時沒有作用）。 */ light: boolean };
+  duck: { enabled: boolean; /** DUCK-2：鴨子終端頁面的終端 ID（NOUS_DUCK_TERMINAL，預設 duck）。 */ terminal: string; /** 鴨子喚醒後等使用者開口幾秒（NOUS_DUCK_WAKE_SILENCE_S，預設 10）。 */ wakeSilenceS: number; /** ADR-0033：讀充電座智慧插座的功率、告訴鴨子有沒有在充電（NOUS_DUCK_DOCK_PLUG=on，預設關；NOUS_DUCK 沒開時沒有作用）。 */ dockPlug: boolean; /** ADR-0036：鴨子自己判斷要做什麼的影子模式（NOUS_DUCK_AUTONOMY=shadow 或新版 shadow2，預設 off；NOUS_DUCK 沒開時沒有作用）。 */ autonomy: "off" | "shadow" | "shadow2"; /** 新版影子模式可以多送給模型的項目（NOUS_DUCK_AUTONOMY_SEND，預設都不送）。 */ autonomySend: readonly SendItem[]; /** ADR-0036 階段 1：鴨子自己轉頭、換表情、做動作（NOUS_DUCK_AUTONOMY_ACT=on，預設關；和影子模式同時打開時只跑影子模式）。 */ autonomyAct: boolean; /** ADR-0035：叫人起床的預約（NOUS_DUCK_ERRANDS=on，預設關；NOUS_DUCK 沒開時沒有作用）。 */ errands: boolean; /** ADR-0036 §3.4：只播不收（NOUS_DUCK_SPEAK_ONLY=trial，預設 off；NOUS_DUCK 沒開時沒有作用）。trial 只開試播。 */ speakOnly: "off" | "trial"; /** ADR-0004：請鴨子拍一張、送雲端看圖（NOUS_DUCK_SEE，預設關）。 */ see: boolean; /** 開關鴨子身上的燈（NOUS_DUCK_LIGHT，預設關；NOUS_DUCK 沒開時沒有作用）。 */ light: boolean };
 }
 
 /** OpenAI Realtime 的 mcp 工具設定；require_approval 預設 always，外部動作要在畫面上確認。 */
@@ -163,7 +164,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     smarthomeToken: env.SMARTHOME_TOKEN?.trim() || null,
     wake: (env.NOUS_WAKE ?? "off").trim().toLowerCase() === "on",
     ail: parseAil(env.NOUS_AIL, env.NOUS_AIL_SERVICES, env.NOUS_SPOTIFY_SOLOIST_PORT, env.NOUS_VCR, env.NOUS_CONFIG_DIR?.trim() || join(homedir(), ".config", "nous"), { self: env.NOUS_MAIL_SELF, gog: env.NOUS_GOG_PATH, account: env.NOUS_GOG_ACCOUNT, calendarTz: env.NOUS_CALENDAR_TZ }, { host: env.NOUS_LGTV_HOST, mac: env.NOUS_LGTV_MAC, broadcast: env.NOUS_LGTV_BROADCAST, youtubeKey: env.NOUS_YOUTUBE_API_KEY }),
-    duck: { enabled: (env.NOUS_DUCK ?? "off").trim().toLowerCase() === "on", terminal: parseDuckTerminal(env.NOUS_DUCK_TERMINAL), wakeSilenceS: parseDuckWakeSilence(env.NOUS_DUCK_WAKE_SILENCE_S), dockPlug: (env.NOUS_DUCK_DOCK_PLUG ?? "off").trim().toLowerCase() === "on", autonomy: parseDuckAutonomy(env.NOUS_DUCK_AUTONOMY), autonomyAct: parseDuckAutonomyAct(env.NOUS_DUCK_AUTONOMY_ACT), errands: (env.NOUS_DUCK_ERRANDS ?? "off").trim().toLowerCase() === "on", speakOnly: parseDuckSpeakOnly(env.NOUS_DUCK_SPEAK_ONLY), see: parseDuckSee(env.NOUS_DUCK_SEE), light: parseDuckLight(env.NOUS_DUCK_LIGHT) },
+    duck: { enabled: (env.NOUS_DUCK ?? "off").trim().toLowerCase() === "on", terminal: parseDuckTerminal(env.NOUS_DUCK_TERMINAL), wakeSilenceS: parseDuckWakeSilence(env.NOUS_DUCK_WAKE_SILENCE_S), dockPlug: (env.NOUS_DUCK_DOCK_PLUG ?? "off").trim().toLowerCase() === "on", autonomy: parseDuckAutonomy(env.NOUS_DUCK_AUTONOMY), autonomySend: parseDuckAutonomySend(env.NOUS_DUCK_AUTONOMY_SEND), autonomyAct: parseDuckAutonomyAct(env.NOUS_DUCK_AUTONOMY_ACT), errands: (env.NOUS_DUCK_ERRANDS ?? "off").trim().toLowerCase() === "on", speakOnly: parseDuckSpeakOnly(env.NOUS_DUCK_SPEAK_ONLY), see: parseDuckSee(env.NOUS_DUCK_SEE), light: parseDuckLight(env.NOUS_DUCK_LIGHT) },
     camera: {
       enabled: (env.NOUS_CAMERA ?? "off").trim().toLowerCase() === "on",
       label: env.NOUS_CAMERA_LABEL?.trim() || "CCB Camera",
@@ -328,11 +329,19 @@ export function parseDuckTerminal(value: string | undefined): string {
   return id;
 }
 
-/** ADR-0036 影子模式。只認得 off 與 shadow：其他值報錯，不要讓人以為已經打開。 */
-export function parseDuckAutonomy(value: string | undefined): "off" | "shadow" {
+/** ADR-0036 影子模式。只認得 off、shadow 與新版 shadow2：其他值報錯，不要讓人以為已經打開。 */
+export function parseDuckAutonomy(value: string | undefined): "off" | "shadow" | "shadow2" {
   const mode = value?.trim().toLowerCase() || "off";
-  if (mode !== "off" && mode !== "shadow") throw new Error(`NOUS_DUCK_AUTONOMY 只能是 off 或 shadow，收到 "${mode.slice(0, 20)}"`);
+  if (mode !== "off" && mode !== "shadow" && mode !== "shadow2") throw new Error(`NOUS_DUCK_AUTONOMY 只能是 off、shadow 或 shadow2，收到 "${mode.slice(0, 20)}"`);
   return mode;
+}
+
+/** 新版影子模式可以多送的項目，逗號分隔，預設都不送。這些會離開家裡：不認得的名稱報錯，不默默略過。 */
+export function parseDuckAutonomySend(value: string | undefined): readonly SendItem[] {
+  const names = (value ?? "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean);
+  const bad = names.find((n) => !(SEND_ITEMS as readonly string[]).includes(n));
+  if (bad !== undefined) throw new Error(`NOUS_DUCK_AUTONOMY_SEND 只能列 ${SEND_ITEMS.join("、")}，收到 "${bad.slice(0, 20)}"`);
+  return SEND_ITEMS.filter((i) => names.includes(i));
 }
 
 /** ADR-0036 階段 1「真的執行」。只認得 on 與 off：其他值報錯，不要讓人猜有沒有打開。 */

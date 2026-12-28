@@ -4,7 +4,7 @@
 /** shadow：只想不做（service.ts）。live：真的執行（act.ts）。 */
 export type AutonomyRun = "shadow" | "live";
 
-export type AutonomyTrigger = "battery_warn" | "battery_critical" | "charging_started" | "charging_stopped" | "mission_done" | "mission_failed" | "tick";
+export type AutonomyTrigger = "battery_warn" | "battery_critical" | "charging_started" | "charging_stopped" | "mission_done" | "mission_failed" | "talk_ended" | "long_quiet" | "tick";
 
 export type GateBlock =
   | "tick_shadow_only"
@@ -36,6 +36,8 @@ export interface GateInput {
   roundsToday: number;
   /** 最近想過的每一輪：時間與觸發。 */
   recent: readonly { at: number; trigger: AutonomyTrigger }[];
+  /** 一天最多幾輪；null 是不限（新版影子模式）。沒給就是 ROUNDS_PER_DAY。 */
+  perDay?: number | null;
 }
 
 export type GateResult = { pass: true } | { pass: false; reason: GateBlock };
@@ -92,9 +94,10 @@ export function gate(i: GateInput): GateResult {
   if (blocked) return no(blocked);
   if (i.busy) return no("busy");
   if (i.quotaLow) return no("quota");
-  if (i.roundsToday >= ROUNDS_PER_DAY) return no("daily_limit");
+  if (i.perDay !== null && i.roundsToday >= (i.perDay ?? ROUNDS_PER_DAY)) return no("daily_limit");
   if (i.trigger !== "tick") {
-    if (i.recent.some((r) => family(r.trigger) === family(i.trigger) && i.now - r.at < COOLDOWN_MS)) return no("cooldown");
+    // 對話結束不套冷卻：兩次對話各是各的事，次數由每小時的上限管。
+    if (i.trigger !== "talk_ended" && i.recent.some((r) => family(r.trigger) === family(i.trigger) && i.now - r.at < COOLDOWN_MS)) return no("cooldown");
     if (i.recent.filter((r) => r.trigger !== "tick" && i.now - r.at < HOUR_MS).length >= EVENTS_PER_HOUR) return no("hourly_limit");
   }
   return { pass: true };

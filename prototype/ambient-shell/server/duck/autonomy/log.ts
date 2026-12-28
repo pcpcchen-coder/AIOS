@@ -11,6 +11,8 @@ import type { ToolResult } from "../../../shared/integrations.ts";
 // 以後鴨子送來的人臉資料也不寫進這個檔。要加欄位先改 RECORD_KEYS。
 
 export const AUTONOMY_LOG_FILE = join("duck", "autonomy.jsonl");
+/** 新版影子模式（shadow2）用另一個檔，兩版的統計不混在一起。 */
+export const AUTONOMY_SHADOW2_LOG_FILE = join("duck", "autonomy-shadow2.jsonl");
 /** 真的執行（act.ts）用另一個檔，不混進影子模式的統計。 */
 export const AUTONOMY_ACT_LOG_FILE = join("duck", "autonomy-act.jsonl");
 export const AUTONOMY_KEEP_DAYS = 30;

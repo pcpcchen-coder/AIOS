@@ -333,8 +333,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "3bcdfc106b2e3d0a56115be8d8514c22c0096c9a62c73d580368e8463ae6e443",
-      "translationSha256": "06645cfd5544cc013e82db49345ea06463f73e4ac02b2f2047d922fbae2a660a"
+      "sourceSha256": "a8c9176c9eaef07a7e3f87a4dd090b99c54787cb2d57f7220b3454db6f913567",
+      "translationSha256": "78808024bf70333358b8876da7a04a84df2a4db257ca980b7b6a5b2b46226c07"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -566,6 +566,13 @@
       "translation": "docs/validation/duck-autonomy-shadow-2026-12-24.en.md",
       "sourceSha256": "53dce922f6135aefac16663c29c0151a9dffb5a69c4d1a989add19cf4a58540f",
       "translationSha256": "6301146bdc9b430d734865d20d9a9e7ff3699ef328797d73209bf942ce2781cc"
+    },
+    {
+      "source": "docs/validation/duck-autonomy-shadow2-2026-12-28.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-autonomy-shadow2-2026-12-28.en.md",
+      "sourceSha256": "dd6170ee98ae393f6c9a5f3d87a75457e922932067fba28928d8759bc6a0f946",
+      "translationSha256": "6c4894d222a230d0eb539912469d0eb90e872a7e6b9b206768f5ac6cc1c7a523"
     },
     {
       "source": "docs/validation/duck-battery-report-2026-12-24.md",
