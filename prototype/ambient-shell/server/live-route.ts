@@ -37,8 +37,11 @@ export const LIVE_TIMEOUTS_MS = {
   call: 30_000,
   /** 每次 sideband 連線嘗試（OpenClaw sideband.ts:16-21）。 */
   sidebandAttempt: 15_000,
-  /** 伺服器沒有給 expires_at 時的工作階段上限（OpenClaw session.ts:57）。 */
-  session: 30 * 60_000,
+  /**
+   * 我們自己的工作階段上限，最後一道保險；上游的 expires_at 較早時以它為準。原本沿用 OpenClaw session.ts:57 的 30 分鐘，
+   * 2026-12-29 放寬：每通上限最長可以設 60 分鐘，加核心的寬限 30 秒，再留 30 秒餘裕。上游實際讓一通講多久還沒有實測。
+   */
+  session: 61 * 60_000,
   /** 交辦超過這麼久而且真的有工具還在跑：說一次「還在處理」（真實事件，不是假進度）。 */
   progressNote: 10_000,
   /** 開始失敗改路徑時，嘗試掛斷剛建立的通話。 */
@@ -570,6 +573,7 @@ class LiveCall implements RouteCall, LiveCallPort {
       case "session.started":
         if (!this.started) {
           this.log?.(`即時語音（ChatGPT 方案）：已開始（${this.model}）`);
+          this.log?.(`即時語音（ChatGPT 方案）：上游時限 expires_in_s=${event.expires_at === null ? "none" : Math.round((event.expires_at - this.ctx.now()) / 1000)}`);
           this.started = true;
           this.ctx.emit({ kind: "started", expires_at: event.expires_at });
           this.memory?.started();

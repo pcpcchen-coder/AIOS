@@ -51,6 +51,8 @@ export interface MockDuckOptions {
   speechEmotions?: string[];
   /** 鴨子設定頁的「喚醒後等你開口」（hello.wake_silence_s）；沒給就不帶。型別故意放寬，測不合法的值。 */
   wakeSilenceS?: unknown;
+  /** 鴨子設定頁的每通上限（hello.max_call_s，秒）；沒給就不帶。型別故意放寬，測不合法的值。 */
+  maxCallS?: unknown;
   sounds?: string[];
   /** ADR-0034：hello.move_limits；沒給就不宣告，move 會被拒（照舊版 duckd）。 */
   moveLimits?: MoveLimits;
@@ -216,6 +218,11 @@ export class MockDuck {
   }
 
   /** 設定頁改了「喚醒後等你開口」就重送 hello。 */
+  setMaxCall(seconds: unknown): void {
+    this.options.maxCallS = seconds;
+    this.sendHello();
+  }
+
   setWakeSilence(seconds: unknown): void {
     this.options.wakeSilenceS = seconds;
     this.sendHello();
@@ -246,6 +253,7 @@ export class MockDuck {
       expressions: this.options.expressions ?? ["neutral", "happy", "curious", "sleepy"],
       ...(this.options.speechEmotions ? { speech_emotions: this.options.speechEmotions } : {}),
       ...(this.options.wakeSilenceS !== undefined ? { wake_silence_s: this.options.wakeSilenceS as number } : {}),
+      ...(this.options.maxCallS !== undefined ? { max_call_s: this.options.maxCallS as number } : {}),
       sounds: this.options.sounds ?? [],
       ...(this.options.dockPower ? { dock_power: true } : {}),
       ...(this.options.moveLimits ? { move_limits: this.options.moveLimits } : {}),

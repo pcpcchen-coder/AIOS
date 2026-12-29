@@ -108,6 +108,11 @@ export interface HelloMessage extends Base {
    * 放進鴨子終端頁面的 settings.duck.wake_silence_s；改了鴨子重送 hello，下一通喚醒就用新值。不合法時不用、記一行。
    */
   wake_silence_s?: number;
+  /**
+   * 每通對話最長幾秒（600～3600、60 的倍數；2026-12-29 加，選填，兩端都可以帶）。鴨子帶使用者在鴨子設定頁設的值；Nous 帶它對鴨子終端
+   * 的下一通會採用的值（回讀）。從下一通開始用，進行中的通話不變。鴨子沒帶：照 voice.json。
+   */
+  max_call_s?: number;
   /** ADR-0033：鴨子收 dock_power（充電座插座的讀值）。沒有這個欄位的鴨子不送（舊的 duckd 會回 rejected invalid）。 */
   dock_power?: boolean;
   /** ADR-0034：沒有這個欄位的鴨子不收 move。 */

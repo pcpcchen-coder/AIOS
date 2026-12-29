@@ -890,6 +890,15 @@ describe("PRO-2：calendar question on the live wire (fixture sideband)", () => 
 
 
 describe("greeting deviation metadata (fixture sideband)", () => {
+  it.each([[{ expires_at: Math.floor(Date.now() / 1000) + 3600 }, /上游時限 expires_in_s=(359\d|3600)$/], [{}, /上游時限 expires_in_s=none$/]])("logs the upstream time limit as a number only (%o)", async (session, line) => {
+    const logs: string[] = [];
+    const t = await setup({ log: (l) => logs.push(l) });
+    calls.push(await t.route.connect("v=0 offer", t.ctx));
+    const conn = await sideband!.next();
+    conn.send({ type: "session.started", session });
+    await vi.waitFor(() => expect(logs.some((l) => line.test(l))).toBe(true));
+  });
+
   it("logs an added assistant name without storing greeting text or names in the log", async () => {
     const logs: string[] = [];
     const t = await setup({ log: (line) => logs.push(line), greeting: () => ({ text: liveGreetingText("晚上好"), sentence: "晚上好" }) });

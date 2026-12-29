@@ -160,6 +160,12 @@ export interface RealtimeSessionsOptions {
   onGreetingStart?: () => void;
   /** 費用防護：每通上限（毫秒；voice.json 的 realtime_max_call_s，每次連上與 view() 時讀）。沒有時用預設 20 分鐘。 */
   maxCallMs?: () => number;
+  /**
+   * 這個頁面自己的每通上限（毫秒；目前只有鴨子終端，來自鴨子設定頁）；null＝照 maxCallMs。每通建立時讀一次，通話中不變。
+   */
+  pageCapMs?: (page: string) => number | null;
+  /** 一通結束，而它用的 pageCapMs 和現在的不同：要重推設定，頁面下一通才會拿到新值。 */
+  onPageCapStale?: () => void;
   /** 測試用：頁面停止報到多久後結束（預設 ALIVE_TIMEOUT_MS）。 */
   aliveTimeoutMs?: number;
   /**
@@ -297,6 +303,8 @@ interface VoiceSession {
   usage: VoiceUsage | null;
   /** 這通的上限（毫秒；連上時讀設定）。 */
   maxMs: number;
+  /** 建立這通時頁面自己的上限（pageCapMs）；整通不變。null＝照 maxCallMs（通話中改了也套用，和之前相同）。 */
+  pageCapMs: number | null;
 }
 
 /** WK-02：頁面的 no_voice／usage 比核心看到結束（closed）晚到時，多久內還可以補進同一筆費用紀錄。 */
@@ -598,6 +606,7 @@ export class RealtimeSessions {
   }
 
   private newSession(decision: Decision): VoiceSession {
+    const pageCapMs = this.options.pageCapMs?.(decision.page) ?? null;
     return {
       id: decision.id,
       route: decision.route,
@@ -620,7 +629,8 @@ export class RealtimeSessions {
       capTimer: null,
       aliveTimer: null,
       usage: null,
-      maxMs: this.maxCallMs(),
+      maxMs: pageCapMs ?? this.maxCallMs(),
+      pageCapMs,
     };
   }
 
@@ -629,19 +639,30 @@ export class RealtimeSessions {
     return typeof ms === "number" && Number.isFinite(ms) && ms > 0 ? ms : DEFAULT_VOICE_PREFS.realtime_max_call_s * 1000;
   }
 
+  /** 這通現在的上限：頁面自己的（固定），否則 voice.json 目前的值。 */
+  private capOf(session: VoiceSession): number {
+    return session.pageCapMs ?? this.maxCallMs();
+  }
+
+  /** 要給這個頁面的每通上限（毫秒）：有通話時是那一通的，沒有時是下一通會用的。頁面的 CallGuard 和核心因此用同一個值。 */
+  maxCallMsFor(page: string): number {
+    const session = [this.live, this.ga].find((s) => s && !s.closed && s.page === page);
+    return session ? this.capOf(session) : (this.options.pageCapMs?.(page) ?? this.maxCallMs());
+  }
+
   /**
    * 費用防護：連上之後開始核心的每通上限（比頁面多 CORE_CAP_GRACE_MS）。時間到時重讀設定：通話中把上限改長了，
    * 就照新的上限再等（頁面也照新的值）；改短了由頁面照新的值結束，核心仍照連上時的值當最後防線。
    */
   private armCap(session: VoiceSession): void {
     if (session.capTimer) clearTimeout(session.capTimer);
-    session.maxMs = this.maxCallMs();
+    session.maxMs = this.capOf(session);
     const since = session.connectedAt ?? this.now();
     const left = Math.max(0, since + session.maxMs + CORE_CAP_GRACE_MS - this.now());
     const timer = setTimeout(() => {
       session.capTimer = null;
       if (session.closed) return;
-      const max = this.maxCallMs();
+      const max = this.capOf(session);
       if (max > session.maxMs && since + max + CORE_CAP_GRACE_MS > this.now()) {
         this.armCap(session);
         return;
@@ -965,6 +986,7 @@ export class RealtimeSessions {
       pending.reject(new HostGone());
     }
     session.pendingHost.clear();
+    if (session.pageCapMs !== (this.options.pageCapMs?.(session.page) ?? null)) this.options.onPageCapStale?.();
   }
 
   /** F6 費用紀錄（WK-02）：沒有逐字稿與音訊；usage 只有 API key 路徑頁面回報的加總，費用一律 unknown。寫入失敗只記 log。 */

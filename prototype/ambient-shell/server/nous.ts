@@ -26,7 +26,7 @@ import { createPresenceBridge } from "./duck/session-bridge.ts";
 import { DuckWakeGate } from "./duck/wake-gate.ts";
 import { DuckSpeakOnly } from "./duck/speak-only.ts";
 import { DUCK_SPEAK_TRIAL_SENTENCE } from "../shared/duck-speak-only.ts";
-import { DUCK_WAKE_SILENCE_MAX_S, DUCK_WAKE_SILENCE_MIN_S, isDuckWakeSilence, resolveDuckWakeSilence } from "../shared/duck-terminal.ts";
+import { DUCK_MAX_CALL_MAX_S, DUCK_MAX_CALL_MIN_S, DUCK_MAX_CALL_STEP_S, DUCK_WAKE_SILENCE_MAX_S, DUCK_WAKE_SILENCE_MIN_S, isDuckMaxCall, isDuckWakeSilence, nextDuckMaxCall, resolveDuckWakeSilence } from "../shared/duck-terminal.ts";
 import { CameraSettingsStore } from "./camera-settings.ts";
 import { FaceTuningStore } from "./face-tuning-settings.ts";
 import { VoiceSettingsStore } from "./voice-settings.ts";
@@ -377,7 +377,18 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // 鴨子設定頁的「喚醒後等你開口」（hello.wake_silence_s）：以鴨子的為準；值變了就推給鴨子終端的頁面（下一通喚醒就用新值，
   // 進行中的通話不變）。回讀：Nous 自己的 hello 帶「現在在用的秒數」，和鴨子上次收到的不同就重送（鴨子設定頁靠它顯示已生效）。
   const duckWakeSilence = (): { seconds: number; source: "duck" | "config" } => resolveDuckWakeSilence(duckLink?.snapshot().hello?.wake_silence_s, config.duck.wakeSilenceS);
-  duckLink?.setHelloFields(() => ({ wake_silence_s: duckWakeSilence().seconds, ...(config.duck.errands ? { errands: {} } : {}) }));
+  // 鴨子設定頁的「一通對話最長多久」（hello.max_call_s）：只有鴨子終端的通話用，從下一通開始。記住最後一次報的值，duck-link 在通話中
+  // 斷線時不會退回 voice.json。只放記憶體：重啟後沒有進行中的通話，鴨子重新連上時會在 hello 再報一次。
+  let duckMaxCallS: number | null = null;
+  // 回讀：下一通會採用的值。voice.json 可以小於 600 秒（鴨子沒報時），那個值不在協定範圍內，就不帶。
+  const duckMaxCallReadback = (): number | undefined => {
+    const seconds = duckMaxCallS ?? voice.view().realtime_max_call_s;
+    return isDuckMaxCall(seconds) ? seconds : undefined;
+  };
+  duckLink?.setHelloFields(() => {
+    const maxCall = duckMaxCallReadback();
+    return { wake_silence_s: duckWakeSilence().seconds, ...(maxCall !== undefined ? { max_call_s: maxCall } : {}), ...(config.duck.errands ? { errands: {} } : {}) };
+  });
   let duckWakeSilenceSeen: number | null = null;
   duckLink?.onHello((hello) => {
     const raw = hello.wake_silence_s;
@@ -388,7 +399,16 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
       log(`鴨子：喚醒後等使用者開口 ${seconds} 秒（${source === "duck" ? "鴨子設定頁" : "NOUS_DUCK_WAKE_SILENCE_S 或預設"}）`);
       notify();
     }
-    if (duckLink.nousHello()?.wake_silence_s !== seconds) duckLink.resendHello();
+    const rawMaxCall = hello.max_call_s;
+    if (rawMaxCall !== undefined && !isDuckMaxCall(rawMaxCall)) log(`鴨子：hello 的 max_call_s 不採用 max_call_s=${Number(rawMaxCall)}（要 ${DUCK_MAX_CALL_MIN_S}～${DUCK_MAX_CALL_MAX_S}、${DUCK_MAX_CALL_STEP_S} 的倍數）`);
+    const maxCallS = nextDuckMaxCall(duckMaxCallS, rawMaxCall);
+    if (maxCallS !== duckMaxCallS) {
+      duckMaxCallS = maxCallS;
+      log(`鴨子：每通上限 ${maxCallS === null ? "照 voice.json" : `max_call_s=${maxCallS}（鴨子設定頁）`}，下一通開始用`);
+      notify();
+    }
+    const sent = duckLink.nousHello();
+    if (sent?.wake_silence_s !== seconds || sent?.max_call_s !== duckMaxCallReadback()) duckLink.resendHello();
   });
   // ADR-0033：充電座插座監看（NOUS_DUCK_DOCK_PLUG=on 才建立）。只讀插座，不開關；設備 ID 在本機 duck/dock-plug.json。
   const dockPlug = duckLink && config.duck.dockPlug ? startDockPlug({ configDir: config.configDir, link: duckLink, hub: { url: config.smarthomeUrl, token: config.smarthomeToken }, log: (line) => log(`鴨子：${line}`) }) : null;
@@ -483,7 +503,12 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     ...(duckCalls ? { calls: duckCalls } : {}),
   });
   const camera = new CameraSettingsStore({ base: config.camera, dir: config.configDir, onChange: () => notify(), log });
-  const voice = new VoiceSettingsStore({ dir: config.configDir, onChange: () => notify(), log });
+  const voice = new VoiceSettingsStore({ dir: config.configDir, onChange: () => {
+    notify();
+    // 鴨子沒報上限時，回讀的是 voice.json 的值：改了就重送。
+    const sent = duckLink?.nousHello();
+    if (sent && sent.max_call_s !== duckMaxCallReadback()) duckLink?.resendHello();
+  }, log });
   const faceTuning = new FaceTuningStore({ dir: config.configDir, onChange: () => notify(), log });
   // WK-01a：NOUS_WAKE=on 才建立喚醒偏好（wake.json）與核對引擎；關閉時完全不碰這兩樣，settings 與之前相同。
   const wakeRuntime = config.wake ? checkWakeRuntime(options.wakeRuntimeDir ?? null) : null;
@@ -657,7 +682,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
       duckBridge.observe(event);
     } } : {}),
     // DUCK-2：鴨子當語音終端。喚醒權杖的核對與鴨子終端頁面回報的語音狀態（→ presence，有真的 speaking）。
-    ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: () => duckWakeSilence().seconds, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => {
+    ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: () => duckWakeSilence().seconds, maxCallS: () => duckMaxCallS, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => {
       seeTiming?.phase(sessionId, phase);
       duckErrandTools?.onPhase(phase);
       duckBridge.observe({ kind: "phase", sessionId, phase });

@@ -39,6 +39,24 @@ export function duckWakeSilenceMs(view: { wake_silence_s?: unknown } | undefined
   return (isDuckWakeSilence(s) ? s : DEFAULT_DUCK_WAKE_SILENCE_S) * 1000;
 }
 
+/**
+ * 鴨子設定頁的「一通對話最長多久」（duck-link hello.max_call_s，選填；使用者 2026-12-29 要的 10～60 分鐘）。
+ * 合法值是 600～3600、60 的倍數；不合法時不採用，也不夾到邊界。只有鴨子終端的通話用它，其他頁面照 voice.json。
+ */
+export const DUCK_MAX_CALL_MIN_S = 600;
+export const DUCK_MAX_CALL_MAX_S = 3600;
+export const DUCK_MAX_CALL_STEP_S = 60;
+
+export function isDuckMaxCall(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= DUCK_MAX_CALL_MIN_S && value <= DUCK_MAX_CALL_MAX_S && value % DUCK_MAX_CALL_STEP_S === 0;
+}
+
+/** 收到鴨子的 hello 之後要記住的值：沒帶＝null（照 voice.json）；合法＝新值；不合法＝不採用，維持原本的。 */
+export function nextDuckMaxCall(previous: number | null, fromDuck: unknown): number | null {
+  if (fromDuck === undefined) return null;
+  return isDuckMaxCall(fromDuck) ? fromDuck : previous;
+}
+
 /** 頁面回報給核心的語音狀態（src/realtime.ts 的 RealtimePhase，不含 off：結束由核心自己知道）。 */
 export const DUCK_REPORT_PHASES = ["connecting", "listening", "hearing", "thinking", "speaking"] as const;
 export type DuckReportPhase = (typeof DUCK_REPORT_PHASES)[number];

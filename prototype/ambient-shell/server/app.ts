@@ -236,6 +236,8 @@ export interface AppOptions {
     terminal: string;
     /** 鴨子喚醒後等使用者開口幾秒（放進鴨子終端頁面的 settings.duck；每次產生設定時重讀，鴨子重送 hello 後由核心呼叫 notifySettings）。沒給時用 DEFAULT_DUCK_WAKE_SILENCE_S。 */
     wakeSilenceS?: () => number;
+    /** 鴨子設定頁的每通上限（秒）；null＝鴨子沒有報，照 voice.json。只用在鴨子終端的通話，從下一通開始。 */
+    maxCallS?: () => number | null;
     redeemWake(token: unknown, page: string): boolean;
     onPhase(sessionId: string, phase: DuckReportPhase): void;
     /** DUCK-3：Nous 說話時頁面量到的回話音量（RMS 0～1，不是麥克風）。 */
@@ -342,6 +344,13 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
         costLog: options.voiceCostLog,
         // 費用防護：每通上限讀 voice.json（每次連上時讀，選單列改了下一通生效；進行中的照它連上時的值）。
         maxCallMs: () => (options.voice?.view() ?? DEFAULT_VOICE_PREFS).realtime_max_call_s * 1000,
+        ...(options.duck ? {
+          pageCapMs: (page: string) => {
+            const seconds = page === options.duck!.terminal ? (options.duck!.maxCallS?.() ?? null) : null;
+            return seconds === null ? null : seconds * 1000;
+          },
+          onPageCapStale: () => notifyAll(),
+        } : {}),
         // PRO-1：看著說話或喚醒開始（會打招呼的通話）時先取天氣，招呼決策時已在快取裡。
         ...(options.proactive ? { onGreetingStart: () => options.proactive?.prefetch() } : {}),
         ...(options.voiceSessionObserver ? { onSessionEvent: options.voiceSessionObserver } : {}),
@@ -355,7 +364,9 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
       const live = sessions?.info();
       const cameraView = options.camera?.view();
       const camera = cameraView && cameraEnableStrict ? { ...cameraView, enable_via: "app" as const } : cameraView;
-      const voice = options.voice?.view() ?? DEFAULT_VOICE_PREFS;
+      const saved = options.voice?.view() ?? DEFAULT_VOICE_PREFS;
+      // 鴨子終端：每通上限用鴨子設定頁的值（通話中是那一通的值）；其他頁面照 voice.json。
+      const voice = options.duck && source === options.duck.terminal && sessions ? { ...saved, realtime_max_call_s: sessions.maxCallMsFor(source) / 1000 } : saved;
       return {
         ...options.settings.view(),
         ...(options.duck && source === options.duck.terminal ? { duck: { terminal: true as const, wake_silence_s: options.duck.wakeSilenceS?.() ?? DEFAULT_DUCK_WAKE_SILENCE_S } } : {}),
