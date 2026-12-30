@@ -99,6 +99,11 @@ export interface MockDuckOptions {
   photo?: (command: CommandMessage) => Record<string, unknown> | Record<string, unknown>[] | null;
   /** 鴨子燈：hello 宣告 light，並收 light 指令。applied 可以換掉 ack 的 applied（測沒帶或不一致）。 */
   light?: { status: "available" | "degraded" | "unsupported" | "mock"; applied?: Record<string, unknown> };
+  /**
+   * ADR-0040 投影：hello 宣告 projector，並收 show、show_off（照 protocol README；沒有真的畫面）。沒給就不宣告，指令回 invalid。
+   * result：ok（預設）、silent（不送 show_result）或失敗的 reason；off：normal、silent（不關）或 power_stuck；mock 可以設 false 測標示。
+   */
+  projector?: { status?: "available" | "degraded" | "unsupported" | "mock"; kinds?: string[]; icons?: string[]; card?: { title_chars: number; lines: number; line_chars: number }; expectS?: number; delayMs?: number; result?: string; off?: "normal" | "silent" | "power_stuck"; notReady?: string; mock?: boolean };
   battery?: StateMessage["battery"];
   piPower?: StateMessage["pi_power"];
   log?: (line: string) => void;
@@ -142,6 +147,9 @@ export class MockDuck {
   private presence: PresenceState = "idle";
   private expression = "neutral";
   private lightOn = false;
+  private projection: { on: boolean; kind: string | null; request_id: string | null; power_off_failed?: boolean } = { on: false, kind: null, request_id: null };
+  /** 還沒顯示的 show。 */
+  private preparing: string | null = null;
   private tracking: "none" | "face" | "sound" = "none";
   private readonly head: Record<HeadJoint, number> = { neck_pitch: 0, head_pitch: 0, head_yaw: 0, head_roll: 0 };
   private headMove: { from: Record<HeadJoint, number>; to: Record<HeadJoint, number>; startedAt: number; durationMs: number } | null = null;
@@ -253,6 +261,7 @@ export class MockDuck {
       ...(this.options.errands ? { errands: { max: 50 } } : {}),
       ...(this.options.photo ? { photo: true } : {}),
       ...(this.options.light ? { light: { status: this.options.light.status } } : {}),
+      ...(this.options.projector ? { projector: { status: this.options.projector.status ?? "mock", kinds: this.options.projector.kinds ?? ["card", "image", "test"], icons: this.options.projector.icons ?? ["info", "check"], card: this.options.projector.card ?? { title_chars: 16, lines: 4, line_chars: 24 } } } : {}),
     });
   }
 
@@ -645,11 +654,52 @@ export class MockDuck {
         if (!this.options.light) return this.reject("invalid", "light: not declared in hello");
         this.lightOn = params.on === true;
         return { status: "accepted", applied: this.options.light.applied ?? { on: this.lightOn } };
+      case "show":
+        return this.show(command.request_id, String(params.kind));
+      case "show_off":
+        return this.showOff();
       case "dock_power":
         if (this.options.dockPower) return { status: "accepted" };
         // 沒有宣告 dock_power 時照 duckd 批 2 之前的行為：不認得的指令過不了 schema，回 invalid。
         return this.reject("invalid", "dock_power: not declared in hello");
     }
+  }
+
+  private showResult(requestId: string, kind: string, reason?: string): void {
+    this.emitEvent("show_result", { request_id: requestId, ...(reason ? { reason } : {}), data: { ok: !reason, kind, mock: this.options.projector?.mock ?? true, hdmi: "connected", power: "unknown" } });
+  }
+
+  private show(requestId: string, kind: string): ReturnType<MockDuck["reject"]> {
+    const p = this.options.projector;
+    if (!p) return this.reject("invalid", "show: not declared in hello");
+    if (this.preparing) this.showResult(this.preparing, kind, "superseded");
+    this.preparing = requestId;
+    this.projection = { ...this.projection, on: true };
+    if (p.result !== "silent") this.later(p.delayMs ?? 200, () => {
+      if (this.preparing !== requestId) return;
+      this.preparing = null;
+      const failed = p.result && p.result !== "ok" ? p.result : undefined;
+      this.projection = failed ? { on: false, kind: null, request_id: null } : { on: true, kind, request_id: requestId };
+      this.showResult(requestId, kind, failed);
+      this.sendState();
+    });
+    return { status: "accepted", applied: { expect_s: p.expectS ?? 1 } };
+  }
+
+  private showOff(): ReturnType<MockDuck["reject"]> {
+    const p = this.options.projector;
+    if (!p) return this.reject("invalid", "show_off: not declared in hello");
+    if (!this.projection.on) return { status: "accepted", applied: { on: false } };
+    if (p.off !== "silent") this.later(200, () => {
+      const shown = this.projection.request_id;
+      const stuck = p.off === "power_stuck" ? { power_off_failed: true } : {};
+      if (this.preparing) this.showResult(this.preparing, "card", "cancelled");
+      this.preparing = null;
+      this.projection = { on: false, kind: null, request_id: null, ...stuck };
+      if (shown) this.emitEvent("show_ended", { request_id: shown, reason: "requested", data: stuck });
+      this.sendState();
+    });
+    return { status: "accepted" };
   }
 
   /** 測試用：把進行中任務的階段改成指定值並送 state（例如導航心跳的 preparing，不發事件）。 */
@@ -748,6 +798,7 @@ export class MockDuck {
       battery: this.options.battery ?? { source: "none", charging: null },
       ...(this.options.piPower ? { pi_power: this.options.piPower } : {}),
       ...(this.options.light ? { light: { on: this.lightOn, mock: true } } : {}),
+      ...(this.options.projector ? { projector: { ready: !this.options.projector.notReady, ...(this.options.projector.notReady ? { reason: this.options.projector.notReady } : {}), ...this.projection, hdmi: "connected", power: "unknown", mock: this.options.projector.mock ?? true } } : {}),
       mission: this.mission,
       location: { place: this.place, localized: true, uncertainty_m: 0.2, on_dock: this.onDock },
       link: { lease_ok: this.leaseOk, rtt_ms: null },

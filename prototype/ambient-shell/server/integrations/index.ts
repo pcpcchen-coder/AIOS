@@ -53,6 +53,8 @@ export interface AdapterDeps {
   duckSee?: Pick<DuckSee, "execute">;
   /** 鴨子身上的燈（NOUS_DUCK_LIGHT=on）。 */
   duckLight?: boolean;
+  /** 投影卡片與測試圖（NOUS_DUCK_SHOW=on）。 */
+  duckShow?: boolean;
 }
 
 /** 已審核的 Adapter（ID → 建立方式，只拿核心設定與既有模組）。回 null＝這次設定下不啟用（不註冊）。 */
@@ -66,7 +68,7 @@ export const KNOWN_ADAPTERS: Record<string, AdapterFactory> = {
       log("整合層：duck 需要 NOUS_DUCK=on（duck-link 端點），略過");
       return null;
     }
-    return new DuckAdapter(deps.duck, { log, ...(deps.duckTerminal ? { terminal: deps.duckTerminal } : {}), ...(deps.duckPlaces ? { places: deps.duckPlaces } : {}), ...(deps.duckMissions ? { missions: deps.duckMissions } : {}), ...(deps.duckPower ? { power: deps.duckPower } : {}), ...(deps.duckErrands ? { errands: deps.duckErrands } : {}), ...(deps.duckSee ? { see: deps.duckSee } : {}), ...(deps.duckLight ? { light: true } : {}) });
+    return new DuckAdapter(deps.duck, { log, ...(deps.duckTerminal ? { terminal: deps.duckTerminal } : {}), ...(deps.duckPlaces ? { places: deps.duckPlaces } : {}), ...(deps.duckMissions ? { missions: deps.duckMissions } : {}), ...(deps.duckPower ? { power: deps.duckPower } : {}), ...(deps.duckErrands ? { errands: deps.duckErrands } : {}), ...(deps.duckSee ? { see: deps.duckSee } : {}), ...(deps.duckLight ? { light: true } : {}), ...(deps.duckShow ? { show: true as const } : {}) });
   },
   // AIL-2：武陵居家電的 Facade（/api/home/* 改經整合層，行為不變）。中控沒設定時不註冊，/api/home/* 照原本的路徑回 409。
   home: (_config, log, deps) => {

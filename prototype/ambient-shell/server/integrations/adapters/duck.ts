@@ -14,6 +14,7 @@ import type { DuckMissionSpeech } from "../../duck/mission-speech.ts";
 import { errandToolDefinitions, type ErrandTools } from "../../duck/errand-tools.ts";
 import { seeToolDefinitions, type DuckSee } from "../../duck/see/see.ts";
 import { LIGHT_TEXT, LIGHT_TOOL, LIGHT_TTL_MS, lightNote, lightReadback, lightRejected, lightToolDefinition, lightView } from "../../duck/light.ts";
+import { projectorView, runShow, SHOW_OFF_TOOL, SHOW_TIMING, SHOW_TOOL, showNote, showToolDefinitions, type ShowTiming } from "../../duck/show.ts";
 import { DEFAULT_DUCK_TERMINAL } from "../../../shared/duck-terminal.ts";
 
 // DUCK-1：DuckAdapter，service = "duck"。把 app.duck.* 工具轉成 duck-link 指令，交給一隻會動的機器鴨（Nous Duck repo（pcpcchen-coder/Open_Duck_Mini））。
@@ -421,6 +422,8 @@ export interface DuckAdapterOptions {
   see?: Pick<DuckSee, "execute">;
   /** 鴨子身上的燈（NOUS_DUCK_LIGHT=on）。打開才多出 app.duck.light；一樣不在靜態總表。 */
   light?: boolean;
+  /** 投影（NOUS_DUCK_SHOW=on）。有給才多出 app.duck.show、app.duck.show_off；一樣不在靜態總表。時間只有測試會改。 */
+  show?: true | ShowTiming;
 }
 
 /** DUCK-4：具名動作的指令時效。具名動作可能有停留（例如抬頭停 2 秒再回正），比動作庫的動作長。 */
@@ -551,7 +554,8 @@ export class DuckAdapter implements IntegrationAdapter {
     this.timing = { ...DUCK_TIMING, ...options.timing };
     const terminal = options.terminal ?? DEFAULT_DUCK_TERMINAL;
     const tools = DUCK_TOOLS.map((tool) => (tool.pages ? { ...tool, pages: [terminal] } : tool));
-    this.definitions = [...(options.enableAllTools ? tools.map((tool) => ({ ...tool, enabled: true })) : tools), ...(options.errands ? errandToolDefinitions(terminal) : []), ...(options.see ? seeToolDefinitions(terminal) : []), ...(options.light ? [lightToolDefinition()] : [])];
+    this.definitions = [...(options.enableAllTools ? tools.map((tool) => ({ ...tool, enabled: true })) : tools), ...(options.errands ? errandToolDefinitions(terminal) : []), ...(options.see ? seeToolDefinitions(terminal) : []), ...(options.light ? [lightToolDefinition()] : []), ...(options.show ? showToolDefinitions(terminal) : [])];
+    this.show = options.show === true ? SHOW_TIMING : options.show;
     this.light = options.light === true;
     this.see = options.see;
     this.errands = options.errands;
@@ -585,6 +589,7 @@ export class DuckAdapter implements IntegrationAdapter {
   private readonly errands: DuckAdapterOptions["errands"];
   private readonly see: DuckAdapterOptions["see"];
   private readonly light: boolean;
+  private readonly show: ShowTiming | undefined;
 
   /** DUCK-9：go_to／return_home 拿到 mission_id 就交給任務紀錄追蹤（工具結果已經是失敗時，之後的事件不再講）。 */
   private trackMission(result: ToolResult, kind: "go_to" | "return_home", place: string | null): ToolResult {
@@ -606,6 +611,7 @@ export class DuckAdapter implements IntegrationAdapter {
     if (toolId === DUCK_TOOL.express) return this.describeExpress(locale);
     if (toolId === DUCK_TOOL.goTo) return this.describeGoTo(locale);
     if (toolId === LIGHT_TOOL && this.light) return `${this.baseDescription(LIGHT_TOOL, locale)}${lightNote(this.link.snapshot(), locale)}`;
+    if (toolId === SHOW_TOOL && this.show) return `${this.baseDescription(SHOW_TOOL, locale)}${showNote(this.link.snapshot(), locale)}`;
     if (toolId !== DUCK_TOOL.gesture) return undefined;
     const { shown: moves, skipped } = safeMoves(this.link.snapshot().hello?.moves ?? []);
     if (skipped !== this.loggedSkipped) {
@@ -763,7 +769,9 @@ export class DuckAdapter implements IntegrationAdapter {
     if (seen) return { ...this.wrap(seen.status, seen.message, this.link.snapshot(), seen.data), ...(seen.reason ? { reason: seen.reason } : {}) };
     const base = { signal: ctx.signal, requestId: ctx.requestId };
     const run = (spec: Omit<CommandSpec, "signal" | "requestId">, requestId?: string) => {
-      if (spec.action !== "presence") this.log?.(`鴨子：送出 ${spec.action}${spec.params ? ` ${JSON.stringify(spec.params).slice(0, 200)}` : ""}`);
+      // 投影的標題與內文不進 log（ADR-0040 §10）：只記種類。
+      const logged = spec.action === "show" ? { kind: spec.params?.kind } : spec.params;
+      if (spec.action !== "presence") this.log?.(`鴨子：送出 ${spec.action}${logged ? ` ${JSON.stringify(logged).slice(0, 200)}` : ""}`);
       return runDuckCommand(this.link, { ...spec, ...base, ...(requestId ? { requestId } : {}) }, this.timing);
     };
     const refuse = (message: string) => toolResult("refused", this.mock ? `${DUCK_TEXT.mockPrefix}${message}` : message, { reason: "invalid_arguments", data: { sent: false, ...(this.mock ? { mock: true } : {}) } });
@@ -981,6 +989,15 @@ export class DuckAdapter implements IntegrationAdapter {
       case LIGHT_TOOL:
         if (this.light) return this.switchLight(args.on === true, run);
         return toolResult("refused", DUCK_TEXT.notRegistered, { reason: "not_registered" });
+      case SHOW_TOOL:
+      case SHOW_OFF_TOOL:
+        if (!this.show) return toolResult("refused", DUCK_TEXT.notRegistered, { reason: "not_registered" });
+        return runShow(toolId, args, {
+          snapshot: () => this.link.snapshot(),
+          run,
+          wrap: (r) => ({ ...this.wrap(r.status, r.message, this.link.snapshot(), r.data), ...(r.reason ? { reason: r.reason } : {}) }),
+          timing: this.show,
+        });
       default:
         return toolResult("refused", DUCK_TEXT.notRegistered, { reason: "not_registered" });
     }
@@ -1047,6 +1064,8 @@ export class DuckAdapter implements IntegrationAdapter {
             expressions: snap.hello?.expressions ?? [],
             // null＝鴨子沒有回報身上有燈。
             ...(this.light ? { light: lightView(snap) } : {}),
+            // null＝鴨子沒有回報可以投影。
+            ...(this.show ? { projector: projectorView(snap) } : {}),
             link_rtt_ms: snap.rttMs,
             // ack.data 不放進來：duckd 的 status 會回整份 state（和下面的 state 摘要重複），
             // 加上去會讓 data 逼近 AIOS 的 4096 bytes 上限（對 duckd 實測 2750 bytes），超過就整個被丟掉。
