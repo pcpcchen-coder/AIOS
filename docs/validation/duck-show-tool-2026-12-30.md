@@ -4,7 +4,7 @@
 
 # 請鴨子把畫面投影在地面上
 
-日期：2026-12-30，Asia/Taipei。分支：`claude/duck-show`（基於 main `9d7c09d`）。協定照 Open_Duck_Mini `20c26448` 的「把畫面投影在地面上」段落，schema 與範例原樣複製，`protocol_version` 仍是 `0.1`。
+日期：2026-12-30，Asia/Taipei。分支：`claude/duck-show`（基於 main `9d7c09d`）。協定照 Open_Duck_Mini `ee17f3b0` 的「把畫面投影在地面上」段落，schema 與範例原樣複製，`protocol_version` 仍是 `0.1`。
 
 **投影機還沒接過，鴨子端也還沒接進 `duckd`。** 這是先備好的 Nous 端程式，預設關；合併與打開由使用者決定。
 
@@ -50,7 +50,7 @@
 
 - **`confirmed` 不代表光照到地上了**，沒有人知道，所以不能那樣說。
 - **電源沒關掉**（`power_off_failed`）：`show_off` 仍是 `confirmed`，因為畫面確實關了，但句子固定是「畫面關了，但投影機電源沒關掉」，`data` 也帶 `power_off_failed`。
-- **電池電壓偏低**（`low_battery`）：鴨子拒絕、還沒顯示就停下，都固定說「鴨子的電池電壓偏低，現在不能投影」，不說什麼時候會恢復。正在投時鴨子會自己關掉，Nous 不會主動說；使用者問起時，`app.duck.status` 的 `projector` 會帶 `reason: low_battery`。協定文字在 pcpcchen-coder/Open_Duck_Mini#573，寫這段時還沒合併。
+- **電池電壓偏低**（`low_battery`）：鴨子拒絕、還沒顯示就停下，都固定說「鴨子的電池電壓偏低，現在不能投影」，不說什麼時候會恢復。正在投時鴨子會自己關掉，Nous 不會主動說；使用者問起時，`app.duck.status` 的 `projector` 會帶 `reason: low_battery`。協定文字來自 pcpcchen-coder/Open_Duck_Mini#573。
 - **等待時間**：等 `ack` 最多 6.5 秒（比指令的 5 秒時效長）；之後照鴨子說的 `expect_s` 多等 5 秒，最多 48 秒。這些數字是設計值，沒有量過。
 - **模擬的投影機**：即使鴨子的其他部分是真的，結果與稽核紀錄也標示「（模擬）」。
 

@@ -4,7 +4,7 @@
 
 # Asking the duck to project a picture on the floor
 
-Date: 2026-12-30, Asia/Taipei. Branch: `claude/duck-show` (based on main `9d7c09d`). The protocol follows the "project a picture on the floor" section of Open_Duck_Mini `20c26448`; the schema and examples are copied unchanged and `protocol_version` stays `0.1`.
+Date: 2026-12-30, Asia/Taipei. Branch: `claude/duck-show` (based on main `9d7c09d`). The protocol follows the "project a picture on the floor" section of Open_Duck_Mini `ee17f3b0`; the schema and examples are copied unchanged and `protocol_version` stays `0.1`.
 
 **No projector has been connected yet, and the duck side is not wired into `duckd` yet.** This is Nous-side code prepared in advance and off by default; the user decides on merging and turning it on.
 
@@ -50,7 +50,7 @@ The same for both:
 
 - **`confirmed` does not mean that light reached the floor.** Nobody knows that, so it must not be said.
 - **Power did not switch off** (`power_off_failed`): `show_off` is still `confirmed`, because the picture really is off, but the sentence is always "the picture is off, but the projector's power did not switch off", and `data` carries `power_off_failed`.
-- **Low battery voltage** (`low_battery`): when the duck refuses, or stops before showing, the sentence is always "the duck's battery voltage is low, so it cannot project right now", without saying when it will recover. While projecting, the duck switches it off by itself and Nous does not bring it up; when the user asks, `projector` in `app.duck.status` carries `reason: low_battery`. The protocol text is in pcpcchen-coder/Open_Duck_Mini#573, not merged at the time of writing.
+- **Low battery voltage** (`low_battery`): when the duck refuses, or stops before showing, the sentence is always "the duck's battery voltage is low, so it cannot project right now", without saying when it will recover. While projecting, the duck switches it off by itself and Nous does not bring it up; when the user asks, `projector` in `app.duck.status` carries `reason: low_battery`. The protocol text comes from pcpcchen-coder/Open_Duck_Mini#573.
 - **Waiting**: up to 6.5 seconds for the `ack` (longer than the command's 5-second lifetime); then 5 seconds more than the `expect_s` given by the duck, up to 48 seconds. These are design values and have not been measured.
 - **A simulated projector**: the result and the audit entry are marked "（模擬）" (simulated), even when the rest of the duck is real.
 
