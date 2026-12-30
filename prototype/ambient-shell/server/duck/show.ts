@@ -54,6 +54,7 @@ export const SHOW_TEXT = {
   fontMissing: "鴨子沒有可以用的中文字型，投影不了。",
   hdmiDisconnected: "鴨子沒有偵測到投影機（HDMI 沒有裝置），投影不了。請使用者看一下投影機的線和電源。",
   hdmiUnknown: "鴨子讀不到 HDMI 的狀態，不知道有沒有接投影機，這次沒有投影。",
+  lowBattery: "鴨子的電池電壓偏低，現在不能投影。照實這樣說，不要說什麼時候會恢復。",
   screenUnavailable: "鴨子打不開畫面輸出，投影不了。",
   unknownCause: "投影不了，原因不明。照實這樣說，不要猜。",
   superseded: "這個畫面還沒顯示就被新的畫面取代了。",
@@ -85,6 +86,7 @@ export const SHOW_TEXT_EN: Record<Key, string> = {
   fontMissing: "The duck has no usable Chinese font, so it cannot project.",
   hdmiDisconnected: "The duck does not detect a projector (no device on HDMI), so it cannot project. Ask the user to check the projector's cable and power.",
   hdmiUnknown: "The duck cannot read the HDMI state, so it is not known whether a projector is connected; nothing was projected this time.",
+  lowBattery: "The duck's battery voltage is low, so it cannot project right now. Say exactly that; do not say when it will recover.",
   screenUnavailable: "The duck cannot open its screen output, so it cannot project.",
   unknownCause: "Projecting is not possible, for an unknown reason. Say exactly that; do not guess.",
   superseded: "This picture was replaced by a newer one before it was shown.",
@@ -103,6 +105,7 @@ const CAUSES: Record<string, { text: Key; reason?: ToolResultReason }> = {
   font_missing: { text: "fontMissing" },
   hdmi_disconnected: { text: "hdmiDisconnected" },
   hdmi_unknown: { text: "hdmiUnknown" },
+  low_battery: { text: "lowBattery" },
   screen_unavailable: { text: "screenUnavailable" },
   too_long: { text: "tooLong", reason: "invalid_arguments" },
   unsupported_char: { text: "unsupportedChar", reason: "invalid_arguments" },
@@ -120,6 +123,7 @@ const RESULTS: Record<string, Key> = {
   screen_unavailable: "screenUnavailable",
   screen_write_failed: "screenWriteFailed",
   hdmi_disconnected: "hdmiDisconnected",
+  low_battery: "lowBattery",
   timeout: "resultTimeout",
 };
 

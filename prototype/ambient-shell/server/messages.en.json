@@ -1193,6 +1193,7 @@
   "鴨子的程式正在結束，這次沒有投影。": "The duck's software is shutting down; nothing was projected this time.",
   "鴨子沒有裝畫圖用的套件，投影不了。": "The duck does not have the drawing package installed, so it cannot project.",
   "鴨子沒有可以用的中文字型，投影不了。": "The duck has no usable Chinese font, so it cannot project.",
+  "鴨子的電池電壓偏低，現在不能投影。照實這樣說，不要說什麼時候會恢復。": "The duck's battery voltage is low, so it cannot project right now. Say exactly that; do not say when it will recover.",
   "鴨子沒有偵測到投影機（HDMI 沒有裝置），投影不了。請使用者看一下投影機的線和電源。": "The duck does not detect a projector (no device on HDMI), so it cannot project. Ask the user to check the projector's cable and power.",
   "鴨子讀不到 HDMI 的狀態，不知道有沒有接投影機，這次沒有投影。": "The duck cannot read the HDMI state, so it is not known whether a projector is connected; nothing was projected this time.",
   "鴨子打不開畫面輸出，投影不了。": "The duck cannot open its screen output, so it cannot project.",

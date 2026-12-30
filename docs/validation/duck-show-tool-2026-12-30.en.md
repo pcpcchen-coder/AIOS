@@ -50,6 +50,7 @@ The same for both:
 
 - **`confirmed` does not mean that light reached the floor.** Nobody knows that, so it must not be said.
 - **Power did not switch off** (`power_off_failed`): `show_off` is still `confirmed`, because the picture really is off, but the sentence is always "the picture is off, but the projector's power did not switch off", and `data` carries `power_off_failed`.
+- **Low battery voltage** (`low_battery`): when the duck refuses, or stops before showing, the sentence is always "the duck's battery voltage is low, so it cannot project right now", without saying when it will recover. While projecting, the duck switches it off by itself and Nous does not bring it up; when the user asks, `projector` in `app.duck.status` carries `reason: low_battery`. The protocol text is in pcpcchen-coder/Open_Duck_Mini#573, not merged at the time of writing.
 - **Waiting**: up to 6.5 seconds for the `ack` (longer than the command's 5-second lifetime); then 5 seconds more than the `expect_s` given by the duck, up to 48 seconds. These are design values and have not been measured.
 - **A simulated projector**: the result and the audit entry are marked "（模擬）" (simulated), even when the rest of the duck is real.
 

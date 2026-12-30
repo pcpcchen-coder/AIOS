@@ -197,6 +197,7 @@ describe("能不能投、上限與圖示只看鴨子回報", () => {
     expect(projectorView(snapshotOf({}, { on: true, power_off_failed: true }, { connectedAt: Date.now() + 1_000 }))).toMatchObject({ on: null, ready: null });
     expect(projectorView(snapshotOf({}, { power_off_failed: true }))).toMatchObject({ power_off_failed: true });
     expect((await status(await start(null))).projector).toBeNull();
+    expect((await status(await start({ notReady: "low_battery" }))).projector).toMatchObject({ ready: false, reason: "low_battery", on: false });
   });
 });
 
@@ -215,7 +216,7 @@ describe("app.duck.show 的結果", () => {
 
   it.each([
     ["superseded", TEXT.superseded], ["cancelled", TEXT.cancelled], ["power_failed", TEXT.powerFailed], ["render_failed", TEXT.renderFailed], ["screen_unavailable", TEXT.screenUnavailable],
-    ["screen_write_failed", TEXT.screenWriteFailed], ["hdmi_disconnected", TEXT.hdmiDisconnected], ["timeout", TEXT.resultTimeout], ["something_new", TEXT.unknownCause],
+    ["screen_write_failed", TEXT.screenWriteFailed], ["hdmi_disconnected", TEXT.hdmiDisconnected], ["low_battery", TEXT.lowBattery], ["timeout", TEXT.resultTimeout], ["something_new", TEXT.unknownCause],
   ] as const)("show_result 失敗 %s → failed", async (reason, text) => {
     const result = await show(await start({ result: reason }));
     expect(result).toMatchObject({ ok: false, status: "failed", data: { show_reason: reason } });
@@ -266,7 +267,7 @@ describe("app.duck.show 的結果", () => {
 
   it.each([
     ["unsupported", "projector_disabled", TEXT.disabled, "unavailable"], ["unsupported", "projector_closed", TEXT.closed, "unavailable"], ["unsupported", "renderer_missing", TEXT.rendererMissing, "unavailable"],
-    ["unsupported", "font_missing", TEXT.fontMissing, "unavailable"], ["hardware_fault", "hdmi_disconnected", TEXT.hdmiDisconnected, "unavailable"], ["hardware_fault", "hdmi_unknown", TEXT.hdmiUnknown, "unavailable"],
+    ["unsupported", "font_missing", TEXT.fontMissing, "unavailable"], ["hardware_fault", "hdmi_disconnected", TEXT.hdmiDisconnected, "unavailable"], ["hardware_fault", "hdmi_unknown", TEXT.hdmiUnknown, "unavailable"], ["low_battery", "low_battery", TEXT.lowBattery, "unavailable"],
     ["hardware_fault", "screen_unavailable", TEXT.screenUnavailable, "unavailable"], ["invalid", "too_long", TEXT.tooLong, "invalid_arguments"], ["invalid", "unsupported_char", TEXT.unsupportedChar, "invalid_arguments"],
     ["invalid", "unknown_icon", TEXT.unknownIcon, "invalid_arguments"], ["invalid", "bad_content", TEXT.badContent, "invalid_arguments"], ["invalid", "constructor", TEXT.unknownCause, "unavailable"], ["internal", undefined, TEXT.unknownCause, "unavailable"],
   ] as const)("鴨子拒絕 %s／%s", async (reason, cause, text, aios) => {
