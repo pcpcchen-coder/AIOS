@@ -248,7 +248,7 @@ describe("app.duck.show 的結果", () => {
       const link = { ...fakeLink(snapshotOf(), { applied }), waitFor: async (_m: unknown, o: { timeoutMs: number }) => (waits.push(o.timeoutMs), "timeout") } as unknown as DuckLink;
       await call(link, SHOW_TOOL, { kind: "test" }, { show: SHOW_TIMING });
     }
-    expect(waits).toEqual([15_000, 48_000, 48_000, 48_000]);
+    expect(waits).toEqual([15_000, 53_000, 53_000, 53_000]);
   });
 
   it("收下後斷線或中止是 unconfirmed；沒等到 ack 是 unknown；沒連線是 failed", async () => {

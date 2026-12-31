@@ -51,7 +51,9 @@ The same for both:
 - **`confirmed` does not mean that light reached the floor.** Nobody knows that, so it must not be said.
 - **Power did not switch off** (`power_off_failed`): `show_off` is still `confirmed`, because the picture really is off, but the sentence is always "the picture is off, but the projector's power did not switch off", and `data` carries `power_off_failed`.
 - **Low battery voltage** (`low_battery`): when the duck refuses, or stops before showing, the sentence is always "the duck's battery voltage is low, so it cannot project right now", without saying when it will recover. While projecting, the duck switches it off by itself and Nous does not bring it up; when the user asks, `projector` in `app.duck.status` carries `reason: low_battery`. The protocol text comes from pcpcchen-coder/Open_Duck_Mini#573.
-- **Waiting**: up to 6.5 seconds for the `ack` (longer than the command's 5-second lifetime); then 5 seconds more than the `expect_s` given by the duck, up to 48 seconds. These are design values and have not been measured.
+- **Waiting**: up to 6.5 seconds for the `ack` (longer than the command's 5-second lifetime); then 5 seconds more than the `expect_s` given by the duck, up to 53 seconds. These are design values and have not been measured.
+  - Why 53 seconds: the duck's default `expect_s` will be 50 (pcpcchen-coder/Open_Duck_Mini#580, not merged when this was written on 2026-12-31; it is 40 today), plus 3 seconds of margin. With the 6.5 seconds for the `ack` that makes 59.5 seconds, within this tool's 60-second limit.
+  - Still not covered: when the projector was just switched off and is turned on again at once, `expect_s` can reach 58. If the result comes after 53 seconds, the tool first returns `unconfirmed` and says it may still be warming up.
 - **A simulated projector**: the result and the audit entry are marked "（模擬）" (simulated), even when the rest of the duck is real.
 
 ## Privacy
@@ -68,7 +70,7 @@ Level: **unit tests** against a mock duck and a fake link, with synthetic card t
 
 - Never run against the real `duckd`; there is no real projector.
 - Never tried by voice: whether the model picks the right tool, speaks up first and reports honestly.
-- What a voice conversation feels like during a wait of up to 48 seconds has not been tried.
+- What a voice conversation feels like during a wait of up to 53 seconds has not been tried.
 
 ## Before turning it on
 

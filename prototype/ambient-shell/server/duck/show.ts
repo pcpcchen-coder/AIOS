@@ -26,7 +26,7 @@ export interface ShowTiming {
   /** show_off 的 ack 之後等它關好。 */
   offMs: number;
 }
-export const SHOW_TIMING: ShowTiming = { ackMs: 6_500, maxWaitMs: 48_000, marginMs: 5_000, offMs: 10_000 };
+export const SHOW_TIMING: ShowTiming = { ackMs: 6_500, maxWaitMs: 53_000, marginMs: 5_000, offMs: 10_000 };
 export const SHOW_TIMEOUT_MS = 60_000;
 export const SHOW_OFF_TIMEOUT_MS = 20_000;
 if (SHOW_TIMING.ackMs + SHOW_TIMING.maxWaitMs >= SHOW_TIMEOUT_MS || SHOW_TIMING.ackMs + SHOW_TIMING.offMs >= SHOW_OFF_TIMEOUT_MS) throw new Error("app.duck.show 的時限太短");
