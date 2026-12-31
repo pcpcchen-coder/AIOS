@@ -21,6 +21,8 @@ export const DUCK_ACTIONS = [
   "photo",
   // 鴨子燈（2026-12-27）：只有開和關。
   "light",
+  // Open_Duck_Mini ADR-0040（2026-12-30）：把畫面投影在地面上。
+  "show", "show_off",
 ] as const;
 export type DuckAction = (typeof DUCK_ACTIONS)[number];
 
@@ -120,6 +122,8 @@ export interface HelloMessage extends Base {
   photo?: boolean;
   /** 鴨子身上有燈，而且功能開著。沒有這個欄位的鴨子不收 light。開放物件，之後可能多欄位。 */
   light?: { status: "available" | "degraded" | "unsupported" | "mock"; reason?: string };
+  /** ADR-0040：鴨子認得 show、show_off，而且投影功能開著。沒有這個欄位的鴨子不送。字數是 Unicode code point。 */
+  projector?: { status: CapabilityStatus; reason?: string; kinds: string[]; icons: string[]; card: { title_chars: number; lines: number; line_chars: number } };
 }
 
 /** ADR-0035：一張委託單（$defs/errand）。kind、state、source、reason 是開放的名稱，不認得的 state 要當成「不知道」。 */
@@ -247,6 +251,8 @@ export interface StateMessage extends Base {
   pi_power?: PiPower;
   /** 鴨子燈的 GPIO 輸出（null＝讀不到）；不代表燈真的亮了。 */
   light?: { on: boolean | null; mock: boolean };
+  /** ADR-0040：投影。kind、request_id 是正在顯示的那一個；ready 只供說明，能不能投以 ack 為準。 */
+  projector?: { ready: boolean; reason?: string; on: boolean; kind: string | null; request_id: string | null; hdmi: "connected" | "disconnected" | "unknown"; power: "on" | "off" | "unknown"; power_off_failed?: boolean; mock: boolean };
   temperature_c?: { servo_max?: number; cpu?: number };
   tilt_deg?: number | null;
   mission?: { mission_id?: string; kind?: "go_to" | "find_person" | "return_home" | "follow_me"; phase?: string; progress?: number } | null;
@@ -263,6 +269,7 @@ export const DUCK_EVENTS = [
   "wake_word", "docked", "undocked", "charging_started", "charging_stopped",
   "privacy_switch", "capability_changed",
   "errand_changed", "errand_unattended_changed",
+  "show_result", "show_ended",
 ] as const;
 export type DuckEventName = (typeof DUCK_EVENTS)[number];
 
