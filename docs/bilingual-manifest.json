@@ -333,8 +333,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "a09500c51476d2b5b9e045fb671855e05fca862e280e34a4afaa23e7b3fb621a",
-      "translationSha256": "f9ae2ab9a0dc296d140e5ebeed43876d008c7abb5806dec561c5d2394dec1cdb"
+      "sourceSha256": "c54a0cfc6020ff98a3160c1ee628a1f5254900565276e93fc64c92cb06600ec0",
+      "translationSha256": "e0619b8b3a2b546e5b59dffd30ee802df4194c0aa16eefce235ae3c04e753335"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -638,6 +638,13 @@
       "translationSha256": "d63f95fca8d858001f235cbd1edc32287d0bd3198a8b410cc7f2faf6447d149c"
     },
     {
+      "source": "docs/validation/duck-move-first-time-2027-01-01.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-move-first-time-2027-01-01.en.md",
+      "sourceSha256": "c8329cb9c534e9c95983046b5ddaaba47bb8356d08c76fb7debbe692159a92b1",
+      "translationSha256": "d5a9d6679e09aeef885ab90c7e5dc477518212a09a4a057223e3c79ec686220f"
+    },
+    {
       "source": "docs/validation/duck-move-reasons-2026-12-28.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-move-reasons-2026-12-28.en.md",
@@ -718,8 +725,8 @@
       "source": "docs/validation/duck-voice-move-2026-12-24.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-voice-move-2026-12-24.en.md",
-      "sourceSha256": "1ee3e4a5c3721c7fd80c8c7d6462142a56d374ab7070fecf9c54e75b8cdcff54",
-      "translationSha256": "796d27add963978dbadcf37096635454040cdffb84b29bb591465907ebf15321"
+      "sourceSha256": "ebe9376f2b75ff47f30eda1c95a2726e9dbebb105f017e30c1c2423b25e8fec9",
+      "translationSha256": "3d1fa1a1357b79b9fd7f466daa147f6cf3112737000348e8e2b98b3a3b3c2569"
     },
     {
       "source": "docs/validation/duck-voice-settings-2026-12-04.md",

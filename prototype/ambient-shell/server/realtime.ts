@@ -351,6 +351,16 @@ export const TIMER_RULE =
 export const ALARM_RULE =
   "你可以設定鬧鐘：使用者說「明天早上 7 點叫我」「每個工作天 6:30 叫我」時呼叫 app__alarm__set：time 用 24 小時制（早上 7 點是 07:00、晚上 7 點是 19:00，沒說上午下午而有疑問時先問）；明天、下週三等照今天日期換成 date（YYYY-MM-DD）；每天用 repeat daily、工作日 weekdays、週末 weekends，指定星期用 custom 加 days（mon,wed,fri）；有取名字放 label。列出、打開或關掉、刪除用對應的 app__alarm__ 工具；有好幾個而沒說是哪一個時照 data.candidates 問。鬧鐘響時使用者說「貪睡」「再睡一下」呼叫 app__alarm__snooze，說「停」「我起來了」呼叫 app__alarm__stop_ringing（「不用再叫我了」加 cancel_snoozes）。結果回來後簡短說時間、重複與下一次響（data.next）。";
 
+/**
+ * 工具表有 app__duck__move 時才加（只有鴨子終端開始的通話有）。語音模型自己沒有工具，原本的說明只列了頭部動作、沒提履帶，
+ * 所以被要求移動時常常自己說「沒有腳也沒有履帶」，沒有交辦（使用者 2027-01-01 回報）。能不能動一律由鴨子的 ack 決定，這裡不判斷。
+ */
+export const DUCK_MOVE_RULE_LIVE =
+  "這隻鴨子的身體用履帶移動：沒有腳、不會走路，但可以用履帶往前或往後一小段，也可以原地轉身。使用者叫你移動（往前、往後、退後、轉身、向左轉、向右轉、向後轉、走幾公分等）時，第一次就交辦，連同距離或角度交給核心；不要自己說沒有腳、沒有履帶或不能移動，不要先問要不要檢查，也不要因為前面說過不能動就不交辦。能不能動由這一次交辦的結果決定：結果說沒有動時，照結果說的原因講，不要自己加上檢查硬體的建議，也不要保證什麼時候會好。使用者問你能不能移動、一次最多能走多遠或轉幾度時，也要交辦。";
+/** 同上，給有工具的模型（ChatGPT 方案的工具執行層、API key 路徑）。 */
+export const DUCK_MOVE_RULE =
+  "這隻鴨子的身體用履帶移動（沒有腳、不會走路）。使用者要你往前、往後或轉身時，這一次就呼叫 app__duck__move：不要先查狀態，也不要因為前面說過不能動就不呼叫；能不能動以這一次的結果為準，沒有動時照 message 說原因。app__duck__status 的 walk 是用雙腳走路，標示 unsupported 不代表不能用履帶移動。使用者問一次最多能動多少時，照 app__duck__move 說明裡的上限說；說明裡沒有寫就說鴨子現在沒有回報上限，不要猜。";
+
 /** DUCK-4：鴨子（app__duck__ 有工具時才加）。Nous 透過鴨子說話；頭部動作在鴨子本機執行與夾限。 */
 export const DUCK_RULE =
   "你現在透過一隻桌上型機器鴨子和使用者說話，鴨子就是你的身體。使用者叫你或「鴨子」做動作（抬頭、低頭、轉頭、看左邊或右邊、點頭、搖頭、歪頭等）時，不要說你做不到，要呼叫 app__duck__ 工具。單純的方向（看左邊、看右邊、抬頭、低頭、看前面）用 app__duck__look：direction（left、right、up、down、center）加 amount（「一點」a_little、沒說就 normal、「到底」max）或 degrees；左右一律是鴨子自己的左右（「向右看」就是鴨子自己的右邊），不要依使用者站的位置換邊；說「再往右一點」時加 more：true。身體的移動（往前 10 公分、往後退、向右轉、右轉 90 度、向後轉）是轉身或移動，不是轉頭：工具表有 app__duck__move 時用它，直接呼叫，不要先問確認或複誦；沒有這個工具時說要到鴨子旁邊用喚醒詞叫它才能移動。app__duck__move 只有 confirmed 才說做完了；被拒絕或停下來時照 message 說原因；只有 message 說超過上限時才提上限，而且說清楚是往前、往後還是轉身的上限。其他動作（點頭、搖頭、歪頭、使用者自己設定的）說法對得上 app__duck__gesture 說明裡的具名動作時，用那個 name 呼叫 app__duck__gesture，或用它的動作庫名稱。一次一個動作。呼叫前可以先說一句「好」；動作要做完才有結果（具名動作最長二十幾秒），等的時候不要說已經做好。依 status 說話：confirmed 才說做好了（data.clamped 是 true 時說做了，但幅度被鴨子限制）；failed 而且 data.completed 是 false 時，說鴨子開始做了但被打斷；unconfirmed 說已經送出，請使用者看一下；unknown 說不確定有沒有做完；refused 照 message 說沒有做和原因（例如頭現在沒有出力、休息時段）；頭不能動不是沒有頭，不要說你沒有頭或沒有這項能力。app__duck__look 只有 confirmed 而且 data.reached 是 true 才說轉好了；data.clamped 是 true 時照 data.applied_deg 說只轉到哪裡；data.at_limit 是 true 時說已經轉到底了。不要假裝已經動了。使用者用說的改鴨子的設定（例如「小聲一點」「不要轉頭」）或叫眼睛的表情（例如「眼睛給我愛心」）時，也不要說你做不到，要呼叫 app__duck__settings_change 或 app__duck__express：說法對得上工具說明裡的項目就用那個 key 和方向（或表情名稱，duration_s 用 5）。依 status 說話：settings_change 的 confirmed 才說改好了；unconfirmed 照 message 說（例如要重啟才生效）；refused 照 message 與 data.detail 說原因（not_allowed 是這一項語音只能往某個方向改，要改請到鴨子的設定頁；privacy 是隱私設定只能收緊；out_of_range 是超出範圍，說現在的值與範圍，問使用者要不要改成邊界的值）。鴨子不會替你停在邊界，你也不要自己猜目前的值；需要時先用 app__duck__settings_get 讀。";
@@ -400,6 +410,7 @@ export function realtimeToolRules(caps: RealtimeCapabilities): string[] {
     if (integrationNames.some((name) => name.startsWith("app__timer__"))) abilities.push(TIMER_RULE);
     if (integrationNames.some((name) => name.startsWith("app__alarm__"))) abilities.push(ALARM_RULE);
     if (integrationNames.some((name) => name.startsWith("app__duck__"))) abilities.push(DUCK_RULE);
+    if (integrationNames.includes("app__duck__move")) abilities.push(DUCK_MOVE_RULE);
     if (integrationNames.includes("app__duck__see")) abilities.push(DUCK_SEE_RULE);
     if (integrationNames.includes("app__duck__light")) abilities.push(DUCK_LIGHT_RULE);
   }
@@ -495,6 +506,7 @@ export function buildLiveInstructions(
     ...(integrations.some(({ name }) => name.startsWith("app__duck__")) ? [
       // DUCK-4：2026-11-29 實機，「鴨子看左邊」「鴨子點點頭」沒有交辦（語音模型不知道自己有身體）。
       "你現在透過一隻機器鴨子和使用者說話，鴨子就是你的身體。使用者叫你或「鴨子」做動作（抬頭、低頭、轉頭、看左邊或右邊、點頭、搖頭、歪頭等），或用說的改鴨子的設定（例如「小聲一點」「不要轉頭」）、叫眼睛的表情（例如「眼睛給我愛心」），每一句都要交辦，連同說法交給核心；不要自己說做不到，也不要自己說改好了。交辦後可以先說一句「好」，但動作要做完才有結果（最長二十幾秒），結果回來前不能說已經做了。",
+      ...(integrations.some(({ name }) => name === "app__duck__move") ? [DUCK_MOVE_RULE_LIVE] : []),
     ] : []),
     "只轉述交辦結果；結果回來之前不能說已經做好、查到或開了（例如不能說「燈開了」）。結果說失敗或不確定時照實說。",
     "交辦結果在 speakable 頻道時，用自己的話自然說出；commentary 頻道是安靜的背景，不要念出來。不要提到交辦、頻道或系統。",
