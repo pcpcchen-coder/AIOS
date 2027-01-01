@@ -1,3 +1,4 @@
+import type { DuckReportPhase } from "../shared/duck-terminal.ts";
 import { translate, type Locale } from "../shared/i18n.mjs";
 import { randomUUID } from "node:crypto";
 import type { RealtimeBaseInfo } from "../shared/types.ts";
@@ -714,7 +715,7 @@ class LiveCall implements RouteCall, LiveCallPort {
     if (this.ended || this.revoked) return;
     /** F7：這一輪被手掌停止了。 */
     const quiet = () => turn <= this.quietThrough || this.quietTurns.has(turn);
-    const append = (result: { channel: "speakable"; text: string }) => {
+    const append = (result: { channel: "speakable" | "commentary"; text: string }) => {
       if (this.ended || this.revoked) return;
       // F7：停止回覆之後才回來的結果：改成 commentary（模型知道結果，但不念出）；不丟掉，交辦才有結果、下一輪問得到。
       const channel = quiet() ? "commentary" : result.channel;
@@ -813,6 +814,11 @@ class LiveCall implements RouteCall, LiveCallPort {
 
   private followUp(): CallFollowUp | null {
     return this.followUpFor?.(this.ctx.sessionId) ?? null;
+  }
+
+  /** DUCK-MEM-8：鴨子頁面回報的語音狀態。 */
+  pagePhase(phase: DuckReportPhase): void {
+    this.memory?.onPagePhase?.(phase, this.ctx.now());
   }
 
   /** 核心送出的一句話（session.context.append）。 */

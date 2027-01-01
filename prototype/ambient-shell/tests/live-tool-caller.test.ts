@@ -10,6 +10,9 @@ import {
   APPROVAL_WINDOW_MS,
   approvalGuard,
   buildCallerInstructions,
+  SCREENLESS_CALLER_MEMORY_RULE,
+  SCREENLESS_CALLER_RULE,
+  screenlessMemoryGuard,
   CALLER_LIMITS,
   DELEGATION_BUDGET_MS,
   liveCallerTools,
@@ -119,6 +122,51 @@ describe("tool registry and rules are the GA ones", () => {
     // 規則緊接在語言那一行之後，排在工具與交辦規則前面。
     const live = buildLiveInstructions([], new Date(), { mcp: [] }).split("\n");
     expect(live.indexOf(identity!)).toBe(live.findIndex((line) => line.startsWith("一律用繁體中文")) + 1);
+  });
+});
+
+// DUCK-MEM-8：使用者 2027-01-01 實測，鴨子叫他看畫面上的確認卡（鴨子沒有螢幕），還和核心的確認問句同時說話。
+describe("the duck has no screen", () => {
+  const now = new Date("2027-01-01T00:00:00Z");
+  const text = (memory: boolean, screenlessMemory?: boolean) => buildCallerInstructions({ ...CAPS, memory, ...(screenlessMemory === undefined ? {} : { screenlessMemory }) }, [], now);
+
+  it("memory and confirmation rules do not point at a screen; other pages keep the exact text", () => {
+    const duck = text(true, true);
+    expect(duck).not.toContain("由畫面確認卡");
+    expect(duck).not.toContain("按畫面上的確認卡");
+    expect(duck).toContain(SCREENLESS_CALLER_MEMORY_RULE);
+    expect(duck).toContain(SCREENLESS_CALLER_RULE);
+    expect(duck).toContain("先呼叫 recall_memory");
+    expect(text(false, true)).toContain(SCREENLESS_CALLER_RULE);
+    expect(text(false, true)).not.toContain("recall_memory");
+    expect(text(true, false)).toBe(text(true));
+    expect(text(true)).toContain("保存、更正與忘記記憶由畫面確認卡或使用者說出的確認詞處理");
+    expect(text(true)).not.toContain("沒有螢幕");
+  });
+
+  it("「請記住…」 and the confirmation phrase end quietly without running the model; everything else still runs", () => {
+    for (const said of ["請記住，我喜歡烏龍茶", "請記住我喜歡烏龍茶", "確認記住", "確認忘記", "把這件事記起來"]) expect(screenlessMemoryGuard(said), said).toMatchObject({ ok: true, channel: "commentary", tools: [] });
+    for (const said of ["你還記得我喜歡喝什麼嗎", "我喜歡喝什麼", "往前十公分", "忘記我喜歡烏龍茶", "你記得我什麼"]) expect(screenlessMemoryGuard(said), said).toBeNull();
+    const open = { open: true, resolvedAt: null } as never;
+    expect(approvalGuard("確認執行", open, 0, true)!.text).not.toMatch(/畫面|確認卡/);
+    expect(approvalGuard("確認執行", open, 0)!.text).toContain("畫面");
+  });
+
+  it("run: on the duck the model is not called for a memory command; without memory it is", async () => {
+    const run = async (memory: boolean) => {
+      let asked = 0;
+      const c = new LiveToolCaller({
+        responses: { turn: async () => { asked++; return turn({ text: "這裡現在不能用記憶。" }); } },
+        caps: () => ({ ...CAPS, memory, screenlessMemory: true }),
+        host: { outstanding: 0 } as never,
+        tasks: () => [],
+        approval: () => NO_CARD,
+        ...(memory ? { memory: {} as LiveCallerMemory } : {}),
+      });
+      return { result: await c.run(request("請記住，我喜歡烏龍茶"), new AbortController().signal), asked };
+    };
+    expect(await run(true)).toMatchObject({ result: { ok: true, channel: "commentary" }, asked: 0 });
+    expect(await run(false)).toMatchObject({ result: { ok: true, channel: "speakable" }, asked: 1 });
   });
 });
 

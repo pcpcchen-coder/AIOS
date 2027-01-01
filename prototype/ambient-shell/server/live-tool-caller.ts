@@ -5,6 +5,7 @@ import type { Task } from "../shared/types.ts";
 import { CodexError, type CodexInputItem, type CodexResponses, type CodexToolSpec, type FunctionToolSpec } from "./codex-responses.ts";
 import { buildRealtimeTools, realtimeToolRules, SCREENLESS_RECALL_NAME_RULE, taskLines, withPage, type RealtimeCapabilities } from "./realtime.ts";
 import { delegatePolicy, DELEGATE_ONCE_OUTPUT, exactVoiceConfirm, MAX_RECALLS, type VoiceDelegatePort } from "./memory/live.ts";
+import { parseDuckMemoryText } from "./memory/duck-parse.ts";
 import { HOST_TIMEOUT_MS, HostGone, type ApprovalSnapshot, type LiveCallerMemory, type ToolHost } from "./realtime-contracts.ts";
 import { fromWireName } from "../shared/integrations.ts";
 import { toModelOutput, type IntegrationDispatcher } from "./integrations/dispatcher.ts";
@@ -56,6 +57,8 @@ export interface ExecutedTool {
  */
 export type DelegationResult =
   | { ok: true; channel: "speakable"; text: string; tools: ExecutedTool[]; ended?: true }
+  /** DUCK-MEM-8：只有鴨子的記憶指令用：核心自己會念結果，這個交辦安靜結束，不和核心搶著說話。 */
+  | { ok: true; channel: "commentary"; text: string; tools: ExecutedTool[]; ended?: undefined }
   | { ok: false; channel: "speakable"; text: string; reason: "timeout" | "usage_limit" | "auth" | "upstream" | "unknown" | "closed"; tools: ExecutedTool[] };
 
 export const CALLER_LIMITS = {
@@ -100,6 +103,11 @@ export function liveCallerTools(caps: RealtimeCapabilities, locale: Locale = "zh
     });
 }
 
+/** DUCK-MEM-8：鴨子沒有畫面，取代「由畫面確認卡處理」那一句（使用者 2027-01-01 實測：鴨子叫他看畫面上的確認卡）。 */
+export const SCREENLESS_CALLER_MEMORY_RULE = "保存、更正與忘記記憶由 Nous 核心處理，核心會自己問使用者、自己說結果；你沒有寫入記憶的工具，不能說已記住或已忘記，也不要請使用者說確認詞。使用者問你記不記得什麼，或問他以前說過的事（例如他喜歡什麼）時，先呼叫 recall_memory，照查到的回答；查不到就說沒有查到。";
+/** DUCK-MEM-8：放在最後，蓋過前面共用規則裡提到畫面的地方。 */
+export const SCREENLESS_CALLER_RULE = "使用者現在是對著一隻沒有螢幕的鴨子說話：不要叫他看畫面、按按鈕或看確認卡；前面的規則提到畫面時，改成直接用說的。";
+
 /** 說明：工具執行層的開頭 ＋ realtimeToolRules(caps)（API key 路徑語音模型拿到的同一段文字）＋ 回覆約定 ＋ 任務 ＋ 日期。 */
 export function buildCallerInstructions(caps: RealtimeCapabilities, tasks: Iterable<Task>, now: Date, locale: Locale = "zh-TW"): string {
   const list = taskLines(tasks);
@@ -112,11 +120,12 @@ export function buildCallerInstructions(caps: RealtimeCapabilities, tasks: Itera
       ? "Exception for web search results: the final response may list the numbered titles (first…, second…, third…) and ask which one, or read the points returned by show_search_result in order, one short sentence per point starting with the point's own words, numbers verbatim; at most six short sentences."
       : "查詢結果例外：最後一則訊息可以列出編號標題（第一則…第二則…第三則…）並問要看哪一則，或依序念 show_search_result 回傳的 points（每點一句、用那一點開頭的字開始、數字照原文），最多六句短句。"] : []),
     "沒有呼叫工具就不能說做好了；工具失敗照實說；工具回傳 status 是 unknown 時只能說「結果不明，請確認」。",
-    ...(caps.memory ? ["保存、更正與忘記記憶由畫面確認卡或使用者說出的確認詞處理；你沒有寫入記憶的工具，不能說已記住或已忘記。"] : []),
+    ...(caps.memory ? [caps.screenlessMemory ? SCREENLESS_CALLER_MEMORY_RULE : "保存、更正與忘記記憶由畫面確認卡或使用者說出的確認詞處理；你沒有寫入記憶的工具，不能說已記住或已忘記。"] : []),
     ...(caps.memory && caps.screenlessMemory ? [SCREENLESS_RECALL_NAME_RULE] : []),
-    "needs_confirmation：說要對哪台設備做什麼，請使用者按畫面上的確認卡或說「確認執行」；你不能確認。",
+    caps.screenlessMemory ? "needs_confirmation：說要對哪台設備做什麼，請使用者說「確認執行」；你不能確認。" : "needs_confirmation：說要對哪台設備做什麼，請使用者按畫面上的確認卡或說「確認執行」；你不能確認。",
     "一般聊天或不需要工具的問題，直接簡短回答，不要呼叫工具。",
     "使用者要結束對話時呼叫 end_conversation，最後一則訊息寫一句道別。",
+    ...(caps.screenlessMemory ? [SCREENLESS_CALLER_RULE] : []),
     todayLine(now),
     list.length ? `目前的任務：\n${list.join("\n")}` : "目前沒有交辦的任務。",
   ].join("\n");
@@ -130,13 +139,13 @@ export function buildCallerInstructions(caps: RealtimeCapabilities, tasks: Itera
  * - 其他情況（沒有卡、句子裡還有別的請求，例如「停止播放音樂」「不用開燈，查一下客廳溫度」）：null，照一般請求交給 Codex。
  * 攔下時回 speakable：每個交辦都要有一句可以說出的結尾。
  */
-export function approvalGuard(text: string, approval: ApprovalSnapshot, now: number): DelegationResult | null {
+export function approvalGuard(text: string, approval: ApprovalSnapshot, now: number, screenless = false): DelegationResult | null {
   if (!exactApproval(text)) return null;
   if (approval.resolvedAt !== null && now - approval.resolvedAt <= APPROVAL_WINDOW_MS) {
-    return { ok: true, channel: "speakable", text: "畫面已經收到你對確認卡的回答，結果會另外通知。", tools: [] };
+    return { ok: true, channel: "speakable", text: screenless ? "已經收到你的回答，結果會另外通知。" : "畫面已經收到你對確認卡的回答，結果會另外通知。", tools: [] };
   }
   if (approval.open) {
-    return { ok: true, channel: "speakable", text: "確認卡的答案由畫面處理，結果會另外通知；我不能替你確認。", tools: [] };
+    return { ok: true, channel: "speakable", text: screenless ? "已經收到你的回答，由 Nous 核心處理，結果會另外通知。" : "確認卡的答案由畫面處理，結果會另外通知；我不能替你確認。", tools: [] };
   }
   return null;
 }
@@ -151,6 +160,18 @@ export { MAX_RECALLS };
 export function memoryConfirmGuard(text: string): DelegationResult | null {
   if (exactVoiceConfirm(text) === null) return null;
   return { ok: true, channel: "speakable", text: "記憶的確認由 Nous 核心處理，結果會另外通知。", tools: [] };
+}
+
+/**
+ * DUCK-MEM-8：鴨子上的記憶指令（「請記住…」）與確認詞。核心從使用者逐字稿處理，而且一定會自己念（問句、已記住，或沒有記住的原因），
+ * 這裡不再交給模型，也不另外出聲：原本兩邊同時說話，蓋過確認問句。只攔核心一定會出聲的種類；更正與忘記找不到目標時核心當成一般的話，
+ * 不攔。沒有記憶規則的通話（memory 是 null）不走這裡。
+ */
+export function screenlessMemoryGuard(text: string): DelegationResult | null {
+  const quiet: DelegationResult = { ok: true, channel: "commentary", text: "這句是記憶指令，Nous 核心會處理，並用「（記憶確認）」開頭的內容告訴你要說什麼；在那之前不要說話。", tools: [] };
+  if (exactVoiceConfirm(text) !== null) return quiet;
+  const segments = parseDuckMemoryText(text);
+  return segments.length > 0 && segments.every((s) => s.op === "remember" || s.op === "rejected" || s.op === "unclear") ? quiet : null;
 }
 
 export interface LiveToolCallerOptions {
@@ -191,7 +212,8 @@ export class LiveToolCaller {
    *    用量上限、登入失效照實說；工具逾時以工具自己的輸出交給模型（不會變成成功）。
    */
   async run(request: DelegationRequest, signal: AbortSignal): Promise<DelegationResult> {
-    const guarded = approvalGuard(request.text, request.approval ?? this.options.approval(), request.at ?? this.now()) ?? (this.options.memory ? memoryConfirmGuard(request.text) : null);
+    const screenless = this.options.caps().screenlessMemory === true;
+    const guarded = approvalGuard(request.text, request.approval ?? this.options.approval(), request.at ?? this.now(), screenless) ?? (this.options.memory ? (screenless ? screenlessMemoryGuard(request.text) : memoryConfirmGuard(request.text)) : null);
     if (guarded) return guarded;
     const budget = new AbortController();
     const timer = setTimeout(() => budget.abort(), DELEGATION_BUDGET_MS);

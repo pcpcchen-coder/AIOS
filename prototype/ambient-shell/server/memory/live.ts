@@ -1,6 +1,7 @@
 import { translate, type Locale } from "../../shared/i18n.mjs";
 import { exactApproval } from "../../shared/approval.ts";
 import { MEMORY_CLAIM, type MemoryReceiptStatus } from "../../shared/memory.ts";
+import type { DuckReportPhase } from "../../shared/duck-terminal.ts";
 import type { LiveCoreEvent, LiveMemoryReason } from "../../shared/realtime-route.ts";
 import type { ExecutorMode, Task } from "../../shared/types.ts";
 import { memoryBlock } from "../chat.ts";
@@ -184,6 +185,8 @@ export const VOICE_CARDS_PER_MINUTE = 3;
  * （逐字稿在生成結束時就到，頁面可能還在播；1.8 秒是保守估計，Mac 第 5 步實測校正）。
  */
 export const CONFIRM_AFTER_MS = 1_800;
+/** DUCK-MEM-8：鴨子的喇叭播完之後，留給麥克風收尾的時間；比它早開口的可能是自己的聲音。 */
+export const PAGE_QUIET_MARGIN_MS = 300;
 /** DUCK-MEM-2：「把這件事記起來」往回找上一句的時限（使用者 2026-12-24 決定：30 秒內）。 */
 export const PREVIOUS_WINDOW_MS = 30_000;
 /** 助理逐字稿和核心問句的相似度門檻（二字片段 Dice 係數）：低於它就不算「問句念完」。 */
@@ -392,6 +395,8 @@ export interface LiveMemoryPort {
   onUserSpeechStart(at: number): void;
   /** 助理的音訊結束（sideband 有這個事件時）。 */
   onAssistantAudioDone(at: number): void;
+  /** DUCK-MEM-8：鴨子頁面回報的語音狀態（speaking＝喇叭在播，listening＝播完了）；其他頁面不會呼叫。 */
+  onPagePhase?(phase: DuckReportPhase, at: number): void;
   /** itemId：API key 旁路上這一句的使用者項目（MEM-4b 交辦綁定用）；live 沒有。 */
   onUserFinal(text: string, at: number, itemId?: string | null): void;
   onAssistantFinal(text: string, at: number): void;
@@ -502,6 +507,8 @@ export class LiveMemoryBinding implements LiveMemoryPort {
   /** 這一句使用者開始說話的時間（下一則 final 用完就清掉）。 */
   private userSpeechStart: number | null = null;
   private assistantAudioDone: number | null = null;
+  /** DUCK-MEM-8：鴨子頁面最近一次播完的時間；正在播是 null。 */
+  private pageQuietAt: number | null = null;
   private lastReceiptAt = Number.NEGATIVE_INFINITY;
   /** DUCK-MEM-7：上一次念出處理結果的時間（結果剛念過時，多聽到的確認詞不再念「沒有在等確認的事」）。 */
   private answeredAt = Number.NEGATIVE_INFINITY;
@@ -1260,11 +1267,19 @@ export class LiveMemoryBinding implements LiveMemoryPort {
 
   /** 使用者可以開始回答的時間：有助理音訊結束事件（而且晚於問句逐字稿）就用它，否則問句逐字稿之後 CONFIRM_AFTER_MS。 */
   private readyAt(doneAt: number): number {
+    // DUCK-MEM-8：鴨子頁面說這一題的聲音已經播完：不必再多等 1.8 秒（使用者常在一兩秒內就回答，2027-01-01 實測被當成太早）。
+    // 還在播、沒有回報，或回報的是問這一題之前的事，都照原本的時間等。
+    if (this.honesty && this.pending && this.pageQuietAt !== null && this.pageQuietAt > this.pending.sentAt) return Math.max(this.pageQuietAt, doneAt) + PAGE_QUIET_MARGIN_MS;
     return this.assistantAudioDone !== null && this.assistantAudioDone >= doneAt ? this.assistantAudioDone : doneAt + CONFIRM_AFTER_MS;
   }
 
   onUserSpeechStart(at: number): void {
     if (this.userSpeechStart === null) this.userSpeechStart = at;
+  }
+
+  onPagePhase(phase: DuckReportPhase, at: number): void {
+    if (phase === "speaking") this.pageQuietAt = null;
+    else if (phase === "listening" && this.pageQuietAt === null) this.pageQuietAt = at;
   }
 
   /** 助理音訊結束的時間只會往後延（MEM-3：API key 路徑的頁面也會補報播放結束；不能用來縮短確認時窗）。 */
