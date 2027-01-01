@@ -7,7 +7,7 @@ import { VOICE_DIRECTIONS, type AckMessage, type DuckMove, type PresenceState, t
 import type { Locale } from "../../../shared/i18n.mjs";
 import { compactState, DUCK_TIMING, isMock, missionReadback, NAV_ACK_TIMEOUT_MS, navReadback, rejectedResult, runDuckCommand, sendDuckPresence, stateReadback, type CommandSpec, type DuckTiming, type ReadbackContext, type ReadbackVerdict } from "../../duck/exec.ts";
 import { DUCK_TEXT } from "../../duck/text.ts";
-import { capsFor, moveBlockedLine, moveRejectedLine, MOVE_DEFAULT_CM, MOVE_DEFAULT_TURN_DEG, MOVE_ACK_TIMEOUT_MS, MOVE_DIRECTIONS, MOVE_TTL_MS, moveReadback, moveRejectText, planMove } from "../../duck/move.ts";
+import { capsFor, moveCapsNote, moveBlockedLine, moveRejectedLine, MOVE_DEFAULT_CM, MOVE_DEFAULT_TURN_DEG, MOVE_ACK_TIMEOUT_MS, MOVE_DIRECTIONS, MOVE_TTL_MS, moveReadback, moveRejectText, planMove } from "../../duck/move.ts";
 import { headBlock, headBlockText, HEAD_ENGAGE_WAIT_MS, LOOK_AMOUNT_DEG, LOOK_AMOUNTS, LOOK_DIRECTIONS, LOOK_PITCH_DEG, lookRejectCause, lookRejectText, lookResultReadback, lookTtlMs, planLook, waitHeadMovable } from "../../duck/look.ts";
 import type { DuckPlacesFile } from "../../duck/places.ts";
 import type { DuckMissionSpeech } from "../../duck/mission-speech.ts";
@@ -172,7 +172,7 @@ const ALL_TOOLS: readonly ToolDefinition[] = [
     },
     effect: "reversible_write",
     enabled: true,
-    timeoutMs: 45_000, // ack 最長 7 s＋walk_done 最長 35 s
+    timeoutMs: 59_000, // ack 最長 7 s＋walk_done 最長 50 s
     supportedRoutes: ROUTES,
     catalog: { summary: "讓鴨子往前、往後一小段，或原地轉身（左右是鴨子自己的左右）。", examples: ["往前 10 公分", "往後退一點", "向右轉 90 度", "向後轉"], needs: "要在鴨子旁邊用喚醒詞叫它，而且鴨子的程式要支援短距離移動。", domain: null },
   },
@@ -605,6 +605,11 @@ export class DuckAdapter implements IntegrationAdapter {
     if (toolId === DUCK_TOOL.settingsChange) return this.describeSettingsChange(locale);
     if (toolId === DUCK_TOOL.express) return this.describeExpress(locale);
     if (toolId === DUCK_TOOL.goTo) return this.describeGoTo(locale);
+    if (toolId === DUCK_TOOL.move) {
+      const now = this.link.snapshot();
+      const note = moveCapsNote(now.connected ? now.hello?.move_limits : undefined, locale);
+      return note ? `${this.baseDescription(DUCK_TOOL.move, locale)}${note}` : undefined;
+    }
     if (toolId === LIGHT_TOOL && this.light) return `${this.baseDescription(LIGHT_TOOL, locale)}${lightNote(this.link.snapshot(), locale)}`;
     if (toolId !== DUCK_TOOL.gesture) return undefined;
     const { shown: moves, skipped } = safeMoves(this.link.snapshot().hello?.moves ?? []);

@@ -21,8 +21,11 @@ export const MOVE_TTL_MS = 5_000;
  * 比 ttl 短的話會變成 Nous 已經說「結果不明」，鴨子才開始動（整合線 2026-12-24）。
  */
 export const MOVE_ACK_TIMEOUT_MS = MOVE_TTL_MS + 2_000;
-/** 等 walk_done：duckd 端最長是轉向 30 s 逾時加停穩 2 s（A 線 2026-12-24）。 */
-export const MOVE_DONE_TIMEOUT_MS = 35_000;
+/**
+ * 等 walk_done：duckd 端轉向最長 30 s 逾時加停穩 2 s（A 線 2026-12-24）；直行是 距離÷速度×1.5＋3 s 再加停穩 2 s。
+ * 上限可以在鴨子設定頁調之後直行會更久，所以從 35 s 加到 50 s；加上等 ack 的 7 s，還在工具最長 60 s 的時限內。
+ */
+export const MOVE_DONE_TIMEOUT_MS = 50_000;
 
 /** Nous 自己擋下、沒有送給鴨子的原因代碼（只進 log）。 */
 export type MoveBlock = "mixed" | "not_positive" | "cap_unknown" | "over_limit" | "not_supported";
@@ -59,6 +62,18 @@ export function planMove(args: Record<string, unknown>, limits: MoveLimits | nul
 /** 給模型的上限：只帶和這次有關的（往前後給兩個方向的公分，轉身給度數），免得把往後的上限說成所有移動的上限。 */
 export function capsFor(limits: MoveLimits, straight: boolean): Record<string, number> {
   return straight ? { forward_cm: cm(limits.forward_m), backward_cm: cm(limits.backward_m) } : { turn_deg: limits.turn_deg };
+}
+
+/**
+ * 接在 app.duck.move 說明後面的一句：鴨子現在宣告的上限（hello.move_limits）。每次產生說明時讀，鴨子改了設定、重送 hello 就跟著變。
+ * 沒有宣告時不加：不知道，也不代表不能動。
+ */
+export function moveCapsNote(limits: MoveLimits | undefined, locale: "zh-TW" | "en"): string {
+  if (!limits) return "";
+  const [f, b, t] = [cm(limits.forward_m), cm(limits.backward_m), limits.turn_deg];
+  return locale === "en"
+    ? ` The duck's caps per command right now: ${f} cm forward, ${b} cm backward, ${t} degrees turning. Mention them only when the user asks about the cap or goes beyond it; they are not a reason for not moving.`
+    : `鴨子現在一次的上限：往前 ${f} 公分、往後 ${b} 公分、轉身 ${t} 度。只有使用者問上限或超過時才提；上限不是不能動的原因。`;
 }
 
 /** 被 Nous 自己擋下時的 log：代碼、方向和數值，沒有對話內容。 */

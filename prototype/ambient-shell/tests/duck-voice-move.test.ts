@@ -4,7 +4,7 @@ import { MOVE_ACK_TIMEOUT_MS, MOVE_DONE_TIMEOUT_MS, MOVE_TTL_MS, planMove } from
 import { planLook } from "../server/duck/look.ts";
 import { IntegrationDispatcher } from "../server/integrations/dispatcher.ts";
 import { IntegrationRegistry } from "../server/integrations/registry.ts";
-import { DUCK_RULE } from "../server/realtime.ts";
+import { buildLiveInstructions, DUCK_MOVE_RULE, DUCK_MOVE_RULE_LIVE, DUCK_RULE, realtimeToolRules } from "../server/realtime.ts";
 import { toWireName } from "../shared/integrations.ts";
 import type { MockDuckOptions } from "./fixtures/mock-duck.ts";
 import { ctx, FAST, rig, sleep, type Rig } from "./fixtures/duck-rig.ts";
@@ -363,5 +363,55 @@ describe("給模型的說明", () => {
     expect(tool.description).toContain("不要自己改小");
     expect(DUCK_RULE).toContain("app__duck__move 只有 confirmed 才說做完了");
     expect(DUCK_RULE).toContain("只有 message 說超過上限時才提上限");
+  });
+
+  // 使用者 2027-01-01 回報：鴨子常說「沒有腳也沒有履帶」，要一直叫它檢查才會動。
+  const specs = (registry: IntegrationRegistry, page?: string) => (locale?: "zh-TW" | "en") => registry.functionSpecs("live", locale, page);
+  const text = (integrations: ReturnType<typeof specs>) => buildLiveInstructions([], new Date(0), { mcp: [], integrations });
+
+  it("語音模型知道身體有履帶、被要求移動就交辦：每一通都有，不等狀態（沒連線、沒開功能時也一樣）", async () => {
+    const registry = new IntegrationRegistry({ enabled: new Set(["duck"]) });
+    r = await rig({ connect: false });
+    registry.register(new DuckAdapter(r.hub));
+    expect(r.hub.snapshot().connected).toBe(false);
+    const before = text(specs(registry, "duck"));
+    expect(before).toContain(DUCK_MOVE_RULE_LIVE);
+    await r.duck.connect();
+    await sleep(60);
+    expect(r.hub.snapshot().hello?.move_limits).toBeUndefined();
+    expect(text(specs(registry, "duck"))).toBe(before);
+    expect(DUCK_MOVE_RULE_LIVE).toContain("第一次就交辦");
+    expect(DUCK_MOVE_RULE_LIVE).toContain("不要自己說沒有腳、沒有履帶或不能移動");
+    expect(DUCK_MOVE_RULE_LIVE).toContain("照結果說的原因講");
+  });
+
+  it("沒有移動工具的通話（Mac 主視窗、沒有鴨子）一個字都不多", async () => {
+    const registry = new IntegrationRegistry({ enabled: new Set(["duck"]) });
+    r = await rig({ connect: false });
+    registry.register(new DuckAdapter(r.hub));
+    const caps = (integrations: ReturnType<typeof specs>) => ({ webSearch: false, mcp: [], integrations }) as Parameters<typeof realtimeToolRules>[0];
+    expect(text(specs(registry))).not.toContain("履帶");
+    expect(realtimeToolRules(caps(specs(registry)))).not.toContain(DUCK_MOVE_RULE);
+    expect(realtimeToolRules(caps(specs(registry, "duck")))).toContain(DUCK_MOVE_RULE);
+    expect(text(() => [])).not.toContain("履帶");
+  });
+
+  it("工具說明裡的上限照鴨子現在宣告的：改了就跟著變；沒宣告或斷線時不寫", async () => {
+    await start();
+    const registry = new IntegrationRegistry({ enabled: new Set(["duck"]) });
+    registry.register(new DuckAdapter(r!.hub));
+    const described = (locale: "zh-TW" | "en" = "zh-TW") => specs(registry, "duck")(locale).find((s) => s.name === "app__duck__move")!.description;
+    expect(described()).toContain("往前 50 公分、往後 20 公分、轉身 180 度");
+    expect(described("en")).toContain("50 cm forward, 20 cm backward, 180 degrees");
+    r!.duck.setMoveLimits({ ...LIMITS, forward_m: 1.2, backward_m: 0.35, turn_deg: 90 });
+    await sleep(60);
+    expect(described()).toContain("往前 120 公分、往後 35 公分、轉身 90 度");
+    expect((await move({ direction: "turn_left", degrees: 91 })).status).toBe("refused");
+    expect((await move({ direction: "backward", distance_cm: 36 })).status).toBe("refused");
+    expect(sent()).toHaveLength(0);
+    expect((await move({ direction: "forward", distance_cm: 100 })).status).toBe("confirmed");
+    r!.duck.disconnect();
+    await sleep(60);
+    expect(described()).not.toContain("鴨子現在一次的上限");
   });
 });
