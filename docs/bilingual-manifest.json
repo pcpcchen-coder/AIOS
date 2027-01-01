@@ -242,8 +242,8 @@
       "source": "docs/adr/ADR-0005-duck-own-memory-keychain.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/adr/ADR-0005-duck-own-memory-keychain.en.md",
-      "sourceSha256": "18ede5dcdc56a99e5260a5aea724b21863875a5b63cd3401875eeed8ad84479c",
-      "translationSha256": "030bf705ca8f3d2483887d61b85768a47497f7c7be2a890db4ab3e1d106e46e9"
+      "sourceSha256": "5eafd5a8873e69fb50a943a00337f94d91ad49d39b55b6ef33d396fb21f1426b",
+      "translationSha256": "6b73c71d6131a15e74ccb90b94e10b0ff0834179e758635ca121dae75fac4f5e"
     },
     {
       "source": "docs/development/adding-an-adapter.md",
@@ -704,8 +704,8 @@
       "source": "docs/validation/duck-own-memory-2027-01-01.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-own-memory-2027-01-01.en.md",
-      "sourceSha256": "6e9327ff819c3dd7c6cc589b114d01a11ba214810a98616ccb3478cd2155bb5c",
-      "translationSha256": "6fb520ec459146d3c63bc657b5d9c92f6728d425765bb43450b9063fc3fb4c28"
+      "sourceSha256": "fbc891fd76bb88db870b71d369249886d1ce389e73c1f4b4f107d77c26e1e2d0",
+      "translationSha256": "06fa8182a0145aae48cbb4ba69c912043d16bda8d286669732250aaeac147557"
     },
     {
       "source": "docs/validation/duck-places-page-2026-12-24.md",
