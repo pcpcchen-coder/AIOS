@@ -35,6 +35,8 @@ export interface RetrievalInput {
   target: ChatTarget | null;
   query: string;
   now: number;
+  /** DUCK-MEM-9：相關的先放，還有空位時也放不相關的（上限不變）。沒有提供時只放相關的。 */
+  fill?: boolean;
 }
 
 export interface RetrievalResult {
@@ -100,7 +102,7 @@ export function retrieve(input: RetrievalInput): RetrievalResult {
   const blockedByConsent = valid.filter(f => !allowed.includes(f) && (f.pinned || relevance(f, input.query, topics) > 0)).length;
   const scored = allowed.map(f => ({ f, score: relevance(f, input.query, topics) }));
   const pinned = scored.filter(x => x.f.pinned).sort((a, b) => b.score - a.score || b.f.source.at.localeCompare(a.f.source.at)).slice(0, CONTEXT_MAX_PINNED);
-  const rest = scored.filter(x => !pinned.includes(x) && x.score > 0).sort((a, b) => b.score - a.score || b.f.source.at.localeCompare(a.f.source.at));
+  const rest = scored.filter(x => !pinned.includes(x) && (input.fill === true || x.score > 0)).sort((a, b) => b.score - a.score || b.f.source.at.localeCompare(a.f.source.at));
   const chosen: ContextFact[] = [];
   const deps: { factId: string; revision: number }[] = [];
   let bytes = 0;

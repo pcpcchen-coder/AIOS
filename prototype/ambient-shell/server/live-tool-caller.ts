@@ -6,6 +6,7 @@ import { CodexError, type CodexInputItem, type CodexResponses, type CodexToolSpe
 import { buildRealtimeTools, realtimeToolRules, SCREENLESS_RECALL_NAME_RULE, taskLines, withPage, type RealtimeCapabilities } from "./realtime.ts";
 import { delegatePolicy, DELEGATE_ONCE_OUTPUT, exactVoiceConfirm, MAX_RECALLS, type VoiceDelegatePort } from "./memory/live.ts";
 import { parseDuckMemoryText } from "./memory/duck-parse.ts";
+import { DUCK_SENTENCES } from "./memory/duck-voice.ts";
 import { HOST_TIMEOUT_MS, HostGone, type ApprovalSnapshot, type LiveCallerMemory, type ToolHost } from "./realtime-contracts.ts";
 import { fromWireName } from "../shared/integrations.ts";
 import { toModelOutput, type IntegrationDispatcher } from "./integrations/dispatcher.ts";
@@ -103,6 +104,8 @@ export function liveCallerTools(caps: RealtimeCapabilities, locale: Locale = "zh
     });
 }
 
+/** DUCK-MEM-9：核心的問句可能比交辦早一點送出。 */
+const CORE_SPOKE_BEFORE_MS = 3_000;
 /** DUCK-MEM-8：鴨子沒有畫面，取代「由畫面確認卡處理」那一句（使用者 2027-01-01 實測：鴨子叫他看畫面上的確認卡）。 */
 export const SCREENLESS_CALLER_MEMORY_RULE = "保存、更正與忘記記憶由 Nous 核心處理，核心會自己問使用者、自己說結果；你沒有寫入記憶的工具，不能說已記住或已忘記，也不要請使用者說確認詞。使用者問你記不記得什麼，或問他以前說過的事（例如他喜歡什麼）時，先呼叫 recall_memory，照查到的回答；查不到就說沒有查到。";
 /** DUCK-MEM-8：放在最後，蓋過前面共用規則裡提到畫面的地方。 */
@@ -214,6 +217,11 @@ export class LiveToolCaller {
   async run(request: DelegationRequest, signal: AbortSignal): Promise<DelegationResult> {
     const screenless = this.options.caps().screenlessMemory === true;
     const guarded = approvalGuard(request.text, request.approval ?? this.options.approval(), request.at ?? this.now(), screenless) ?? (this.options.memory ? (screenless ? screenlessMemoryGuard(request.text) : memoryConfirmGuard(request.text)) : null);
+    // DUCK-MEM-9：安靜結束的前提是核心真的出了聲。逐字稿和交辦的文字不一樣、核心沒認出來時，照實說沒有記住，不留白。
+    if (guarded?.channel === "commentary" && exactVoiceConfirm(request.text) === null && this.options.memory?.coreSpoke
+      && !(await this.options.memory.coreSpoke((request.at ?? this.now()) - CORE_SPOKE_BEFORE_MS, signal)) && !signal.aborted) {
+      return { ok: true, channel: "speakable", text: DUCK_SENTENCES.unclear, tools: [] };
+    }
     if (guarded) return guarded;
     const budget = new AbortController();
     const timer = setTimeout(() => budget.abort(), DELEGATION_BUDGET_MS);

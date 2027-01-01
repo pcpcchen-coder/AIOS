@@ -2039,7 +2039,7 @@ export class MemoryService implements LiveMemoryService {
   private duckVoice(slot: PresenceSlot): LiveMemoryService {
     const inside = <T>(run: () => T): T => this.slotScope.run(slot, run);
     return {
-      voiceContext: (route, query) => inside(() => this.voiceContext(route, query)),
+      voiceContext: (route, query, fill) => inside(() => this.voiceContext(route, query, fill)),
       voiceConsented: (route) => inside(() => this.voiceConsented(route)),
       holdVoice: (route, session, cleanup, connect) => this.holdVoice(route, session, cleanup, connect),
       attachVoice: (route, session, cleanup, closed) => this.attachVoice(route, session, cleanup, closed),
@@ -2105,7 +2105,7 @@ export class MemoryService implements LiveMemoryService {
    * query 空字串＝連線時的記憶包（只有釘選的，最多 4 筆）。只在記憶上次是開著（enabledHint）時才開 store，不為了查狀態碰 Keychain。
    * 這條路徑還沒放行（boundary 的放行表）時回 route_off，不開 store。
    */
-  async voiceContext(route: VoiceRoute, query: string): Promise<LiveContextResult> {
+  async voiceContext(route: VoiceRoute, query: string, fill = false): Promise<LiveContextResult> {
     const result = (reason: LiveMemoryReason | null, facts: ContextFact[] = []): LiveContextResult =>
       ({ session: this.presence.session, epoch: this.presence.epoch, facts, reason, selected: this.presence.state === "selected" });
     if (this.closed) return result("unavailable");
@@ -2125,7 +2125,7 @@ export class MemoryService implements LiveMemoryService {
     const profileId = this.currentProfileId();
     const consented = data.consents.some(c => c.allowed && c.provider === target.provider && c.account === target.account && (c.profileId === null || c.profileId === profileId));
     if (!consented) return result("no_consent");
-    const found = retrieve({ facts: this.usableFacts(data.facts), consents: data.consents, profileId, target, query, now: this.now() });
+    const found = retrieve({ facts: this.usableFacts(data.facts), consents: data.consents, profileId, target, query, now: this.now(), fill });
     this.log(`memory: ${route} 檢索 ${found.facts.length} 筆（捨去 ${found.dropped}，未同意 ${found.blockedByConsent}）`);
     return result(null, found.facts);
   }

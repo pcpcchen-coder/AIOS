@@ -11,7 +11,7 @@ import { parseMemoryText, toTraditional, unselectPhrase } from "./parse.ts";
 import type { ContextFact } from "./retrieve.ts";
 import { MAIN_SOURCE } from "../../shared/terminal.ts";
 import { claimsMemory, confirmPhrase, DUCK_SENTENCES, DuckHonesty, duckNoticeSentence, duckReceiptSentence, inspectBatch, inspectText, isMemoryWrite, refusalOf, refusalText, type DuckBlock, type DuckRefusal } from "./duck-voice.ts";
-import { refersToPrevious, withPrevious } from "./duck-parse.ts";
+import { refersToPrevious, withPrevious, QUESTION } from "./duck-parse.ts";
 import { confirmLine, normalizeSpoken, type VoiceAction } from "./spoken.ts";
 
 // DUCK-MEM-1：這三個搬到 spoken.ts（duck-voice.ts 也要用，避免 live.ts ↔ duck-voice.ts 的 import 環），原名照舊從這裡匯出。
@@ -185,6 +185,10 @@ export const VOICE_CARDS_PER_MINUTE = 3;
  * （逐字稿在生成結束時就到，頁面可能還在播；1.8 秒是保守估計，Mac 第 5 步實測校正）。
  */
 export const CONFIRM_AFTER_MS = 1_800;
+/** DUCK-MEM-9：說過「本來就記住了」之後多久內的確認詞，再說一次同一句。 */
+const KNOWN_MS = 60_000;
+/** DUCK-MEM-9：記憶指令交辦後，等核心出聲的最長時間。 */
+export const CORE_SPEAKS_MS = 2_500;
 /** DUCK-MEM-8：鴨子的喇叭播完之後，留給麥克風收尾的時間；比它早開口的可能是自己的聲音。 */
 export const PAGE_QUIET_MARGIN_MS = 300;
 /** DUCK-MEM-2：「把這件事記起來」往回找上一句的時限（使用者 2026-12-24 決定：30 秒內）。 */
@@ -323,7 +327,8 @@ export type VoiceTurnOutcome =
 
 /** MemoryService 給即時語音路徑的核心方法（只在核心內部，不是 IPC、HTTP 或模型工具）。MEM-3 起依 route 參數化。 */
 export interface LiveMemoryService {
-  voiceContext(route: VoiceRoute, query: string): Promise<LiveContextResult>;
+  /** fill：相關的之外也帶其他記憶（只有鴨子用）。 */
+  voiceContext(route: VoiceRoute, query: string, fill?: boolean): Promise<LiveContextResult>;
   /** 目前範圍（本次人物或全家共用）有沒有這條路徑的同意；沒有時不念任何記憶的中繼資料。 */
   voiceConsented(route: VoiceRoute): boolean;
   holdVoice(route: VoiceRoute, session: MemorySession, cleanup: () => Promise<void>, connect: (lease: ContextLease) => Promise<{ closed: Promise<void> }>): Promise<void>;
@@ -512,6 +517,12 @@ export class LiveMemoryBinding implements LiveMemoryPort {
   private lastReceiptAt = Number.NEGATIVE_INFINITY;
   /** DUCK-MEM-7：上一次念出處理結果的時間（結果剛念過時，多聽到的確認詞不再念「沒有在等確認的事」）。 */
   private answeredAt = Number.NEGATIVE_INFINITY;
+  /** DUCK-MEM-9：最近一次告訴使用者「本來就記住了」的時間；之後的確認詞不能回「沒有改動」。 */
+  private knownAt = Number.NEGATIVE_INFINITY;
+  /** DUCK-MEM-9：核心最近一次替記憶出聲的時間（交辦層安靜結束前，用它確認使用者真的有聽到結果）。 */
+  private spokeAt = Number.NEGATIVE_INFINITY;
+  /** DUCK-MEM-9：這通已經把記憶交給模型。 */
+  private offered = false;
   private ended = false;
   /** 使用者逐字稿一則一則處理（核心的記憶操作也有自己的 mutex）。 */
   private queue: Promise<void> = Promise.resolve();
@@ -728,6 +739,7 @@ export class LiveMemoryBinding implements LiveMemoryPort {
   private say(sentence: string): void {
     const call = this.call;
     if (!call?.active || !this.active) return;
+    this.spokeAt = this.options.now();
     this.injected.push({ text: normalizeSpoken(sentence), at: this.options.now() });
     if (this.injected.length > 20) this.injected.shift();
     call.inject("speakable", confirmLine(sentence));
@@ -1098,7 +1110,8 @@ export class LiveMemoryBinding implements LiveMemoryPort {
     if (!call?.active || signal.aborted) return { ok: false, error: "即時語音已結束，沒有取用記憶。" };
     let ctx: LiveContextResult;
     try {
-      ctx = await this.service.voiceContext(this.route, query.slice(0, 500));
+      // DUCK-MEM-9：鴨子上問的字和記住的字常對不上（「我剛剛請你記什麼」），沒有命中就回空會變成「不記得」；其餘的也一起交回，由模型挑。
+      ctx = await this.service.voiceContext(this.route, query.slice(0, 500), this.honesty !== null);
     } catch {
       return { ok: false, error: "記憶目前不可用。" };
     }
@@ -1127,6 +1140,7 @@ export class LiveMemoryBinding implements LiveMemoryPort {
       // 交辦政策集中在 delegatePolicy（帶著記憶才封鎖）。
       blocked: () => !delegatePolicy(this.route, this.lease !== null, null).run,
       recall: (query, signal) => this.recall(query, signal),
+      ...(this.honesty ? { coreSpoke: (since: number, signal: AbortSignal) => this.coreSpoke(since, signal) } : {}),
       delegateBlocked: (title) => {
         if (title) this.call?.emit({ kind: "delegate_blocked", title });
       },
@@ -1451,7 +1465,7 @@ export class LiveMemoryBinding implements LiveMemoryPort {
         // DUCK-MEM-7：沒有在等確認的事（例如通話重建過）：照實念。結果剛念過就不再念，免得聽起來像沒存到。
         if (this.honesty && !answered) {
           this.answeredAt = at;
-          this.honesty.say(this.text(DUCK_SENTENCES.noQuestion));
+          this.honesty.say(this.text(at - this.knownAt <= KNOWN_MS ? DUCK_SENTENCES.known : DUCK_SENTENCES.noQuestion));
         }
       }
       return;
@@ -1531,13 +1545,48 @@ export class LiveMemoryBinding implements LiveMemoryPort {
         return;
       case "notice": {
         call.emit({ kind: "memory_notice", message: outcome.message });
-        const spoken = outcome.speak ?? (this.honesty ? duckNoticeSentence(outcome.message) : null);
+        const known = this.honesty !== null && outcome.message === "已經記得了";
+        if (known) this.knownAt = now;
+        // 只記固定代碼；message 是固定句，不含內容。
+        if (this.honesty) this.options.log?.(`memory: 語音記憶沒有出卡（${known ? "known" : "notice"}）`);
+        const spoken = known ? DUCK_SENTENCES.known : outcome.speak ?? (this.honesty ? duckNoticeSentence(outcome.message) : null);
         if (spoken && speakable) this.say(this.text(spoken));
         return;
       }
       case "selected":
-      case "none":
         return;
+      case "none":
+        if (this.honesty && speakable && !approvalAnswer) await this.offer(text);
+        return;
+    }
+  }
+
+  /**
+   * DUCK-MEM-9：使用者在問自己的事（「我喜歡喝什麼」「你記得我…嗎」）：核心直接把記憶交給語音模型，不靠它自己想到要查
+   * （2027-01-01 實測沒有一次去查）。每通一次；沒有相關的就不交，通話不會因此算成帶著記憶（帶著記憶時不能交辦背景工作）。
+   */
+  private async offer(text: string): Promise<void> {
+    if (this.offered || this.lease) return;
+    const remembers = /記得|記住|記了|交代過|remember/i.test(text);
+    if (!remembers && !(/我|\bmy\b|\bI\b/.test(text) && QUESTION.test(text))) return;
+    let ctx: LiveContextResult;
+    try { ctx = await this.service.voiceContext(this.route, text.slice(0, 500), remembers); } catch { return; }
+    const call = this.call;
+    if (ctx.facts.length === 0 || !call?.active || this.ended || !this.ensureLease(ctx.session)) return;
+    if (!this.lease!.deliver(() => call.inject("commentary", `（記憶資料）\n${memoryBlock(ctx.facts)}`))) return;
+    this.offered = true;
+    this.used += ctx.facts.length;
+    this.why = null;
+    this.emitStatus();
+  }
+
+  /** DUCK-MEM-9：since 之後核心有沒有替記憶出聲；逐字稿可能比交辦晚到，最多等 CORE_SPEAKS_MS。 */
+  private async coreSpoke(since: number, signal: AbortSignal): Promise<boolean> {
+    for (let waited = 0; ; waited += 100) {
+      await this.queue;
+      if (this.spokeAt >= since) return true;
+      if (waited >= CORE_SPEAKS_MS || signal.aborted || this.ended) return false;
+      await new Promise((r) => setTimeout(r, 100));
     }
   }
 

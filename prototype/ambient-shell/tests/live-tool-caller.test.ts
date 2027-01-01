@@ -153,7 +153,7 @@ describe("the duck has no screen", () => {
   });
 
   it("run: on the duck the model is not called for a memory command; without memory it is", async () => {
-    const run = async (memory: boolean) => {
+    const run = async (memory: boolean, spoke = true) => {
       let asked = 0;
       const c = new LiveToolCaller({
         responses: { turn: async () => { asked++; return turn({ text: "這裡現在不能用記憶。" }); } },
@@ -161,11 +161,13 @@ describe("the duck has no screen", () => {
         host: { outstanding: 0 } as never,
         tasks: () => [],
         approval: () => NO_CARD,
-        ...(memory ? { memory: {} as LiveCallerMemory } : {}),
+        ...(memory ? { memory: { coreSpoke: async () => spoke } as unknown as LiveCallerMemory } : {}),
       });
       return { result: await c.run(request("請記住，我喜歡烏龍茶"), new AbortController().signal), asked };
     };
     expect(await run(true)).toMatchObject({ result: { ok: true, channel: "commentary" }, asked: 0 });
+    // 核心沒有認出來、沒有出聲：照實說沒有記住，不留白。
+    expect(await run(true, false)).toMatchObject({ result: { ok: true, channel: "speakable", text: expect.stringContaining("沒有記住") }, asked: 0 });
     expect(await run(false)).toMatchObject({ result: { ok: true, channel: "speakable" }, asked: 1 });
   });
 });

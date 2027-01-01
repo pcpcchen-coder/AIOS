@@ -91,7 +91,7 @@ export interface RealtimeCapabilities {
 
 /** DUCK-MEM-1：鴨子終端、記憶開著時取代「畫面上也有確認卡」那一句（live：交辦；api_key：呼叫工具）。 */
 export function screenlessMemoryOnRule(verb: "delegate" | "tool"): string {
-  return `你不能保存、更正或忘記記憶，也不能說「記住了」「已保存」「已忘記」。使用者要你記住、更正或忘記某件事時，${verb === "delegate" ? "不要交辦" : "不要呼叫工具"}；Nous 核心會送一句確認問句，請使用者說出確認詞。這台裝置沒有畫面，不要叫使用者看畫面。`;
+  return `你不能保存、更正或忘記記憶，也不能說「記住了」「已保存」「已忘記」。使用者要你記住、更正或忘記某件事時，${verb === "delegate" ? "不要交辦" : "不要呼叫工具"}；Nous 核心會送一句確認問句，請使用者說出確認詞。這台裝置沒有畫面，不要叫使用者看畫面。${verb === "delegate" ? "使用者問你記不記得、或問他自己的事（例如他喜歡什麼）時：已經有「（記憶資料）」就照它回答；沒有就先交辦去查，不要直接說不知道。" : ""}`;
 }
 /** DUCK-MEM-2：鴨子終端有工具的模型（API key 路徑、ChatGPT 方案的工具執行層）：不認得的人名先單獨查記憶（整句一起查會被其他記憶擠掉）。 */
 export const SCREENLESS_RECALL_NAME_RULE = "使用者提到你不認得的人名或稱呼（例如要找某人、去某人的房間）時，先用那個名字單獨呼叫 recall_memory 查他是誰，再決定怎麼做；查不到就問使用者，不要猜。";
