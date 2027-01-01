@@ -69,6 +69,7 @@ import { MemoryBoundary } from "./memory/boundary.ts";
 import { DuckNoMemoryPort } from "./memory/duck-no-memory.ts";
 import { duckMemoryGate, duckMemoryWrites } from "./memory/duck-voice.ts";
 import type { DuckOwnMemory } from "./memory/duck-own-memory.ts";
+import { DuckMemoryPage } from "./memory/duck-page.ts";
 import type { LiveMemoryPort } from "./memory/live.ts";
 import { SealedVault, VaultError, type VaultFailure } from "./sealed-vault.ts";
 import type { MemoryLockProvider } from "./memory/store.ts";
@@ -439,7 +440,9 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   const duckScreenless = (page: string | undefined): boolean => duckMemoryHonest && page === config.duck.terminal;
   // ADR-0005：npm start 沒有注入記憶時，鴨子用自己的一份；其他頁面照舊沒有記憶。
   const ownMemory = !options.memory && duckMemoryHonest ? options.duckMemory?.(config.configDir) ?? null : null;
-  const memoryOpts: MemoryInjection | undefined = options.memory ?? (ownMemory ? { ...ownMemory, confirm: async () => false } : undefined);
+  // 管理頁（/duck-memory）：完整網址（含這次啟動的鑰匙）只寫進設定目錄的 0600 檔。
+  const duckMemoryPage = ownMemory ? new DuckMemoryPage({ dir: config.configDir, memory: () => memory, account: () => liveTarget() }) : null;
+  const memoryOpts: MemoryInjection | undefined = options.memory ?? (ownMemory ? { ...ownMemory, confirm: duckMemoryPage!.confirm } : undefined);
   const memoryFor = (page: string | undefined): boolean => !ownMemory || duckScreenless(page);
   const realtime = new RealtimeBridge({
     apiKey: config.openaiApiKey,
@@ -724,6 +727,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
       trial: () => duckSpeaker.speak(DUCK_SPEAK_TRIAL_SENTENCE),
     } } : {}) } } : {}),
     ...(duckPlacesEditor ? { duckPlaces: duckPlacesEditor } : {}),
+    ...(duckMemoryPage ? { duckMemoryPage } : {}),
     terminalDisplay: new TerminalDisplay(),
     store,
     runner,
@@ -828,6 +832,11 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // gallery 要到第一次開 session 才載入：這裡只記模型與鏡頭的狀態，不碰 Keychain。
   if (ownMemory) {
     log(`鴨子自己的記憶：開著，存在 ${ownMemory.dir}（加密，金鑰在 macOS 鑰匙圈；和 Nous.app 的記憶是兩份）。NOUS_DUCK_MEMORY=off 關掉`);
+    try {
+      log(`鴨子：記憶管理頁的網址在 ${duckMemoryPage!.writeUrl(port)}（只有這台 Mac 的使用者讀得到；每次啟動都會換）`);
+    } catch (err) {
+      log(`鴨子：記憶管理頁的網址寫不進設定目錄（${(err as NodeJS.ErrnoException).code ?? "未知原因"}），這次打不開管理頁`);
+    }
     openDuckMemory();
   }
   log(`家庭記憶：${memory && !ownMemory ? (memory.settingsStatus().available ? "可用（第一次使用時才開啟加密檔）" : "此 Mac 無法加密保存，停用") : "瀏覽器版不可用"}`);

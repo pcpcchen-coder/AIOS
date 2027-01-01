@@ -132,13 +132,13 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-1 honest failures on the duck (spo
     const live = await startCall(h);
     expect(live.active).toBe(false);
     await say(live.binding, "記住，我週末不用叫我起床", h);
-    expect(live.call.spoken()).toEqual([refused("Nous 的記憶還沒打開，要在 Mac 的 Nous「記憶…」打開。")]);
+    expect(live.call.spoken()).toEqual([refused("Nous 的記憶還沒打開，要在 Mac 的記憶管理打開。")]);
     advance(h, 2000);
-    hear(live.binding, "沒有記住：Nous 的記憶還沒打開，要在 Mac 的 Nous「記憶…」打開。", h);
+    hear(live.binding, "沒有記住：Nous 的記憶還沒打開，要在 Mac 的記憶管理打開。", h);
     expect(live.call.spoken()).toHaveLength(1);
     advance(h, 20_000);
     hear(live.binding, "好的，我會記得。", h);
-    expect(live.call.spoken().at(-1)).toBe(line("更正：剛剛沒有記住。Nous 的記憶還沒打開，要在 Mac 的 Nous「記憶…」打開。"));
+    expect(live.call.spoken().at(-1)).toBe(line("更正：剛剛沒有記住。Nous 的記憶還沒打開，要在 Mac 的記憶管理打開。"));
     // 一般的話不插任何句子；沒有開過記憶檔。
     await say(live.binding, "今天天氣怎樣", h);
     expect(live.call.spoken()).toHaveLength(2);
@@ -151,7 +151,7 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-1 honest failures on the duck (spo
     const live = await startCall(h);
     expect(live.active).toBe(false);
     await say(live.binding, "記住，我週末不用叫我起床", h);
-    expect(live.call.spoken()).toEqual([refused("這種通話現在不能用記憶。")]);
+    expect(live.call.spoken()).toEqual([refused("現在登入的帳號還沒允許用記憶，要在 Mac 的記憶管理允許。")]);
     expect(live.call.openCards()).toEqual([]);
     await say(live.binding, "確認記住", h);
     expect((await facts(h, null)).length).toBe(0);
@@ -326,17 +326,17 @@ describe("DUCK-MEM-1 no memory layer at all (browser build / npm start): DuckNoM
     port.onUserFinal("今天天氣怎樣", now);
     expect(call.spoken()).toEqual([]);
     port.onUserFinal("記住，我週末不用叫我起床", now);
-    expect(call.spoken()).toEqual([refused("這個 Nous 沒有記憶功能，記憶只在 Mac 的 Nous App 裡。")]);
+    expect(call.spoken()).toEqual([refused("這個 Nous 沒有記憶功能。")]);
     // 連說第二次（8 秒內）不重念。
     now += 1000;
     port.onUserFinal("記住，我週末不用叫我起床", now);
     expect(call.spoken()).toHaveLength(1);
     // 模型照念核心的句子不算自稱；自己說「記住了」才更正。
-    port.onAssistantFinal("沒有記住：這個 Nous 沒有記憶功能，記憶只在 Mac 的 Nous App 裡。", now);
+    port.onAssistantFinal("沒有記住：這個 Nous 沒有記憶功能。", now);
     expect(call.spoken()).toHaveLength(1);
     now += 40_000;
     port.onAssistantFinal("好，我記住了！", now);
-    expect(call.spoken().at(-1)).toBe(line("更正：剛剛沒有記住。這個 Nous 沒有記憶功能，記憶只在 Mac 的 Nous App 裡。"));
+    expect(call.spoken().at(-1)).toBe(line("更正：剛剛沒有記住。這個 Nous 沒有記憶功能。"));
     call.end();
     await Promise.resolve();
     port.onUserFinal("記住，我不喝咖啡", now + 60_000);

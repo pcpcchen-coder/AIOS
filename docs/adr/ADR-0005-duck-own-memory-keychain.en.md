@@ -34,7 +34,7 @@ The developers chose the following; the user may change them:
 
 - **No key, no memory.** A locked keychain, a refusal, or no answer within 60 seconds all mean memory is unavailable now, and the duck says so. It never falls back to plaintext. It tries again when the duck reconnects or its settings change, at least 10 minutes apart, so that windows do not keep appearing.
 - **Nothing is overwritten or made up.** If the memory file exists but the keychain has no key, no new key is created, because a new one could not open the old file.
-- **Another ChatGPT account is not allowed automatically.** Consent belongs to an account. Until the management page exists, the duck's memory stops after switching accounts.
+- **Another ChatGPT account is not allowed automatically.** Consent belongs to an account. After switching accounts the duck's memory stops until the user presses "Allow this account" on the management page (§5).
 - **Without macOS there is no such memory**, and the duck says it cannot remember.
 
 ## 3. What this replaces
@@ -50,13 +50,13 @@ The developers chose the following; the user may change them:
 - The memory folder is excluded from Time Machine, so if the Mac is lost, so is the memory.
 - **A conversation that used memory cannot hand over background work** (an existing rule in document 16 §9). The duck has no screen with a card to press, so it asks the user to call it again and then hand over the work. Controlling the duck and home devices is not affected.
 
-## 5. Switching it off
+## 5. Managing it and switching it off
 
+- **The memory management page**: on this Mac run `open "$(cat ~/.config/nous/duck-memory-page.url)"` (use your own config directory if it differs). It lists what is remembered, forgets one item or everything, switches memory on and off, and allows the signed-in account. The address contains a key that changes every time Nous starts; the duck's tunnel can reach this port too, so nothing can be read without the key.
 - "Use memory next to the duck" on the duck's settings page: stops at once and keeps what is stored.
 - `NOUS_DUCK_MEMORY=off`: after a restart this memory is not created and the keychain is not touched.
 
 ## 6. Not done yet
 
-1. A memory management page: list, delete, forget everything, switch off, and allow again after changing accounts. For now the user can only ask 「你記得我什麼？」 ("what do you remember about me?") and say 「忘記…」 ("forget…").
-2. Update and restart the Nous the duck connects to, which reads and writes the real login keychain for the first time. This needs the user's go-ahead at that moment.
-3. A test next to the duck: remember, call it again, have it answer, and forget.
+1. Update and restart the Nous the duck connects to, which reads and writes the real login keychain for the first time. This needs the user's go-ahead at that moment.
+2. A test next to the duck: remember, call it again, have it answer, and forget.

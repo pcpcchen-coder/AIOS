@@ -55,6 +55,8 @@ import { forgetHistoryArtifact, HistoryQueryError, parseHistoryQuery, searchHist
 import type { HistoryDetail } from "../shared/history.ts";
 import { DUCK_PLACES_API, DUCK_PLACES_KEY_HEADER, DUCK_PLACES_PATH } from "../shared/duck-places.ts";
 import type { DuckPlacesEditor } from "./duck/places-editor.ts";
+import { DUCK_MEMORY_API, DUCK_MEMORY_KEY_HEADER, DUCK_MEMORY_PATH } from "../shared/duck-memory-page.ts";
+import type { DuckMemoryPage } from "./memory/duck-page.ts";
 import { DUCK_SPEAK_PATHS, isDuckSpeakReport, type DuckSpeakAction } from "../shared/duck-speak-only.ts";
 import { SpeakOnlyRefused, type DuckSpeakOnly, type SpeakOnlyResult } from "./duck/speak-only.ts";
 import type { Integrations } from "./integrations/index.ts";
@@ -247,6 +249,8 @@ export interface AppOptions {
   };
   /** 地點叫法編輯頁（DUCK-8 補）：只有 NOUS_DUCK 打開時有；沒有時頁面與 API 都是 404。 */
   duckPlaces?: Pick<DuckPlacesEditor, "allowed" | "view" | "save">;
+  /** 鴨子自己記憶的管理頁（ADR-0005）；沒有時頁面與 API 都是 404。 */
+  duckMemoryPage?: Pick<DuckMemoryPage, "allowed" | "view" | "act">;
   /** DN-3：終端機的螢幕狀態（頁面回報、Pi 的 aios-display 讀）。未提供時兩條路由 404。 */
   terminalDisplay?: { report(id: string, screen: ScreenState): void; requestWindow(id: string, mode: WindowMode): void; view(id: string): { screen: ScreenState; fresh: boolean; window: WindowMode | null } };
   /**
@@ -440,6 +444,8 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
         // 地點叫法編輯頁：旗標關閉時不存在（不落到 SPA fallback）。頁面本身沒有任何叫法，資料要帶鑰匙向 API 拿。
         const placesPage = url.pathname === DUCK_PLACES_PATH || url.pathname === `${DUCK_PLACES_PATH}.html`;
         if (placesPage && !options.duckPlaces) throw new HttpError(404, "not found");
+        const memoryPage = url.pathname === DUCK_MEMORY_PATH || url.pathname === `${DUCK_MEMORY_PATH}.html`;
+        if (memoryPage && !options.duckMemoryPage) throw new HttpError(404, "not found");
         // 喚醒只有在引擎核對通過時才需要編譯 wasm（WK-01a 清單是空的，所以 CSP 和旗標關閉時相同）。
         serveStatic(res, url.pathname, options.distDir, !!options.camera?.view().enabled, options.wake?.runtime() === "ok");
       }
@@ -464,6 +470,16 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
       const result = places.save(await readJson(req));
       if (!result) throw new HttpError(400, "places must be a list of { id, names }");
       return sendJson(res, result.ok ? 200 : result.why === "invalid" ? 422 : 409, result);
+    }
+    if (options.duckMemoryPage && path === DUCK_MEMORY_API) {
+      const page = options.duckMemoryPage;
+      // 和地點叫法一樣，GET 也要鑰匙：記憶內容不能給 Pi 上的程式讀。
+      if (!page.allowed(req.headers[DUCK_MEMORY_KEY_HEADER])) throw new HttpError(403, "memory page key required");
+      if (method === "GET") return sendJson(res, 200, await page.view());
+      if (method !== "POST") throw new HttpError(405, "method not allowed");
+      const result = await page.act(await readJson(req));
+      if (!result) throw new HttpError(400, "unknown memory action");
+      return sendJson(res, 200, result);
     }
     // 設定寫入（POST /api/settings/*）：路由表在 server/routes/settings.ts；寫入成功後回整份設定。
     const settingsWrite = findSettingsWrite(method, path);
@@ -1279,14 +1295,14 @@ function serveStatic(res: ServerResponse, pathname: string, distDir: string | nu
   }
   // 成果紀錄的獨立網頁（HIST-1）：只有使用者自己打開 /history 才提供，不是預設頁。
   if (pathname === "/history" || pathname === "/history/") pathname = "/history.html";
-  if (pathname === DUCK_PLACES_PATH) pathname = `${DUCK_PLACES_PATH}.html`;
+  if (pathname === DUCK_PLACES_PATH || pathname === DUCK_MEMORY_PATH) pathname = `${pathname}.html`;
   const relative = normalize(decodeURIComponent(pathname)).replace(/^([/\\])+/, "");
   let file = join(distDir, relative);
   if (!file.startsWith(distDir + sep) && file !== distDir) throw new HttpError(403, "forbidden");
   if (!existsSync(file) || statSync(file).isDirectory()) file = join(distDir, "index.html");
   const type = CONTENT_TYPES[extname(file)] ?? "application/octet-stream";
   const headers: Record<string, string> = { "Content-Type": type };
-  if (type.startsWith("text/html")) Object.assign(headers, file.endsWith(`${sep}history.html`) || file.endsWith(`${sep}duck-places.html`) ? historyPageHeaders() : pageHeaders(camera, wake), { "Cache-Control": "no-cache" });
+  if (type.startsWith("text/html")) Object.assign(headers, file.endsWith(`${sep}history.html`) || file.endsWith(`${sep}duck-places.html`) || file.endsWith(`${sep}duck-memory.html`) ? historyPageHeaders() : pageHeaders(camera, wake), { "Cache-Control": "no-cache" });
   if (type.startsWith("text/javascript")) Object.assign(headers, scriptHeaders());
   res.writeHead(200, headers);
   res.end(readFileSync(file));

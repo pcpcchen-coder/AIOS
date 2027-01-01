@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -173,6 +173,29 @@ describe.skipIf(!realLockAvailable)("the duck's own memory under npm start (ADR-
     vi.unstubAllGlobals();
     await boot("", "live", {}, false, own(async () => { throw new MemoryStoreError("key_unavailable"); }));
     await status("unavailable");
+  });
+
+  it("the memory page's API needs this start's key, refuses other sites, and does not exist without the duck's own memory", async () => {
+    await boot("", "live", {}, false, own());
+    await status("ready");
+    const api = `${core!.url}/api/duck/memory`;
+    for (const headers of [{}, { "x-nous-duck-memory-key": "wrong" }] as Record<string, string>[]) {
+      expect((await fetch(api, { headers })).status).toBe(403);
+      expect((await fetch(api, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ do: "enable", enabled: false }) })).status).toBe(403);
+    }
+    const key = readFileSync(join(root!, "config", "duck-memory-page.url"), "utf8").trim().split("#")[1]!;
+    const headers = { "x-nous-duck-memory-key": key, "content-type": "application/json" };
+    expect(await (await fetch(api, { headers })).json()).toEqual({ ok: true, enabled: true, account: "allowed", items: [] });
+    const post = (body: unknown, more = {}) => fetch(api, { method: "POST", headers: { ...headers, ...more }, body: JSON.stringify(body) });
+    expect((await post({ do: "enable", enabled: false }, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await post({ do: "nope" })).status).toBe(400);
+    // 在這一頁關掉：鴨子的設定頁馬上看得到。
+    expect(await (await post({ do: "enable", enabled: false })).json()).toMatchObject({ done: true, view: { enabled: false } });
+    await status("disabled");
+    await core!.close();
+    vi.unstubAllGlobals();
+    await boot("", "live", { NOUS_DUCK_MEMORY: "off" }, false, own());
+    for (const path of ["/api/duck/memory", "/duck-memory", "/duck-memory.html"]) expect((await fetch(core!.url + path)).status, path).toBe(404);
   });
 
   it("is not created when NOUS_DUCK is off, NOUS_DUCK_MEMORY=off, or Nous.app injects its own memory", async () => {

@@ -24,8 +24,9 @@ export default defineConfig({
     headers: dev,
   },
   preview: { headers: page },
-  // 三個頁面：主畫面（index.html）與成果紀錄的獨立網頁（history.html，核心以 /history 提供；只在使用者自己打開時出現）、
-  // 地點叫法編輯頁（duck-places.html，核心以 /duck-places 提供；NOUS_DUCK 關閉時 404）。
+  // 四個頁面：主畫面（index.html）與成果紀錄的獨立網頁（history.html，核心以 /history 提供；只在使用者自己打開時出現）、
+  // 地點叫法編輯頁（duck-places.html，核心以 /duck-places 提供；NOUS_DUCK 關閉時 404）、
+  // 鴨子的記憶管理頁（duck-memory.html，核心以 /duck-memory 提供；鴨子沒有自己的記憶時 404）。
   build: {
     outDir: "dist",
     emptyOutDir: true,
@@ -35,6 +36,7 @@ export default defineConfig({
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
         history: fileURLToPath(new URL("./history.html", import.meta.url)),
         duckPlaces: fileURLToPath(new URL("./duck-places.html", import.meta.url)),
+        duckMemory: fileURLToPath(new URL("./duck-memory.html", import.meta.url)),
       },
     },
   },
