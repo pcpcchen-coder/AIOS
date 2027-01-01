@@ -38,8 +38,18 @@ Shared by all pages: common one-to-one simplified characters were added to the c
 
 `tests/duck-memory-confirm.test.ts` and `tests/live-tool-caller.test.ts`, **unit tests** with synthetic transcripts.
 
+### Result on the duck (2027-01-01 22:44–22:46)
+
+After the update and restart the user tried two calls next to the duck with a real voice and reported that it remembered. The log (codes, times and counts only):
+
+- First call: repeating a fact that was already stored gave the code `known`; the confirmation phrase that followed was `no_question` and, as designed, was no longer answered with "not changed".
+- Same call: a new fact opened a confirmation card and was saved at the first confirmation phrase (`saved`), with no `too_early`.
+- Second call (a new one): after the user's question the core handed over 2 facts; `recall_memory` was not called.
+
+This confirms that cause 1 does happen on the duck. It was one user and two calls.
+
 ## Not verified
 
-- **The corrected version has not been tried with a real voice model and the duck.**
-- The voice model may already be speaking when the core hands over the facts; whether it first says "I don't know" can only be seen on the duck.
+- Simplified transcripts and casual openings (cause 2) were not checked separately on the duck.
+- The voice model may already be speaking when the core hands over the facts; the log does not show whether it first said "I don't know".
 - Once a call has used memory, background work cannot be delegated in the same call. This is the existing rule and was not changed.
