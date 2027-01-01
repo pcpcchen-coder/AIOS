@@ -170,4 +170,55 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-7: 「確認記住」 on the duck"
     expect(live.call.spoken()).toHaveLength(1);
     expect(misses()).toHaveLength(1);
   });
+
+  // DUCK-MEM-8：使用者 2027-01-01 第二次實測，鴨子停下約 1.9 秒後才說「確認記住」，還是被當成太早。
+  it("the duck page says playback finished: an answer right after counts; while it is still playing it does not", async () => {
+    const h = make();
+    const { binding } = await ask(h);
+    binding.onPagePhase("speaking", h.clock.now);
+    advance(h, 3000);
+    binding.onPagePhase("listening", h.clock.now);
+    advance(h, 200);
+    hear(binding, HEAD + TAIL, h);
+    advance(h, 500);
+    binding.onUserSpeechStart(h.clock.now);
+    advance(h, 900);
+    await say(binding, "確認記住", h);
+    expect(await saved(h)).toEqual(["喜歡烏龍茶"]);
+
+    // 逐字稿先到、喇叭還在播：聽到的確認詞可能是自己的聲音，不存。
+    const h2 = make();
+    const second = await ask(h2);
+    second.binding.onPagePhase("speaking", h2.clock.now);
+    hear(second.binding, HEAD + TAIL, h2);
+    advance(h2, 1000);
+    await say(second.binding, "確認記住", h2);
+    expect(await saved(h2)).toEqual([]);
+    expect(misses()).toEqual(["too_early"]);
+
+    // 剛播完的尾音（300 毫秒內）也不算。
+    const h3 = make();
+    const third = await ask(h3);
+    third.binding.onPagePhase("speaking", h3.clock.now);
+    hear(third.binding, HEAD + TAIL, h3);
+    advance(h3, 1000);
+    third.binding.onPagePhase("listening", h3.clock.now);
+    advance(h3, 100);
+    await say(third.binding, "確認記住", h3);
+    expect(await saved(h3)).toEqual([]);
+  });
+
+  it("an old 「播完」 from before the question does not shorten the wait", async () => {
+    const h = make();
+    await enable(h, "Amy", [CLAUDE, CODEX]);
+    const { binding } = await startCall(h);
+    binding.onPagePhase("listening", h.clock.now);
+    advance(h, 1000);
+    await say(binding, "記住，我喜歡烏龍茶", h);
+    hear(binding, HEAD + TAIL, h);
+    advance(h, 1000);
+    await say(binding, "確認記住", h);
+    expect(await saved(h)).toEqual([]);
+    expect(misses()).toEqual(["too_early"]);
+  });
 });

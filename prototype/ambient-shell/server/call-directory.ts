@@ -1,3 +1,4 @@
+import type { DuckReportPhase } from "../shared/duck-terminal.ts";
 import type { Locale } from "../shared/i18n.mjs";
 
 // DUCK-9：進行中的即時語音通話名冊（只登記有核心控制連線、可以送一句話進去的通話）。
@@ -9,6 +10,8 @@ export interface DirectoryCall {
   readonly closed: Promise<void>;
   readonly active: boolean;
   inject(channel: "speakable" | "commentary", text: string): void;
+  /** DUCK-MEM-8：鴨子頁面回報的語音狀態（記憶的確認要等喇叭播完）。 */
+  pagePhase?(phase: DuckReportPhase): void;
 }
 
 export interface DirectoryEntry {
@@ -39,6 +42,12 @@ export class CallDirectory {
   /** 有沒有任何頁面的通話還開著（ADR-0036：Mac 在通話時鴨子也不主動做事）。 */
   anyActive(): boolean {
     return [...this.entries.values()].some((entry) => entry.call.active);
+  }
+
+  /** 頁面回報語音狀態 → 那一通通話。 */
+  pagePhase(sessionId: string, phase: DuckReportPhase): void {
+    const call = this.entries.get(sessionId)?.call;
+    if (call?.active) call.pagePhase?.(phase);
   }
 
   get size(): number {

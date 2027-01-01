@@ -720,6 +720,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     ...(duckBridge && duckWakes ? { duck: { terminal: config.duck.terminal, wakeSilenceS: () => duckWakeSilence().seconds, redeemWake: (token, page) => duckWakes.redeem(token, page), onPhase: (sessionId, phase) => {
       seeTiming?.phase(sessionId, phase);
       duckErrandTools?.onPhase(phase);
+      duckCalls?.pagePhase(sessionId, phase);
       duckBridge.observe({ kind: "phase", sessionId, phase });
     }, onLevel: (sessionId, rms) => duckBridge.observe({ kind: "level", sessionId, rms }), onEmotion: (sessionId, expression, durationS) => duckBridge.observe({ kind: "emotion", sessionId, expression, durationS }), ...(duckSpeaker ? { speaker: {
       call: (token, page, sdp) => duckSpeaker.call(token, page, sdp),
