@@ -4,6 +4,8 @@
 
 # DUCK-MEM-2 validation: who is speaking next to the duck, sentence forms, "remember this", and privacy mode
 
+> **Update 2027-01-01**: with `NOUS_DUCK=on` the duck's memory rules are now on by default and `duck` no longer has to be listed; use `NOUS_DUCK_MEMORY=off` to turn them off. See [duck-memory-default-on-2027-01-01](duck-memory-default-on-2027-01-01.en.md). "Off by default" below describes the state at the time.
+
 Date: 2026-12-24, Asia/Taipei. Branch: `claude/duck-memory-people` (merged with `main` `cab8efa`, which includes AIOS#172 and #173). Flag: same as DUCK-MEM-1, `duck` listed in `NOUS_MEMORY_ROUTES` together with `NOUS_DUCK=on`, **off by default**.
 
 **Verification level: fixtures / unit tests (run on a Mac).** No real voice model, speech recognition, microphone or speaker; never run with the real Nous.app and never run on the duck. For the wiring in `server/nous.ts`, a test with the real `startNous` checks that the page reaches the memory layer; the rest (the notice of a privacy mode change from the duck link) is only type-checked. All people and content are fictional.

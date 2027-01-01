@@ -4,6 +4,8 @@
 
 # DUCK-MEM-3 驗證：斷線時照常用記憶、「你記得我什麼？」直接念出內容
 
+> **2027-01-01 更新**：`NOUS_DUCK=on` 時，鴨子的記憶規則改成預設打開，不必再列 `duck`；要關掉用 `NOUS_DUCK_MEMORY=off`。見 [duck-memory-default-on-2027-01-01](duck-memory-default-on-2027-01-01.md)。下文的「預設關閉」是當時的狀態。
+
 日期：2026-12-24，Asia/Taipei。分支：`claude/duck-memory-no-limits`（基於 main `7d22119`）。旗標沿用 `NOUS_MEMORY_ROUTES` 的 `duck`（而且 `NOUS_DUCK=on`），**預設關閉**；關著時和之前一樣。
 
 **驗證層級：fixture／單元測試（Mac 上跑）。** 沒有真的語音模型、麥克風或喇叭，沒有在 Nous.app 或鴨子上跑過。模型會不會照念是假設。

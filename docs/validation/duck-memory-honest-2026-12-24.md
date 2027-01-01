@@ -4,6 +4,8 @@
 
 # DUCK-MEM-1 驗證：沒有畫面的鴨子終端上，記憶的結果照實念出
 
+> **2027-01-01 更新**：`NOUS_DUCK=on` 時，鴨子的記憶規則改成預設打開，不必再列 `duck`；要關掉用 `NOUS_DUCK_MEMORY=off`。見 [duck-memory-default-on-2027-01-01](duck-memory-default-on-2027-01-01.md)。下文的「預設關閉」是當時的狀態。
+
 日期：2026-12-24，Asia/Taipei。分支：`claude/duck-memory-honest`（基於 main `f3f4566`）。旗標：`NOUS_MEMORY_ROUTES` 新的值 `duck`（而且 `NOUS_DUCK=on`），**預設關閉**。
 
 **驗證層級：fixture／單元測試（Mac 上跑）。** 沒有接真的語音模型、沒有真的麥克風或喇叭、沒有在鴨子上跑過。「模型會照念核心送的句子」是假設：測試驗的是核心送出什麼、什麼時候送。記憶層本身（MEM-1～MEM-5b）的 Mac gate 仍然沒有執行，這一批建在它上面。

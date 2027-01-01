@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../server/config.ts";
 import { DUCK_TOOL } from "../server/integrations/adapters/duck.ts";
-import { DUCK_SENTENCES, inspectBatch, inspectText, isMemoryWrite } from "../server/memory/duck-voice.ts";
+import { claimsMemory, DUCK_SENTENCES, inspectBatch, inspectText, isMemoryWrite } from "../server/memory/duck-voice.ts";
 import { DuckNoMemoryPort } from "../server/memory/duck-no-memory.ts";
 import { buildLiveInstructions, buildRealtimeInstructions } from "../server/realtime.ts";
 import { chunkForAppend } from "../shared/frameless.ts";
@@ -31,8 +31,17 @@ beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "nous-duck-memory-")); key =
 afterEach(async () => { await Promise.all(open.splice(0).map(h => h.close())); rmSync(dir, { recursive: true, force: true }); });
 
 describe("DUCK-MEM-1 flag", () => {
-  it("NOUS_MEMORY_ROUTES accepts duck (default off)", () => {
-    expect(loadConfig({}).memoryRoutes.duck).toBe(false);
+  it("on by default when the duck is on; NOUS_DUCK_MEMORY=off wins; nothing changes without the duck", () => {
+    const duck = (env: Record<string, string>) => loadConfig(env).memoryRoutes.duck;
+    expect(duck({ NOUS_DUCK: "on" })).toBe(true);
+    expect(duck({ NOUS_DUCK: "on", NOUS_MEMORY_ROUTES: "task" })).toBe(true);
+    expect(duck({ NOUS_DUCK: "on", NOUS_DUCK_MEMORY: "off" })).toBe(false);
+    expect(duck({ NOUS_DUCK: "on", NOUS_MEMORY_ROUTES: "duck", NOUS_DUCK_MEMORY: "off" })).toBe(false);
+    expect(() => duck({ NOUS_DUCK: "on", NOUS_DUCK_MEMORY: "maybe" })).toThrow("NOUS_DUCK_MEMORY");
+    // 其他路徑的預設不變：打開鴨子不會順便放行背景任務、API key 等。
+    expect(loadConfig({ NOUS_DUCK: "on" }).memoryRoutes).toEqual({ api_key: false, task: false, suggest: false, work_summary: false, duck: true });
+    expect(duck({})).toBe(false);
+    expect(duck({ NOUS_DUCK: "off" })).toBe(false);
     expect(loadConfig({ NOUS_MEMORY_ROUTES: "duck" }).memoryRoutes).toEqual({ api_key: false, task: false, suggest: false, work_summary: false, duck: true });
   });
 
@@ -41,6 +50,15 @@ describe("DUCK-MEM-1 flag", () => {
     expect(isMemoryWrite("忘記我喜歡藍色")).toBe(true);
     expect(isMemoryWrite("今天天氣怎樣")).toBe(false);
     expect(isMemoryWrite("沒有記住：現在沒辦法保存，等一下再說一次。")).toBe(false);
+  });
+});
+
+describe("the model claiming it remembered", () => {
+  it("colloquial claims count", () => {
+    for (const text of ["好的，我記住了。", "好，記起來了！", "沒問題，我會記住。", "我幫你記下來。", "我記住囉", "好喔，我會幫你記著", "這件事我記下來了。", "不客氣。我會好好記住的。", "你不吃花生，我會記住。", "別擔心我會記住", "Sure, I'll keep that in mind."]) expect(claimsMemory(text), text).toBe(true);
+  });
+  it("negations, conditions, questions and other uses do not", () => {
+    for (const text of ["我沒辦法幫你記住。", "我現在不能幫你記下來。", "要我幫你記下來嗎？", "如果記憶打開，我會記住。", "打開之後我才會記住。", "設定存好了。", "你記得帶傘。", "今天天氣很好。", "I can't keep that in mind."]) expect(claimsMemory(text), text).toBe(false);
   });
 });
 

@@ -48,7 +48,8 @@ export interface Config {
    * MEM-4a：task＝背景任務自動帶記憶（受保護交辦）；預設關閉，關閉時交辦和 M15 一樣。
    * MEM-5a：suggest＝記憶建議；MEM-5b：work_summary＝工作決定連到任務。兩者都預設關閉。
    * DUCK-MEM-1：duck＝沒有畫面的鴨子終端頁面（NOUS_DUCK_TERMINAL）上，記憶的結果一律用語音照實說（記不了、失敗、確認沒被採用、
-   * 超時），不叫使用者看畫面；記憶沒開或沒有記憶層時，模型不能說「記住了」，說了核心念更正。預設關閉；關閉時和之前一個位元組都不差。
+   * 超時），不叫使用者看畫面；記憶沒開或沒有記憶層時，模型不能說「記住了」，說了核心念更正。
+   * 2027-01-01 起 NOUS_DUCK=on 時預設打開，不必列在這裡（使用者決定）；NOUS_DUCK_MEMORY=off 關掉。NOUS_DUCK 沒開時照舊沒有作用。
    */
   memoryRoutes: { api_key: boolean; task: boolean; suggest: boolean; work_summary: boolean; duck: boolean };
   /** ChatGPT 方案路徑的模型（NOUS_LIVE_MODEL）：一定顯示；只有明確設定時才送出（send）。 */
@@ -145,7 +146,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     realtimeModel: env.NOUS_REALTIME_MODEL?.trim() || "gpt-realtime",
     realtimeVoice: env.NOUS_REALTIME_VOICE?.trim() || "marin",
     realtimeRoute: parseRoute(env.NOUS_REALTIME_ROUTE),
-    memoryRoutes: parseMemoryRoutes(env.NOUS_MEMORY_ROUTES),
+    memoryRoutes: withDuckMemory(parseMemoryRoutes(env.NOUS_MEMORY_ROUTES), (env.NOUS_DUCK ?? "off").trim().toLowerCase() === "on", env.NOUS_DUCK_MEMORY),
     liveModel: { display: env.NOUS_LIVE_MODEL?.trim() || "gpt-live-1-codex", send: env.NOUS_LIVE_MODEL?.trim() || null },
     liveVoice: parseLiveVoice(env.NOUS_LIVE_VOICE),
     liveAgentModel: env.NOUS_LIVE_AGENT_MODEL?.trim() || null,
@@ -185,6 +186,16 @@ function parseMemoryRoutes(raw: string | undefined): { api_key: boolean; task: b
   const values = (raw ?? "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean);
   for (const value of values) if (value !== "live" && value !== "api_key" && value !== "task" && value !== "suggest" && value !== "work_summary" && value !== "duck") throw new Error(`NOUS_MEMORY_ROUTES 只能列出 live、api_key、task、suggest、work_summary、duck，收到 "${value}"`);
   return { api_key: values.includes("api_key"), task: values.includes("task"), suggest: values.includes("suggest"), work_summary: values.includes("work_summary"), duck: values.includes("duck") };
+}
+
+/**
+ * 鴨子終端的記憶規則（memoryRoutes.duck）：NOUS_DUCK=on 時預設打開。這只決定鴨子的對話「照不照實說、用不用鴨子自己的一份本次人物」，
+ * 不會替人打開記憶，也不會產生同意。NOUS_DUCK_MEMORY=off 一律關掉（就算 NOUS_MEMORY_ROUTES 列了 duck）；其他值報錯，不要讓人猜。
+ */
+function withDuckMemory<T extends { duck: boolean }>(routes: T, duckEnabled: boolean, raw: string | undefined): T {
+  const mode = raw?.trim().toLowerCase() || "on";
+  if (mode !== "on" && mode !== "off") throw new Error(`NOUS_DUCK_MEMORY 只能是 on 或 off，收到 "${mode.slice(0, 20)}"`);
+  return { ...routes, duck: mode === "on" && (routes.duck || duckEnabled) };
 }
 
 function parseRoute(raw: string | undefined): RoutePreference {
