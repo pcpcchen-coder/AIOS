@@ -3,11 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryService } from "../server/memory/service.ts";
+import { MemoryStore } from "../server/memory/store.ts";
 import { startNous, type NousHandle } from "../server/nous.ts";
 import type { MemoryResponse } from "../shared/memory.ts";
-import { realLockAvailable } from "./fixtures/memory-lock.ts";
+import { realLockAvailable, testLockProvider } from "./fixtures/memory-lock.ts";
 import { fakeBox } from "./fixtures/memory-service.ts";
 import { MockDuck } from "./fixtures/mock-duck.ts";
 
@@ -17,6 +18,9 @@ import { MockDuck } from "./fixtures/mock-duck.ts";
 let core: NousHandle | null = null;
 let duck: MockDuck | null = null;
 let root: string | null = null;
+// 正式程式只在 macOS 開記憶檔；Linux CI 用測試鎖跑同一套加密與寫檔。
+const openStore = MemoryStore.open.bind(MemoryStore);
+beforeEach(() => { vi.spyOn(MemoryStore, "open").mockImplementation((options) => openStore({ ...options, lockProvider: testLockProvider })); });
 afterEach(async () => {
   duck?.disconnect();
   await core?.close();
