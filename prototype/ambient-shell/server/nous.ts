@@ -67,7 +67,7 @@ import { MemoryStore, type MemorySecretBox } from "./memory/store.ts";
 import { claudeAccountKey, codexTarget, openaiRealtimeTarget } from "./providers.ts";
 import { MemoryBoundary } from "./memory/boundary.ts";
 import { DuckNoMemoryPort } from "./memory/duck-no-memory.ts";
-import { duckMemoryGate } from "./memory/duck-voice.ts";
+import { duckMemoryGate, duckMemoryWrites } from "./memory/duck-voice.ts";
 import type { LiveMemoryPort } from "./memory/live.ts";
 import { SealedVault, VaultError, type VaultFailure } from "./sealed-vault.ts";
 import type { MemoryLockProvider } from "./memory/store.ts";
@@ -267,6 +267,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   const port = options.fallbackPort ? await freePort(config.port) : config.port;
 
   let notify = () => {};
+  /** 鴨子設定頁的記憶開關與記憶狀態有變時重送 Nous 的 hello（回讀）。 */
+  let syncDuckMemory = () => {};
   let notifyPresence = () => {};
   const auth = new ChatGPTAuth({ dir: config.configDir, callbackPort: config.oauthPort, onChange: () => notify() });
   const providers = new ProviderManager({
@@ -377,7 +379,13 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // 鴨子設定頁的「喚醒後等你開口」（hello.wake_silence_s）：以鴨子的為準；值變了就推給鴨子終端的頁面（下一通喚醒就用新值，
   // 進行中的通話不變）。回讀：Nous 自己的 hello 帶「現在在用的秒數」，和鴨子上次收到的不同就重送（鴨子設定頁靠它顯示已生效）。
   const duckWakeSilence = (): { seconds: number; source: "duck" | "config" } => resolveDuckWakeSilence(duckLink?.snapshot().hello?.wake_silence_s, config.duck.wakeSilenceS);
-  duckLink?.setHelloFields(() => ({ wake_silence_s: duckWakeSilence().seconds, ...(config.duck.errands ? { errands: {} } : {}) }));
+  duckLink?.setHelloFields(() => ({ wake_silence_s: duckWakeSilence().seconds, ...duckMemoryHello(), ...(config.duck.errands ? { errands: {} } : {}) }));
+  // 鴨子設定頁的記憶開關（hello.memory）：鴨子有送才回報。值就是 duckGate／duckMemoryWrites 現在照著做的；status 說記憶能不能用。
+  let duckMemoryStatus = (): string => "no_layer";
+  function duckMemoryHello(): { memory?: { use: boolean; write: boolean; status: string } } {
+    const set = duckLink?.snapshot().hello?.memory;
+    return set ? { memory: { use: set.use, write: set.write, status: duckMemoryStatus() } } : {};
+  }
   let duckWakeSilenceSeen: number | null = null;
   duckLink?.onHello((hello) => {
     const raw = hello.wake_silence_s;
@@ -416,7 +424,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // DUCK-MEM-1：NOUS_DUCK 打開時預設如此（NOUS_DUCK_MEMORY=off 關掉）：鴨子終端頁面的通話是「沒有畫面」：記憶的結果照實念出、
   // 沒有記憶時模型不能說記住了（server/memory/duck-voice.ts）。關掉時一律 false，兩條路徑和加入之前一個位元組都不差。
   const duckMemoryHonest = config.memoryRoutes.duck && config.duck.enabled;
-  // DUCK-MEM-2：鴨子的隱私模式（state.privacy_mode）。斷線或還沒收到 state 時不知道，鴨子的通話先不用記憶。
+  // DUCK-MEM-2：鴨子的隱私模式（state.privacy_mode）與設定頁的開關（hello.memory）；沒收到過的都當作可以用。
   const duckGate = () => duckMemoryGate(duckLink?.snapshot());
   const duckScreenless = (page: string | undefined): boolean => duckMemoryHonest && page === config.duck.terminal;
   const realtime = new RealtimeBridge({
@@ -591,7 +599,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
         // MEM-5b：工作決定連到任務（NOUS_MEMORY_ROUTES 列出 work_summary；預設關閉）。
         workSummary: config.memoryRoutes.work_summary,
         // DUCK-MEM-2：鴨子終端用自己的一份本次人物（NOUS_MEMORY_ROUTES 列出 duck；預設關閉）。
-        ...(duckMemoryHonest ? { duckTerminal: config.duck.terminal, duckGate } : {}),
+        ...(duckMemoryHonest ? { duckTerminal: config.duck.terminal, duckGate, duckWrites: () => duckMemoryWrites(duckLink?.snapshot()) } : {}),
         // MEM-4a：受保護交辦的任務端（同意對象沿用目前任務引擎的 claude／chatgpt 同意；模擬引擎不帶記憶）與撤銷傳播。
         // MEM-5b：scopedList（工作決定卡與記憶清單的連結標題；撤回中與讀不到的給外殼）、taskState（不解密，只看在不在）。
         tasks: {
@@ -618,13 +626,28 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
       })
     : null;
   if (duckMemoryHonest && duckLink && memory) {
-    let restricted = false;
-    duckLink.onState(() => {
-      const now = duckGate() === "private";
-      if (now === restricted) return;
-      restricted = now;
-      log(`鴨子：隱私模式${now ? "不准用記憶" : "恢復一般（下一次喚醒起可以用記憶）"}`);
-      if (now) memory.duckPrivacyTightened();
+    let last = duckGate();
+    const applyGate = () => {
+      const now = duckGate();
+      if (now === last) return;
+      last = now;
+      log(`鴨子：${now === "private" ? "隱私模式不准用記憶" : now === "off" ? "設定頁關了記憶" : "可以用記憶了（下一次喚醒起）"}`);
+      if (now !== "open") memory.duckMemoryStopped(now === "off" ? "setting" : "privacy");
+    };
+    duckLink.onState(applyGate);
+    duckLink.onHello(applyGate);
+  }
+  if (duckLink) {
+    duckMemoryStatus = () => !memory ? "no_layer" : !duckMemoryHonest ? "route_off" : memory.duckStatus();
+    syncDuckMemory = () => {
+      const now = duckMemoryHello().memory;
+      const sent = duckLink.nousHello()?.memory;
+      if (!now || (sent && sent.use === now.use && sent.write === now.write && sent.status === now.status)) return;
+      if (duckLink.resendHello()) log(`鴨子：設定頁的記憶開關：使用${now.use ? "開" : "關"}、用說的記住${now.write ? "開" : "關"}（${now.status}）`);
+    };
+    duckLink.onHello((hello) => {
+      syncDuckMemory();
+      if (hello.memory && memory && duckMemoryHonest) void memory.duckOpen().then(() => syncDuckMemory(), () => syncDuckMemory());
     });
   }
   const terminals = new TerminalPresence({
@@ -729,7 +752,10 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     const sent = server.requestVoice(terminal, duckWakes.issue(terminal));
     log(`鴨子：聽到喚醒詞，已請終端頁面（${terminal}）開始對話（${sent} 個頁面）`);
   });
-  notify = server.notifySettings;
+  notify = () => {
+    server.notifySettings();
+    syncDuckMemory();
+  };
   pageConnected = (source) => server.connectedSources().has(source) && (source === MAIN_SOURCE || terminals.status().terminals.some((t) => t.id === source));
   notifyPresence = server.notifyMemoryPresence;
 

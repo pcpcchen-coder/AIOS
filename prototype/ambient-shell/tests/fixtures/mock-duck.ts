@@ -51,6 +51,8 @@ export interface MockDuckOptions {
   speechEmotions?: string[];
   /** 鴨子設定頁的「喚醒後等你開口」（hello.wake_silence_s）；沒給就不帶。型別故意放寬，測不合法的值。 */
   wakeSilenceS?: unknown;
+  /** 鴨子設定頁的記憶開關（hello.memory）；沒給就不帶（照舊版 duckd）。 */
+  memory?: { use: boolean; write: boolean };
   sounds?: string[];
   /** ADR-0034：hello.move_limits；沒給就不宣告，move 會被拒（照舊版 duckd）。 */
   moveLimits?: MoveLimits;
@@ -221,6 +223,12 @@ export class MockDuck {
     this.sendHello();
   }
 
+  /** 設定頁改了記憶的開關就重送 hello。 */
+  setMemory(memory: { use: boolean; write: boolean } | undefined): void {
+    this.options.memory = memory;
+    this.sendHello();
+  }
+
   /** DUCK-4：對應表改了就重送 hello（duck-link：不用重連）。 */
   setMoves(moves: DuckMove[]): void {
     this.options.moves = moves;
@@ -246,6 +254,7 @@ export class MockDuck {
       expressions: this.options.expressions ?? ["neutral", "happy", "curious", "sleepy"],
       ...(this.options.speechEmotions ? { speech_emotions: this.options.speechEmotions } : {}),
       ...(this.options.wakeSilenceS !== undefined ? { wake_silence_s: this.options.wakeSilenceS as number } : {}),
+      ...(this.options.memory ? { memory: this.options.memory } : {}),
       sounds: this.options.sounds ?? [],
       ...(this.options.dockPower ? { dock_power: true } : {}),
       ...(this.options.moveLimits ? { move_limits: this.options.moveLimits } : {}),

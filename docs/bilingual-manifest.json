@@ -638,6 +638,13 @@
       "translationSha256": "702fb835c533cfa35bc277ae351badcbec526ad9eff86f6a125717bc12eb7bbe"
     },
     {
+      "source": "docs/validation/duck-memory-switches-2027-01-01.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-memory-switches-2027-01-01.en.md",
+      "sourceSha256": "45867726dbd3d11660c6afbf4fff82d793657c504aa6491e5aabd47a5110982c",
+      "translationSha256": "5708348c30fd9a2d4d8add02c5eab00eb6a9170fd7dcc168dde18e3b3c7c98f3"
+    },
+    {
       "source": "docs/validation/duck-mission-speech-2026-12-24.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-mission-speech-2026-12-24.en.md",

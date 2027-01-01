@@ -9,7 +9,7 @@ import type { ContextLease, MemorySession } from "./boundary.ts";
 import { parseMemoryText, toTraditional, unselectPhrase } from "./parse.ts";
 import type { ContextFact } from "./retrieve.ts";
 import { MAIN_SOURCE } from "../../shared/terminal.ts";
-import { claimsMemory, confirmPhrase, DUCK_SENTENCES, DuckHonesty, duckNoticeSentence, duckReceiptSentence, inspectBatch, inspectText, isMemoryWrite, refusalOf, type DuckRefusal } from "./duck-voice.ts";
+import { claimsMemory, confirmPhrase, DUCK_SENTENCES, DuckHonesty, duckNoticeSentence, duckReceiptSentence, inspectBatch, inspectText, isMemoryWrite, refusalOf, refusalText, type DuckBlock, type DuckRefusal } from "./duck-voice.ts";
 import { refersToPrevious, withPrevious } from "./duck-parse.ts";
 import { confirmLine, normalizeSpoken, type VoiceAction } from "./spoken.ts";
 
@@ -435,7 +435,9 @@ export interface LiveBindingOptions {
    */
   screenless?: boolean;
   /** DUCK-MEM-2：這段鴨子對話不能用記憶的原因（只影響念出的句子；不取用、不寫入由 MemoryService 執行）。 */
-  blocked?: () => "privacy" | null;
+  blocked?: () => DuckBlock | null;
+  /** 鴨子設定頁的「可以用說的記住」（只影響念出的句子；不寫入由 MemoryService 執行）。沒有提供＝可以。 */
+  writes?: () => boolean;
 }
 
 const SENTENCES = {
@@ -1243,7 +1245,8 @@ export class LiveMemoryBinding implements LiveMemoryPort {
     const readsInjected = this.injected.some((x) => at - x.at <= 30_000 && (norm.includes(x.text) || x.text.includes(norm)));
     if ((this.honesty ? claimsMemory(text) : MEMORY_CLAIM.test(text)) && !readsInjected && at - this.lastReceiptAt > CLAIM_RECEIPT_MS) {
       this.lastReceiptAt = at;
-      if (this.honesty) {
+      if (this.honesty && this.options.writes?.() === false) this.say(this.text(DUCK_SENTENCES.claimFix, this.text(refusalText("write"))));
+      else if (this.honesty) {
         if (pending) this.rearm(pending, this.text(DUCK_SENTENCES.claim));
         else this.say(this.text(DUCK_SENTENCES.claim));
       } else this.notice(this.text("還沒有保存。要保存，請照畫面上的確認卡做。"));
@@ -1298,11 +1301,19 @@ export class LiveMemoryBinding implements LiveMemoryPort {
           return;
         }
         this.pending = null;
+        // 問完之後才在設定頁關掉「可以用說的記住」：不寫，念真正的原因。
+        if (this.honesty && p.action !== "forget" && this.options.writes?.() === false) {
+          this.service.voiceCancel(p.card);
+          call.emit({ kind: "memory_card", card: p.card, open: false });
+          this.honesty.say(this.text(DUCK_SENTENCES.refused, this.text(refusalText("write"))));
+          return;
+        }
         const result = await this.service.voiceConfirm(p.card);
         call.emit({ kind: "memory_card", card: p.card, open: false });
         if (result.status === "receipt_expired") {
           call.emit({ kind: "memory_notice", message: "這張確認卡已失效（可能換了人物或超過時間）" });
-          if (this.honesty) this.honesty.say(this.text(DUCK_SENTENCES.expired));
+          const blocked = this.options.blocked?.() ?? null;
+          if (this.honesty) this.honesty.say(blocked ? this.text(DUCK_SENTENCES.refused, this.text(refusalText(blocked))) : this.text(DUCK_SENTENCES.expired));
         }
         return;
       }
@@ -1338,6 +1349,13 @@ export class LiveMemoryBinding implements LiveMemoryPort {
           if (!this.call?.active || this.ended) return;
         }
       }
+    }
+    // 問完之後記憶被停用（隱私模式或設定頁關掉）：問句已經作廢，使用者說確認詞時照實念原因，不沉默。
+    const stopped = confirm !== null && confirm !== "forget" && this.honesty ? this.options.blocked?.() ?? null : null;
+    if (stopped) {
+      heard(false);
+      this.honesty?.say(this.text(DUCK_SENTENCES.refused, this.text(refusalText(stopped))));
+      return;
     }
     // 3. 其他：回音不處理；單獨的確認詞（沒有等待中的卡）不當成指令。
     if (this.isEcho(norm, at) || confirm !== null) {

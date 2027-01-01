@@ -108,6 +108,11 @@ export interface HelloMessage extends Base {
    * 放進鴨子終端頁面的 settings.duck.wake_silence_s；改了鴨子重送 hello，下一通喚醒就用新值。不合法時不用、記一行。
    */
   wake_silence_s?: number;
+  /**
+   * 鴨子設定頁的記憶開關（2027-01-01 加，選填）。鴨子送使用者設定的值；Nous 回報現在套用的值，status 說明記憶能不能用。
+   * 鴨子沒帶＝兩項都當作開。不含記憶內容。
+   */
+  memory?: { use: boolean; write: boolean; status?: string };
   /** ADR-0033：鴨子收 dock_power（充電座插座的讀值）。沒有這個欄位的鴨子不送（舊的 duckd 會回 rejected invalid）。 */
   dock_power?: boolean;
   /** ADR-0034：沒有這個欄位的鴨子不收 move。 */

@@ -1,5 +1,5 @@
 import { parseDuckMemoryText } from "./duck-parse.ts";
-import { DUCK_SENTENCES, type DuckMemoryGate } from "./duck-voice.ts";
+import { DUCK_SENTENCES, type DuckBlock, type DuckMemoryGate } from "./duck-voice.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
@@ -175,8 +175,10 @@ export interface MemoryServiceOptions {
    * （每次喚醒從全家共用開始，只有在鴨子旁邊說「我是 X」才換人），不沿用也不影響 Mac 上選的人。沒有給時整個核心只有一份，和之前一樣。
    */
   duckTerminal?: string;
-  /** DUCK-MEM-2：鴨子的通話現在能不能用記憶（依鴨子回報的隱私模式）。變成 private 時呼叫 duckPrivacyTightened()。 */
+  /** DUCK-MEM-2：鴨子的通話現在能不能用記憶（依鴨子回報的隱私模式與設定頁的開關）。變成不是 open 時呼叫 duckMemoryStopped()。 */
   duckGate?: () => DuckMemoryGate;
+  /** 鴨子設定頁的「可以用說的記住」：false 時鴨子的通話不能新增或更正，忘記與查詢照常。沒有提供＝可以。 */
+  duckWrites?: () => boolean;
 }
 
 /** MEM-4a：受保護交辦需要的任務端介面（只在核心內）。 */
@@ -408,8 +410,8 @@ export class MemoryService implements LiveMemoryService {
   private readonly mainSlot: PresenceSlot;
   private readonly duckSlot: PresenceSlot | null = null;
   private readonly slotScope = new AsyncLocalStorage<PresenceSlot>();
-  /** 這段鴨子對話出現過隱私限制；新的一次喚醒才清掉（重建的通話不清）。 */
-  private duckPrivate = false;
+  /** 這段鴨子對話出現過「不能用記憶」（隱私限制或設定頁關掉）；新的一次喚醒才清掉（重建的通話不清）。 */
+  private duckStop: DuckBlock | null = null;
   /** 用 duckSlot 的通話。 */
   private readonly duckCalls = new WeakSet<LiveMemoryBinding>();
   private epochCounter = 0;
@@ -477,6 +479,29 @@ export class MemoryService implements LiveMemoryService {
     const available = !failed && this.options.available();
     const enabled = this.storeState === "ready" && this.store ? this.snapshot().settings.enabled : this.hint();
     return { available, enabled: available && enabled };
+  }
+
+  /**
+   * 鴨子設定頁要顯示的狀態（hello.memory.status；不含內容）。同意看全家共用：每次喚醒都從那裡開始。兩條語音路徑有一條能用就算 ready。
+   * 不開 store：上次開著但還沒載入時先回 unavailable，由 duckOpen() 開好再報一次。
+   */
+  duckStatus(): string {
+    if (this.closed) return "unavailable";
+    if (this.storeState !== "ready" || !this.store) return this.storeState === "unloaded" && this.options.available() && !this.hint() ? "not_setup" : "unavailable";
+    let data: MemorySnapshot;
+    try { data = this.snapshot(); } catch { return "unavailable"; }
+    if (data.settings.setupAt === null) return "not_setup";
+    if (!data.settings.enabled) return "disabled";
+    const routes = (["live", "api_key"] as const).filter(r => this.boundary.routeEnabled(r));
+    if (routes.length === 0) return "route_disabled";
+    const targets = routes.map(r => this.targetFor(r)).filter(t => !!t?.account);
+    if (targets.length === 0) return "no_account";
+    return targets.some(t => data.consents.some(c => c.allowed && c.profileId === null && c.provider === t!.provider && c.account === t!.account)) ? "ready" : "no_consent";
+  }
+
+  /** 鴨子連上、而且記憶上次是開著：先把記憶檔開好（下一次喚醒本來就要開），狀態才報得準。沒開過記憶的不碰金鑰。 */
+  async duckOpen(): Promise<void> {
+    if (!this.closed && this.storeState === "unloaded" && this.hint()) await this.ensureOpen();
   }
 
   private snapshot(): MemorySnapshot {
@@ -554,21 +579,26 @@ export class MemoryService implements LiveMemoryService {
     return this.presence.subject.kind === "person" && this.presence.subject.profileId === profileId;
   }
 
-  /** 目前在鴨子的範圍裡，而且這段對話不能用記憶（鴨子回報了隱私模式）。 */
-  private guest(): "privacy" | null {
+  /** 目前在鴨子的範圍裡，而且這段對話不能用記憶（鴨子回報了隱私模式，或設定頁關掉了）。 */
+  private guest(): DuckBlock | null {
     return this.slot === this.mainSlot ? null : this.duckBlocked();
   }
 
-  /** 鴨子的通話不能用記憶的原因。這段對話只要出現過隱私限制，就一直到下一次喚醒才恢復。 */
-  private duckBlocked(): "privacy" | null {
+  /** 鴨子的通話不能用記憶的原因。這段對話只要出現過限制，就一直到下一次喚醒才恢復。 */
+  private duckBlocked(): DuckBlock | null {
     const gate = this.options.duckGate?.() ?? "open";
-    if (gate === "private") this.duckPrivate = true;
-    return this.duckPrivate ? "privacy" : null;
+    if (gate !== "open") this.duckStop = gate === "off" ? "setting" : "privacy";
+    return this.duckStop;
   }
 
-  /** 鴨子切到不能用記憶的隱私模式：鴨子那一份回到全家共用並換世代，帶著記憶的鴨子通話撤銷後重建（重建的通話不帶記憶）。 */
-  duckPrivacyTightened(): void {
-    this.duckPrivate = true;
+  /** 目前在鴨子的範圍裡，而且設定頁關了「可以用說的記住」。 */
+  private writesOff(): boolean {
+    return this.slot !== this.mainSlot && this.options.duckWrites?.() === false;
+  }
+
+  /** 鴨子切到不能用記憶的隱私模式，或設定頁關掉記憶：鴨子那一份回到全家共用並換世代，帶著記憶的鴨子通話撤銷後重建（重建的通話不帶記憶）。 */
+  duckMemoryStopped(why: DuckBlock): void {
+    this.duckStop = why;
     if (this.duckSlot && !this.closed) this.slotScope.run(this.duckSlot, () => this.select(null, "presence", this.presenceOwner));
   }
 
@@ -1943,9 +1973,9 @@ export class MemoryService implements LiveMemoryService {
     const busy = () => previous !== null && !previous.finished && (previous.memoryActive || previous.carriesMemory());
     // DUCK-MEM-2：鴨子終端的通話用自己的那一份本次人物。重建（換人、記憶改了）沿用；新的一通從全家共用開始，不沿用上一個人。
     const duck = this.duckSlot && options.screenless === true ? this.duckSlot : null;
-    if (duck && !options.rebuild) this.duckPrivate = false;
+    if (duck && !options.rebuild) this.duckStop = null;
     if (duck && !options.rebuild) this.slotScope.run(duck, () => { if (this.presence.state !== "unselected") this.select(null, "presence", duck.owner); });
-    const binding = new LiveMemoryBinding(duck ? this.duckVoice(duck) : this, { ...options, route, busy, log: this.log, ...(duck ? { blocked: () => this.duckBlocked() } : {}) });
+    const binding = new LiveMemoryBinding(duck ? this.duckVoice(duck) : this, { ...options, route, busy, log: this.log, ...(duck ? { blocked: () => this.duckBlocked(), writes: () => this.options.duckWrites?.() !== false } : {}) });
     if (duck) this.duckCalls.add(binding);
     this.live = binding;
     if (previous) this.previousVoice.set(binding, previous);
@@ -2192,7 +2222,7 @@ export class MemoryService implements LiveMemoryService {
     if (!segments.some(s => s.op !== "chat" && s.op !== "temporary" && s.op !== "unclear") && !writes) return none;
     const notice = (message: string, speak: string | null = null): VoiceTurnOutcome => ({ kind: "notice", message, speak });
     const blocked = this.guest();
-    if (blocked) return writes ? notice("鴨子的隱私限制：這段對話不使用記憶；這次沒有保存") : none;
+    if (blocked) return writes ? notice(blocked === "setting" ? "鴨子的設定頁關了記憶；這次沒有保存" : "鴨子的隱私限制：這段對話不使用記憶；這次沒有保存") : none;
     const open = this.storeState === "ready" || (this.hint() && await this.ensureOpen());
     if (!open) return writes ? notice("記憶沒有開啟或目前不可用；這次沒有保存") : none;
     return this.exclusive(async () => {
@@ -2219,6 +2249,7 @@ export class MemoryService implements LiveMemoryService {
       // 稱名：有這條路徑的同意、稱名設定開著才把人物名交給 binding（沒有同意時不念任何記憶的中繼資料）。
       const nameOf = (profileId: string | null) => profileId && this.voiceConsented(route) && (this.options.identity?.()?.nameAllowed?.(page) ?? true) ? this.nameOf(profileId) : null;
       for (const seg of segments) {
+        if ((seg.op === "remember" || seg.op === "correct" || seg.op === "unclear") && this.writesOff()) return notice("鴨子的設定頁關了「可以用說的記住」；這次沒有保存");
         const data = this.snapshot();
         switch (seg.op) {
           case "self_id": {
@@ -2298,7 +2329,7 @@ export class MemoryService implements LiveMemoryService {
   voiceConfirm(cardId: string): Promise<{ status: MemoryReceiptStatus }> {
     return this.exclusive(async () => {
       const card = this.cards.get(cardId);
-      if (!card || this.guest() || card.origin !== "live" || card.state.kind !== "voice_confirm" || card.epoch !== this.presence.epoch || card.expires <= this.now() || this.storeState !== "ready" || !this.store) {
+      if (!card || this.guest() || card.origin !== "live" || card.state.kind !== "voice_confirm" || (card.state.action !== "forget" && this.writesOff()) || card.epoch !== this.presence.epoch || card.expires <= this.now() || this.storeState !== "ready" || !this.store) {
         if (card) this.cards.delete(cardId);
         return { status: "receipt_expired" as const };
       }
