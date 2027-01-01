@@ -264,7 +264,7 @@ export class LiveToolCaller {
             voiceDelegated = true;
           } else if (name === "delegate_task" && memory && allowed.has(name) && !this.options.voice && !delegatePolicy("live", memory.blocked(), null).run) {
             // 這通通話帶著記憶：交辦改成問使用者（16 §9、M15；政策集中在 server/memory/live.ts delegatePolicy），不呼叫頁面、TaskStore 不新增。
-            const decision = delegatePolicy("live", true, request.userText ?? null);
+            const decision = delegatePolicy("live", true, request.userText ?? null, caps.screenlessMemory === true);
             const title = decision.run ? null : decision.title;
             memory.delegateBlocked(title);
             output = decision.run ? { ok: false } : decision.output;

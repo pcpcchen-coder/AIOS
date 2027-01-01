@@ -61,9 +61,11 @@ export type DelegateDecision = { run: true } | { run: false; title: string | nul
  * 上面這個兩態政策是 task 或語音路徑沒有放行時的行為（和 MEM-4a 逐位元組相同，tests/memory-live.test.ts 的快照核對）。
  * MEM-4b 放行時改用三態的 voiceDelegateDecision。
  */
-export function delegatePolicy(_route: VoiceRoute, carriesMemory: boolean, title: string | null): DelegateDecision {
+export function delegatePolicy(_route: VoiceRoute, carriesMemory: boolean, title: string | null, screenless = false): DelegateDecision {
   if (!carriesMemory) return { run: true };
   const clean = title?.trim() || null;
+  // 鴨子沒有畫面，不叫人看卡；新的一次喚醒還沒用到記憶，可以照常交辦。
+  if (screenless) return { run: false, title: clean, output: { ok: false, status: "delegate_blocked", message: "這段對話用到了記憶，不能交辦背景工作。請告訴使用者：先結束這段對話，再叫一次鴨子，直接說要交辦的工作。" } };
   return {
     run: false,
     title: clean,
@@ -367,6 +369,8 @@ export interface LiveMemoryPort {
   readonly route: VoiceRoute;
   /** MEM-3：這通沒有用到記憶的原因（連線後的初始狀態；頁面依它顯示）；用到時為 null。 */
   readonly reason: LiveMemoryReason | null;
+  /** 這通在沒有畫面的鴨子終端（交辦被擋時不叫人看卡）。 */
+  readonly screenless?: boolean;
   /** MEM-3：這通送出的記憶筆數（累計）。 */
   readonly usedFacts: number;
   /** MEM-3：控制連線（API key 路徑的旁路）接不上：這通完全不帶記憶（run 裡呼叫；connect 因而不掛 lease）。 */
@@ -563,6 +567,8 @@ export class LiveMemoryBinding implements LiveMemoryPort {
     this.injected.push({ text: normalizeSpoken(sentence), at: this.options.now() });
     if (this.injected.length > 20) this.injected.shift();
   }
+
+  get screenless(): boolean { return this.honesty !== null; }
 
   carriesMemory(): boolean {
     return this.lease !== null;

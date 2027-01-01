@@ -68,6 +68,7 @@ import { claudeAccountKey, codexTarget, openaiRealtimeTarget } from "./providers
 import { MemoryBoundary } from "./memory/boundary.ts";
 import { DuckNoMemoryPort } from "./memory/duck-no-memory.ts";
 import { duckMemoryGate, duckMemoryWrites } from "./memory/duck-voice.ts";
+import type { DuckOwnMemory } from "./memory/duck-own-memory.ts";
 import type { LiveMemoryPort } from "./memory/live.ts";
 import { SealedVault, VaultError, type VaultFailure } from "./sealed-vault.ts";
 import type { MemoryLockProvider } from "./memory/store.ts";
@@ -118,6 +119,11 @@ export interface NousOptions {
    * 沒有注入（瀏覽器版）時 settings.memory 回報不可用，一般聊天照舊。
    */
   memory?: MemoryInjection;
+  /**
+   * 鴨子自己的記憶（ADR-0005；只有 npm start 給）。NOUS_DUCK=on、沒有 NOUS_DUCK_MEMORY=off，而且沒有注入 memory 時才用。
+   * 只有鴨子終端的通話用得到，其他頁面和沒有記憶層時一樣。回 null＝這台機器不能安全保存。
+   */
+  duckMemory?: (configDir: string) => DuckOwnMemory | null;
   /** MEM-2：即時語音停播未確認時強制靜音（App：主視窗 webContents.setAudioMuted）；沒有注入時只記 log。 */
   audio?: { setMuted(muted: boolean): void };
   /**
@@ -183,6 +189,10 @@ export interface MemoryInjection {
   excludeFromBackup?: (dir: string) => Promise<void>;
   /** 本次人物世代改變時通知主視窗（App：webContents.send，不含內容）。 */
   onPresence?: () => void;
+  /** 開記憶檔之前先做的事（拿金鑰）；失敗就是 key_unavailable。 */
+  prepare?: () => Promise<void>;
+  /** 開關提示檔；沒給時是 <configDir>/memory-enabled.json。 */
+  hintFile?: string;
 }
 
 export interface IdentityInjection {
@@ -427,6 +437,10 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // DUCK-MEM-2：鴨子的隱私模式（state.privacy_mode）與設定頁的開關（hello.memory）；沒收到過的都當作可以用。
   const duckGate = () => duckMemoryGate(duckLink?.snapshot());
   const duckScreenless = (page: string | undefined): boolean => duckMemoryHonest && page === config.duck.terminal;
+  // ADR-0005：npm start 沒有注入記憶時，鴨子用自己的一份；其他頁面照舊沒有記憶。
+  const ownMemory = !options.memory && duckMemoryHonest ? options.duckMemory?.(config.configDir) ?? null : null;
+  const memoryOpts: MemoryInjection | undefined = options.memory ?? (ownMemory ? { ...ownMemory, confirm: async () => false } : undefined);
+  const memoryFor = (page: string | undefined): boolean => !ownMemory || duckScreenless(page);
   const realtime = new RealtimeBridge({
     apiKey: config.openaiApiKey,
     model: config.realtimeModel,
@@ -470,8 +484,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     // MEM-2：每通通話一個記憶 binding（server/memory/live.ts）；瀏覽器版沒有記憶層。
     // MEM-3：頁面的確認卡（MCP、家電）開著時不開語音記憶卡（兩條路徑一致）。
     // DUCK-MEM-1：鴨子終端的通話帶 screenless；沒有記憶層（瀏覽器版）時鴨子終端改用 DuckNoMemoryPort（只照實說記不了）。
-    ...(options.memory
-      ? { memory: (ctx: SessionContext) => memory?.openLive({ lookToTalk: !!ctx.lookToTalk, rebuild: !!ctx.rebuild, now: ctx.now, locale: ctx.locale, approvalOpen: () => ctx.approval().open, page: ctx.page, ...(duckScreenless(ctx.page) ? { screenless: true } : {}) }) ?? duckNoMemory(ctx) }
+    ...(memoryOpts
+      ? { memory: (ctx: SessionContext) => !memoryFor(ctx.page) ? null : memory?.openLive({ lookToTalk: !!ctx.lookToTalk, rebuild: !!ctx.rebuild, now: ctx.now, locale: ctx.locale, approvalOpen: () => ctx.approval().open, page: ctx.page, ...(duckScreenless(ctx.page) ? { screenless: true } : {}) }) ?? duckNoMemory(ctx) }
       : duckMemoryHonest ? { memory: duckNoMemory } : {}),
     // 看著說話的問候（ID-02）：頁面只帶互動 ID，短句由家人辨識的核心決策組成；瀏覽器版（沒有 identity）一律「我在」。
     greeting: liveGreetingSource(() => identity, greetings, proactive),
@@ -485,7 +499,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   const apiKeyMemoryReleased = config.memoryRoutes.api_key;
   const apiKeyTarget = () => (apiKeyMemoryReleased ? openaiRealtimeTarget(config.openaiApiKey) : null);
   const apiKeyRoute = new ApiKeyRoute(realtime, !!config.openaiApiKey, config.realtimeVoice, {
-    ...(options.memory ? { memory: (ctx: SessionContext) => memory?.openVoice("api_key", { lookToTalk: !!ctx.lookToTalk, rebuild: !!ctx.rebuild, now: ctx.now, locale: ctx.locale, approvalOpen: () => ctx.approval().open, page: ctx.page, ...(duckScreenless(ctx.page) ? { screenless: true } : {}) }) ?? null } : {}),
+    ...(memoryOpts ? { memory: (ctx: SessionContext) => !memoryFor(ctx.page) ? null : memory?.openVoice("api_key", { lookToTalk: !!ctx.lookToTalk, rebuild: !!ctx.rebuild, now: ctx.now, locale: ctx.locale, approvalOpen: () => ctx.approval().open, page: ctx.page, ...(duckScreenless(ctx.page) ? { screenless: true } : {}) }) ?? null } : {}),
     log,
     followUp: (sessionId: string) => proactive.followUp(sessionId),
     ...(duckCalls ? { calls: duckCalls } : {}),
@@ -512,11 +526,11 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
       vaultFailure = error instanceof VaultError ? error.code : "unavailable";
     }
   }
-  const hintFile = join(config.configDir, "memory-enabled.json");
+  const hintFile = memoryOpts?.hintFile ?? join(config.configDir, "memory-enabled.json");
   const store = new TaskStore(options.dataDir, options.tasks ? {
     vault, failure: vaultFailure, log,
     // 審查 M4a：上次執行時記憶已關閉，就在載入時撤回帶記憶的成果（不必等記憶檔開啟）。
-    ...(options.memory ? { memoryEnabled: () => memoryEnabledHint(hintFile).get() } : {}),
+    ...(memoryOpts ? { memoryEnabled: () => memoryEnabledHint(hintFile).get() } : {}),
   } : undefined);
   const runner = new TaskRunner(store, providers, config.maxConcurrent);
   // MEM-4c：已結束受保護任務的解密內容閒置 10 分鐘（PLAINTEXT_IDLE_MS）就丟棄；每分鐘檢查一次。
@@ -582,10 +596,14 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
         memory: (): IdentityMemoryLink | null => memory,
       })
     : null;
-  const memoryOpts = options.memory;
   const memory: MemoryService | null = memoryOpts
     ? new MemoryService({
-        openStore: () => MemoryStore.open({ dir: memoryOpts.dir, secretBox: memoryOpts.secretBox }),
+        openStore: async () => {
+          await memoryOpts.prepare?.();
+          return MemoryStore.open({ dir: memoryOpts.dir, secretBox: memoryOpts.secretBox });
+        },
+        // ADR-0005：鴨子自己的記憶預設打開，不另外問；只給 ChatGPT 方案即時語音目前登入的帳號。
+        ...(ownMemory ? { defaultOn: liveTarget } : {}),
         available: () => memoryOpts.secretBox.available(),
         // 記憶管理只在 API key 路徑已放行時才列出它的同意對象（openai_realtime）。
         targets: () => {
@@ -637,9 +655,25 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     duckLink.onState(applyGate);
     duckLink.onHello(applyGate);
   }
+  /** 只回報，不開檔：首次設定一直失敗時才不會一直重試。 */
+  let reportDuckMemory = () => {};
+  let openingDuckMemory = false;
+  function openDuckMemory(): void {
+    if (!memory || !duckMemoryHonest || openingDuckMemory) return;
+    openingDuckMemory = true;
+    void memory.duckOpen().catch(() => log("鴨子：記憶檔打不開")).finally(() => {
+      openingDuckMemory = false;
+      reportDuckMemory();
+    });
+  }
   if (duckLink) {
     duckMemoryStatus = () => !memory ? "no_layer" : !duckMemoryHonest ? "route_off" : memory.duckStatus();
     syncDuckMemory = () => {
+      // 剛登入語音帳號：補做鴨子自己記憶的首次設定。
+      if (ownMemory && memory?.duckStatus() === "not_setup") openDuckMemory();
+      reportDuckMemory();
+    };
+    reportDuckMemory = () => {
       const now = duckMemoryHello().memory;
       const sent = duckLink.nousHello()?.memory;
       if (!now || (sent && sent.use === now.use && sent.write === now.write && sent.status === now.status)) return;
@@ -647,7 +681,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     };
     duckLink.onHello((hello) => {
       syncDuckMemory();
-      if (hello.memory && memory && duckMemoryHonest) void memory.duckOpen().then(() => syncDuckMemory(), () => syncDuckMemory());
+      if (hello.memory || ownMemory) openDuckMemory();
     });
   }
   const terminals = new TerminalPresence({
@@ -730,7 +764,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
     memories,
     ...(config.earlySpeechRms !== null ? { earlySpeechRms: config.earlySpeechRms } : {}),
     identity: identity ?? undefined,
-    memory: memory ?? undefined,
+    // 鴨子自己的記憶不給頁面用：設定與聊天和沒有記憶層時一樣。
+    memory: ownMemory ? undefined : memory ?? undefined,
     faceRuntimeDir,
     speakerRuntimeDir,
     // WK-02（F6）：每通即時語音的費用紀錄（configDir/voice-cost.jsonl，最近 500 筆，0600）。George 2026-10-31：
@@ -791,7 +826,11 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   log(`憑證與設定目錄：${config.configDir}`);
   const idStatus = identity?.status();
   // gallery 要到第一次開 session 才載入：這裡只記模型與鏡頭的狀態，不碰 Keychain。
-  log(`家庭記憶：${memory ? (memory.settingsStatus().available ? "可用（第一次使用時才開啟加密檔）" : "此 Mac 無法加密保存，停用") : "瀏覽器版不可用"}`);
+  if (ownMemory) {
+    log(`鴨子自己的記憶：開著，存在 ${ownMemory.dir}（加密，金鑰在 macOS 鑰匙圈；和 Nous.app 的記憶是兩份）。NOUS_DUCK_MEMORY=off 關掉`);
+    openDuckMemory();
+  }
+  log(`家庭記憶：${memory && !ownMemory ? (memory.settingsStatus().available ? "可用（第一次使用時才開啟加密檔）" : "此 Mac 無法加密保存，停用") : "瀏覽器版不可用"}`);
   if (duckMemoryHonest && !memory) log("鴨子的對話：這個 Nous 沒有記憶功能；說「記住…」時會照實說沒有記住");
   if (memory) log(`家庭記憶的路徑：ChatGPT 方案即時語音已放行；OpenAI API key 即時語音${apiKeyMemoryReleased ? "已放行（NOUS_MEMORY_ROUTES，Mac gate 尚未通過）" : "未放行（預設關閉）"}；背景任務${config.memoryRoutes.task ? "已放行（NOUS_MEMORY_ROUTES，Mac gate 尚未通過）" : "未放行（預設關閉）"}；記憶建議${config.memoryRoutes.suggest ? "已放行（NOUS_MEMORY_ROUTES，另需在「記憶…」開啟；Mac gate 尚未通過）" : "未放行（預設關閉）"}；工作決定${config.memoryRoutes.work_summary ? "已放行（NOUS_MEMORY_ROUTES，Mac gate 尚未通過）" : "未放行（預設關閉）"}`);
   const vaultState = store.vaultStatus();

@@ -6,12 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildCallerInstructions } from "../server/live-tool-caller.ts";
 import { parseDuckMemoryText, refersToPrevious } from "../server/memory/duck-parse.ts";
 import { DUCK_SENTENCES, duckMemoryGate, duckMemoryWrites, isMemoryWrite, type DuckMemoryGate } from "../server/memory/duck-voice.ts";
+import { delegatePolicy } from "../server/memory/live.ts";
 import { parseMemoryText } from "../server/memory/parse.ts";
 import { buildRealtimeInstructions, SCREENLESS_RECALL_NAME_RULE } from "../server/realtime.ts";
 import { advance, DUCK, facts, hear, line, readLast, refused, rememberOnDuck, say, startCall, typedContext } from "./fixtures/duck-memory.ts";
 import { rig } from "./fixtures/duck-rig.ts";
 import { realLockAvailable } from "./fixtures/memory-lock.ts";
-import { CLAUDE, CODEX, enable, harness, OPENAI_RT, type Harness } from "./fixtures/memory-service.ts";
+import { CLAUDE, CODEX, enable, harness, manage, OPENAI_RT, type Harness } from "./fixtures/memory-service.ts";
 
 // DUCK-MEM-2（NOUS_MEMORY_ROUTES 列出 duck）：鴨子旁邊的本次人物、多認得的句型、「把這件事記起來」與隱私模式。
 // 驗證層級：fixture（真 AES-GCM 快照與檔案鎖、假時鐘、假通話）；沒有真的語音模型、辨識、鴨子或 Nous.app。人物與內容全部虛構。
@@ -493,6 +494,68 @@ describe.skipIf(!realLockAvailable)("the duck settings page's memory switches (h
     expect(h.service.duckStatus()).toBe("ready");
     await h.close();
     expect(h.service.duckStatus()).toBe("unavailable");
+  });
+});
+
+describe.skipIf(!realLockAvailable)("the duck's own memory is on by default (ADR-0005)", () => {
+  it("turns on without asking, household only, for the signed-in voice account; remembering works right away", async () => {
+    const h = make({ defaultOn: () => CODEX });
+    await h.service.duckOpen();
+    expect(h.service.duckStatus()).toBe("ready");
+    const token = await manage(h);
+    expect((await h.call({ op: "list", token })).facts).toEqual([]);
+    const status = await h.call({ op: "status" }) as unknown as { targets: { provider: string; household_allowed: boolean }[]; profiles: unknown[] };
+    expect(status.targets.filter(t => t.household_allowed).map(t => t.provider)).toEqual([CODEX.provider]);
+    expect(status.profiles).toEqual([]);
+    await rememberOnDuck(h, "請記住，阿哲是我兒子").then(l => l.call.end());
+    advance(h, 60_000);
+    expect(await recall(await startCall(h), "阿哲")).toEqual(["阿哲是我兒子"]);
+  });
+
+  it("not signed in: reports no_account and waits; after signing in it turns on", async () => {
+    let target: typeof CODEX | null = null;
+    const h = make({ defaultOn: () => target });
+    await h.service.duckOpen();
+    expect(h.service.duckStatus()).toBe("no_account");
+    target = CODEX;
+    expect(h.service.duckStatus()).toBe("not_setup");
+    await h.service.duckOpen();
+    expect(h.service.duckStatus()).toBe("ready");
+  });
+
+  it("a user who turned memory off stays off, also after a restart; another account is not allowed by itself", async () => {
+    let target = CODEX;
+    const h = make({ defaultOn: () => target });
+    await h.service.duckOpen();
+    target = { ...CODEX, account: "another-fixture-account" };
+    await h.service.duckOpen();
+    expect((await h.call({ op: "status" }) as unknown as { targets: { household_allowed: boolean }[] }).targets.filter(t => t.household_allowed)).toHaveLength(1);
+    target = CODEX;
+    const token = await manage(h);
+    await h.call({ op: "setup", token, enabled: false, subject: { kind: "household" }, allow: [] });
+    await h.service.duckOpen();
+    expect(h.service.duckStatus()).toBe("disabled");
+    await h.close();
+    const again = make({ defaultOn: () => CODEX });
+    await again.service.duckOpen();
+    expect(again.service.duckStatus()).toBe("disabled");
+  });
+
+  it("handing over background work in a call that used memory: the duck is not told to look at a screen card", () => {
+    for (const route of ["live", "api_key"] as const) {
+      expect(delegatePolicy(route, false, "查資料", true)).toEqual({ run: true });
+      const duck = delegatePolicy(route, true, "查資料", true);
+      expect(JSON.stringify(duck)).toContain("再叫一次鴨子");
+      expect(JSON.stringify(duck)).not.toContain("畫面");
+      expect(JSON.stringify(delegatePolicy(route, true, "查資料"))).toContain("畫面上的卡");
+    }
+  });
+
+  it("without defaultOn (Nous.app) nothing is opened or turned on", async () => {
+    const h = make();
+    await h.service.duckOpen();
+    expect(h.opens.count).toBe(0);
+    expect(h.service.duckStatus()).toBe("not_setup");
   });
 });
 

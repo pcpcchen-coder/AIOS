@@ -179,7 +179,7 @@ flowchart LR
 | `server/realtime.ts`、`server/realtime-routes.ts`、`src/realtime.ts` | API key 路徑的工具、對話世代與可靠停播；逐路通過才啟用 |
 | `server/runner.ts`、各 executor、`server/store.ts` | 後續任務階段再接入；不可先把個人記憶放進現有明文 artifacts |
 
-四個 adapter 使用同一套記憶規則，但各自有可用旗標。一般 ChatGPT executor 與 Codex live 是不同路徑，不能互相代替驗收。記憶管理暫以 Electron 為首個實作平台；瀏覽器版缺少安全儲存與人物管理能力時明示不可用。
+四個 adapter 使用同一套記憶規則，但各自有可用旗標。一般 ChatGPT executor 與 Codex live 是不同路徑，不能互相代替驗收。記憶管理暫以 Electron 為首個實作平台；瀏覽器版缺少安全儲存與人物管理能力時明示不可用。（2027-01-01 例外：開發版裡只有鴨子的通話有自己的一份記憶，不經首次同意，見 [ADR-0005](adr/ADR-0005-duck-own-memory-keychain.md)。）
 
 第一版也不把「受記憶影響後由模型改寫的交辦內容」直接寫入明文任務標題。需要交辦時使用使用者新提出、不帶記憶的直接要求；分不開就請使用者重述。這個新請求不得夾帶舊逐字稿、先前模型摘要或記憶包，也不能只請模型自行去除敏感字詞。僅關閉 TaskRunner 的記憶注入，無法防止模型已把記憶抄進 title。
 

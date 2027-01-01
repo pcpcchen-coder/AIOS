@@ -189,7 +189,7 @@ flowchart LR
 | `server/realtime.ts`, `server/realtime-routes.ts`, `src/realtime.ts` | API-key route tools, conversation generations, and reliable playback stop. Enable per route only after passing |
 | `server/runner.ts`, executors, `server/store.ts` | Integrate in later task phases. Do not put personal memory into existing plaintext artifacts first |
 
-Four adapters share memory rules, but each has an availability flag. Ordinary ChatGPT executor and Codex live are distinct routes and cannot substitute for each other's acceptance. Memory management initially targets Electron. Browser versions lacking secure storage and person management explicitly show unavailable.
+Four adapters share memory rules, but each has an availability flag. Ordinary ChatGPT executor and Codex live are distinct routes and cannot substitute for each other's acceptance. Memory management initially targets Electron. Browser versions lacking secure storage and person management explicitly show unavailable. (Exception, 2027-01-01: in the development build, only calls on the duck have their own memory, without first-time consent; see [ADR-0005](adr/ADR-0005-duck-own-memory-keychain.en.md).)
 
 Initially also prevent model-rewritten delegation influenced by memory from becoming a plaintext task title. Delegation uses a new direct user request without memory. If this cannot be separated, ask the user to restate. The new request cannot include old transcripts, model summaries, or memory packages, nor rely only on a model to remove sensitive words. Disabling TaskRunner memory injection alone cannot prevent a model from copying memory into a title.
 

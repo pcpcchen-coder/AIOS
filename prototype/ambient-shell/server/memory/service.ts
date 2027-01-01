@@ -179,6 +179,11 @@ export interface MemoryServiceOptions {
   duckGate?: () => DuckMemoryGate;
   /** 鴨子設定頁的「可以用說的記住」：false 時鴨子的通話不能新增或更正，忘記與查詢照常。沒有提供＝可以。 */
   duckWrites?: () => boolean;
+  /**
+   * 鴨子自己的記憶（ADR-0005）：還沒做過首次設定時直接打開，並允許這個服務帳號取用全家共用的記憶，不另外問（使用者 2027-01-01 決定）。
+   * 回 null＝還沒登入，等登入後再做。做過設定（包括使用者自己關掉）就不再動。只有 npm start 給；Nous.app 照舊要首次同意。
+   */
+  defaultOn?: () => ChatTarget | null;
 }
 
 /** MEM-4a：受保護交辦需要的任務端介面（只在核心內）。 */
@@ -274,6 +279,8 @@ const hex = (bytes: number) => randomBytes(bytes).toString("hex");
 const REQUEST_ID = /^req_[A-Za-z0-9_-]{6,64}$/;
 const OPERATION_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const PERSON_ID = /^fam_[0-9a-f]{24}$/;
+/** 鴨子自己的記憶拿不到金鑰時，最快隔多久再試。 */
+export const DUCK_KEY_RETRY_MS = 10 * 60_000;
 const UNAVAILABLE: Record<Exclude<StoreState, "unloaded" | "ready">, string> = {
   key_unavailable: "無法解開記憶的金鑰（可能沒有允許鑰匙圈存取）；資料沒有被改動",
   corrupt: "記憶檔損壞或被改動，無法解密；不會覆寫成空的記憶",
@@ -412,6 +419,8 @@ export class MemoryService implements LiveMemoryService {
   private readonly slotScope = new AsyncLocalStorage<PresenceSlot>();
   /** 這段鴨子對話出現過「不能用記憶」（隱私限制或設定頁關掉）；新的一次喚醒才清掉（重建的通話不清）。 */
   private duckStop: DuckBlock | null = null;
+  /** duckOpen 上次真的去開記憶檔的時間。 */
+  private duckOpenedAt = Number.NEGATIVE_INFINITY;
   /** 用 duckSlot 的通話。 */
   private readonly duckCalls = new WeakSet<LiveMemoryBinding>();
   private epochCounter = 0;
@@ -490,7 +499,7 @@ export class MemoryService implements LiveMemoryService {
     if (this.storeState !== "ready" || !this.store) return this.storeState === "unloaded" && this.options.available() && !this.hint() ? "not_setup" : "unavailable";
     let data: MemorySnapshot;
     try { data = this.snapshot(); } catch { return "unavailable"; }
-    if (data.settings.setupAt === null) return "not_setup";
+    if (data.settings.setupAt === null) return this.options.defaultOn && !this.options.defaultOn()?.account ? "no_account" : "not_setup";
     if (!data.settings.enabled) return "disabled";
     const routes = (["live", "api_key"] as const).filter(r => this.boundary.routeEnabled(r));
     if (routes.length === 0) return "route_disabled";
@@ -501,7 +510,31 @@ export class MemoryService implements LiveMemoryService {
 
   /** 鴨子連上、而且記憶上次是開著：先把記憶檔開好（下一次喚醒本來就要開），狀態才報得準。沒開過記憶的不碰金鑰。 */
   async duckOpen(): Promise<void> {
-    if (!this.closed && this.storeState === "unloaded" && this.hint()) await this.ensureOpen();
+    if (this.closed) return;
+    const own = this.options.defaultOn;
+    // 鑰匙圈可能暫時鎖著或使用者還沒允許：鴨子自己的記憶隔一段時間再試一次，不必重啟；間隔避免一直跳系統視窗。
+    const retry = !!own && this.storeState === "key_unavailable" && this.now() - this.duckOpenedAt >= DUCK_KEY_RETRY_MS;
+    if (retry || (this.storeState === "unloaded" && (own || this.hint()))) {
+      this.duckOpenedAt = this.now();
+      await this.ensureOpen(retry);
+    }
+    if (own?.()?.account) await this.exclusive(() => this.setupByDefault());
+  }
+
+  /** 首次設定，不問（defaultOn）。只在從來沒設定過時做一次。 */
+  private async setupByDefault(): Promise<void> {
+    const target = this.options.defaultOn?.();
+    if (!target?.account || this.storeState !== "ready" || this.snapshot().settings.setupAt !== null) return;
+    const account = target.account;
+    const { result } = await this.commit(JSON.stringify(["setup_default", target.provider, account]), (d) => {
+      d.settings = { enabled: true, setupAt: new Date(this.now()).toISOString(), suggestions: false };
+      d.consents.push({ profileId: null, provider: target.provider, account, allowed: true });
+      return d;
+    }, "updated");
+    if (result.status !== "updated") { this.log("memory: 預設打開沒有成功"); return; }
+    this.setHint(true);
+    this.log("memory: 第一次使用，已預設打開（全家共用，只給目前登入的語音帳號）");
+    this.options.onChange?.();
   }
 
   private snapshot(): MemorySnapshot {
