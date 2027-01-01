@@ -19,7 +19,7 @@ Date: 2026-12-24, Asia/Taipei. Branch: `claude/duck-voice-move` (stacked on `cla
 - **Only finished is `confirmed`**: it looks only at the `walk_done` with the same `request_id` (`kind: move`, `result: done`).
   - It carries the amount the duck reports; when that is more than 20 % off the request (and more than 2 cm or 5 degrees), the message asks to say the real amount.
   - Stopped or failed is `failed`, with one sentence per reason. No report is `unconfirmed`; a link lost during the move is `unknown`.
-- **Waiting times**: 7 seconds for the ack, longer than the command's validity (5 seconds), so the duck never starts after Nous has said the outcome is unknown; at most 35 seconds for it to finish (a turn takes the duck at most about 32 seconds).
+- **Waiting times**: 7 seconds for the ack, longer than the command's validity (5 seconds), so the duck never starts after Nous has said the outcome is unknown; at most 50 seconds for it to finish (a turn takes the duck at most about 32 seconds; raised from 35 seconds on 2027-01-01, see [this record](duck-move-first-time-2027-01-01.en.md)).
 - **Refused before starting**: Nous says the real reason from the duck's `ack.cause` (switch off, cannot hear the stop phrase, voltage too low, tracks did not start, and so on), never "no such capability".
 - **During a mission**: when the duck answers `busy_mission`, Nous says "I'm on my way, shall I stop first?" (the user's decision of 2026-12-24).
 - **"A bit more to the right"**: `look` gains `more`. To a duck that lists `look_relative` it sends a relative offset; for an older duck it converts to an absolute angle from the angle read now, and sends nothing when that cannot be read.
