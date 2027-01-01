@@ -39,7 +39,9 @@ export function claimsMemory(text: string): boolean {
 }
 
 /** 沒有記住的原因（只有種類，不含內容）。none：這個 Nous 根本沒有記憶層（瀏覽器版、npm start）。 */
-export type DuckRefusal = "off" | "route" | "busy" | "unavailable" | "none" | "privacy";
+export type DuckRefusal = "off" | "route" | "busy" | "unavailable" | "none" | "privacy" | "setting" | "write";
+/** 鴨子這段對話完全不能用記憶的原因：privacy 隱私模式；setting 設定頁關了「在鴨子旁邊使用記憶」。 */
+export type DuckBlock = Extract<DuckRefusal, "privacy" | "setting">;
 
 const TAIL: Record<DuckRefusal, string> = {
   off: "Nous 的記憶還沒打開，要在 Mac 的 Nous「記憶…」打開。",
@@ -48,21 +50,34 @@ const TAIL: Record<DuckRefusal, string> = {
   unavailable: "現在沒辦法保存，等一下再說一次。",
   none: "這個 Nous 沒有記憶功能，記憶只在 Mac 的 Nous App 裡。",
   privacy: "鴨子開了隱私限制，這段對話不能用記憶。",
+  setting: "鴨子的設定頁把記憶關掉了；打開後，從下一次叫我開始可以用。",
+  write: "鴨子的設定頁把『可以用說的記住』關掉了。",
 };
 
-/** 鴨子的通話現在能不能用記憶：open 可以；private 鴨子回報了不准用記憶的隱私模式。 */
-export type DuckMemoryGate = "open" | "private";
+/** 鴨子的通話現在能不能用記憶：open 可以；private 鴨子回報了不准用記憶的隱私模式；off 鴨子設定頁關了（hello.memory.use）。 */
+export type DuckMemoryGate = "open" | "private" | "off";
 
 /**
  * DUCK-MEM-2：依鴨子回報的隱私模式（duck-link state.privacy_mode，選填）判斷。
  * - 沒有連線、還沒收到 state、沒有這個欄位：照常用記憶（使用者 2026-12-24 決定拿掉「斷線時不用記憶」；鴨子只放在家裡，旁邊都是家人）。
  * - 收到過的最後一個 state 是 normal 照常；guest、night、full 與不認得的值都不准。斷線不會把鴨子已經回報的隱私模式放寬。
+ * - 設定頁關了「在鴨子旁邊使用記憶」（hello.memory.use 是 false）也不准；沒有這個欄位當作開。斷線後沿用最後一次收到的 hello。
  */
-export function duckMemoryGate(link: { state: unknown } | null | undefined): DuckMemoryGate {
-  if (!link?.state || typeof link.state !== "object") return "open";
-  const mode = (link.state as { privacy_mode?: unknown }).privacy_mode;
-  return mode === undefined || mode === "normal" ? "open" : "private";
+export function duckMemoryGate(link: { state: unknown; hello?: { memory?: { use: boolean } } | null } | null | undefined): DuckMemoryGate {
+  if (link?.state && typeof link.state === "object") {
+    const mode = (link.state as { privacy_mode?: unknown }).privacy_mode;
+    if (mode !== undefined && mode !== "normal") return "private";
+  }
+  return link?.hello?.memory?.use === false ? "off" : "open";
 }
+
+/** 鴨子設定頁的「可以用說的記住」（hello.memory.write）；沒有這個欄位當作開。 */
+export function duckMemoryWrites(link: { hello?: { memory?: { write: boolean } } | null } | null | undefined): boolean {
+  return link?.hello?.memory?.write !== false;
+}
+
+/** 原因種類 → 念給使用者的原因（中文原文；英文由 translate 換）。 */
+export const refusalText = (why: DuckRefusal): string => TAIL[why];
 
 /** 這通沒有記憶規則的原因 → 念給使用者的原因種類。 */
 export function refusalOf(reason: LiveMemoryReason | null): DuckRefusal {
@@ -133,6 +148,8 @@ const NOTICE_SPOKEN: Readonly<Record<string, string>> = {
   "未成年家人的記憶請由家長在選單列「記憶…」管理；這次沒有保存或改動": DUCK_SENTENCES.minor,
   "這像是轉述別人的事，沒有記在任何人名下；請本人自己說，或由家長在「記憶…」管理": "沒有記住：這像是轉述別人的事，要請本人自己說。",
   "鴨子的隱私限制：這段對話不使用記憶；這次沒有保存": "沒有記住：鴨子開了隱私限制，這段對話不能用記憶。",
+  "鴨子的設定頁關了記憶；這次沒有保存": `沒有記住：${TAIL.setting}`,
+  "鴨子的設定頁關了「可以用說的記住」；這次沒有保存": `沒有記住：${TAIL.write}`,
   "引文或別處的話不會自動記成你的偏好；要記住請直接說你自己的偏好": "沒有記住：引用別處的話不會記成你的偏好。",
   "假設的情況不會記住；要記住請直接說": "沒有記住：假設的情況不會記。",
   "玩笑話不會記住": "沒有記住：玩笑話不會記。",

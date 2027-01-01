@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildCallerInstructions } from "../server/live-tool-caller.ts";
 import { parseDuckMemoryText, refersToPrevious } from "../server/memory/duck-parse.ts";
-import { DUCK_SENTENCES, duckMemoryGate, isMemoryWrite, type DuckMemoryGate } from "../server/memory/duck-voice.ts";
+import { DUCK_SENTENCES, duckMemoryGate, duckMemoryWrites, isMemoryWrite, type DuckMemoryGate } from "../server/memory/duck-voice.ts";
 import { parseMemoryText } from "../server/memory/parse.ts";
 import { buildRealtimeInstructions, SCREENLESS_RECALL_NAME_RULE } from "../server/realtime.ts";
 import { advance, DUCK, facts, hear, line, readLast, refused, rememberOnDuck, say, startCall, typedContext } from "./fixtures/duck-memory.ts";
@@ -351,7 +351,7 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-2 privacy mode on the duck", () =>
     const live = await startCall(h);
     expect(await recall(live, "阿哲")).toEqual(["阿哲是我兒子"]);
     gate.now = "private";
-    h.service.duckPrivacyTightened();
+    h.service.duckMemoryStopped("privacy");
     await vi.waitFor(() => expect(live.call.revokes).toHaveLength(1));
     const rebuilt = await startCall(h, { rebuild: true });
     expect(rebuilt.active).toBe(false);
@@ -380,7 +380,7 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-2 privacy mode on the duck", () =>
     const { gate, h } = await withGate();
     const live = await startCall(h);
     gate.now = "private";
-    h.service.duckPrivacyTightened();
+    h.service.duckMemoryStopped("privacy");
     await live.binding.idle();
     expect(live.call.active).toBe(true);
     gate.now = "open";
@@ -395,9 +395,104 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-2 privacy mode on the duck", () =>
     const live = await startCall(h);
     await say(live.binding, "記住，我不喝咖啡", h);
     gate.now = "private";
-    h.service.duckPrivacyTightened();
+    h.service.duckMemoryStopped("privacy");
     await confirm(live, h);
     expect((await facts(h, null)).map(f => f.text)).toEqual(["阿哲是我兒子"]);
+  });
+});
+
+const SETTING = "鴨子的設定頁把記憶關掉了；打開後，從下一次叫我開始可以用。";
+const WRITE = "鴨子的設定頁把『可以用說的記住』關掉了。";
+
+describe.skipIf(!realLockAvailable)("the duck settings page's memory switches (hello.memory)", () => {
+  /** 已經存了「阿哲是我兒子」；兩個開關可以改。 */
+  async function withSwitches() {
+    const set = { use: true, write: true };
+    const h = make({ duckGate: () => duckMemoryGate({ state: null, hello: { memory: set } }), duckWrites: () => duckMemoryWrites({ hello: { memory: set } }) });
+    await enable(h, null, [CLAUDE, CODEX]);
+    await rememberOnDuck(h, "請記住，阿哲是我兒子").then(l => l.call.end());
+    advance(h, 60_000);
+    return { set, h };
+  }
+
+  it("use off during a call: revoked at once, the rebuilt call has nothing and names the settings page; on again counts from the next wake; facts stay", async () => {
+    const { set, h } = await withSwitches();
+    const live = await startCall(h);
+    expect(await recall(live, "阿哲")).toEqual(["阿哲是我兒子"]);
+    set.use = false;
+    h.service.duckMemoryStopped("setting");
+    await vi.waitFor(() => expect(live.call.revokes).toHaveLength(1));
+    const rebuilt = await startCall(h, { rebuild: true });
+    expect(rebuilt.active).toBe(false);
+    await say(rebuilt.binding, "記住，我不喝咖啡", h);
+    expect(rebuilt.call.spoken()).toEqual([refused(SETTING)]);
+    set.use = true;
+    advance(h, 10_000);
+    await say(rebuilt.binding, "記住，我不喝咖啡", h);
+    expect(rebuilt.call.spoken().at(-1)).toBe(refused(SETTING));
+    expect(JSON.stringify(rebuilt.call.injected)).not.toContain("阿哲");
+    rebuilt.call.end();
+    // Mac 不受影響，已經記住的沒有刪。
+    expect(await typedContext(h, "阿哲是誰？")).toContain("阿哲是我兒子");
+    advance(h, 60_000);
+    expect(await recall(await startCall(h), "阿哲")).toEqual(["阿哲是我兒子"]);
+  });
+
+  it("use off while a question is open: the confirmation saves nothing and says the real reason", async () => {
+    const { set, h } = await withSwitches();
+    const live = await startCall(h);
+    await say(live.binding, "記住，我不喝咖啡", h);
+    set.use = false;
+    h.service.duckMemoryStopped("setting");
+    await confirm(live, h);
+    expect(live.call.spoken().at(-1)).toBe(refused(SETTING));
+    expect((await facts(h, null)).map(f => f.text)).toEqual(["阿哲是我兒子"]);
+  });
+
+  it("write off: still recalls, refuses to add or correct with the reason, corrects the model's claim, and forgetting still works", async () => {
+    const { set, h } = await withSwitches();
+    set.write = false;
+    const live = await startCall(h);
+    expect(live.active).toBe(true);
+    expect(await recall(live, "阿哲")).toEqual(["阿哲是我兒子"]);
+    await say(live.binding, "記住，我不喝咖啡", h);
+    expect(live.call.spoken().at(-1)).toBe(refused(WRITE));
+    expect(live.call.openCards()).toEqual([]);
+    advance(h, 40_000);
+    hear(live.binding, "好，我記住了。", h);
+    expect(live.call.spoken().at(-1)).toBe(line(`更正：剛剛沒有記住。${WRITE}`));
+    expect((await facts(h, null)).map(f => f.text)).toEqual(["阿哲是我兒子"]);
+    advance(h, 40_000);
+    await say(live.binding, "忘記阿哲是我兒子", h);
+    advance(h, 2500);
+    readLast(live.binding, live.call, h);
+    advance(h, 2000);
+    await say(live.binding, "確認忘記", h);
+    expect(await facts(h, null)).toEqual([]);
+  });
+
+  it("write off while a question is open: not saved, with the reason; Mac typing is not affected", async () => {
+    const { set, h } = await withSwitches();
+    const live = await startCall(h);
+    await say(live.binding, "記住，我不喝咖啡", h);
+    set.write = false;
+    await confirm(live, h);
+    expect(live.call.spoken().at(-1)).toBe(refused(WRITE));
+    expect(live.call.openCards()).toEqual([]);
+    expect((await facts(h, null)).map(f => f.text)).toEqual(["阿哲是我兒子"]);
+  });
+
+  it("duckStatus: not_setup, no_consent, ready, and unavailable after close; an unused memory file is not opened", async () => {
+    const h = make();
+    expect(h.service.duckStatus()).toBe("not_setup");
+    await h.service.duckOpen();
+    expect(h.opens.count).toBe(0);
+    await enable(h, null, [CLAUDE]);
+    expect(h.service.duckStatus()).toBe("no_consent");
+    await enable(h, null, [CLAUDE, CODEX]);
+    expect(h.service.duckStatus()).toBe("ready");
+    await h.close();
+    expect(h.service.duckStatus()).toBe("unavailable");
   });
 });
 
@@ -406,6 +501,16 @@ describe("DUCK-MEM-2 duckMemoryGate", () => {
   it("only normal (or an old duck without the field) is open; guest, night, full and unknown values are private", () => {
     expect([{}, { privacy_mode: "normal" }].map(s => link(s))).toEqual(["open", "open"]);
     expect(["guest", "night", "full", "something_new", 3, null].map(m => link({ privacy_mode: m }))).toEqual(Array(6).fill("private"));
+  });
+
+  it("the settings page's switch: off blocks, a missing field counts as on, and a reported privacy mode is named first", () => {
+    const hello = (use: boolean) => ({ memory: { use, write: true } });
+    expect(duckMemoryGate({ state: null, hello: hello(false) })).toBe("off");
+    expect(duckMemoryGate({ state: { privacy_mode: "normal" }, hello: hello(true) })).toBe("open");
+    expect(duckMemoryGate({ state: { privacy_mode: "night" }, hello: hello(false) })).toBe("private");
+    expect(duckMemoryGate({ state: null, hello: {} })).toBe("open");
+    expect([undefined, null, { hello: null }, { hello: {} }].map(l => duckMemoryWrites(l))).toEqual([true, true, true, true]);
+    expect(duckMemoryWrites({ hello: { memory: { write: false } } })).toBe(false);
   });
 
   it("no hub or no state yet: open (George 2026-12-24: the duck lives at home, a missing link does not block memory)", () => {
