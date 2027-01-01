@@ -18,13 +18,15 @@
 | 第一次使用 | 產生並讀回，36 ms |
 | 另一個實例再讀 | 同一把，12 ms，打得開前一個封的內容 |
 
+另外查了臨時鑰匙圈檔裡這個項目的權限：解密只信任 `/usr/bin/security`，而且不需要密碼。
+
 **沒有測**：鑰匙圈鎖著或系統跳詢問視窗的情況，因為會在使用者的螢幕上跳視窗。這部分只有假的 `security` 測過。
 
 ## 自動測試
 
 - `tests/memory-keychain-box.test.ts`：金鑰不出現在指令列；鎖住、拒絕、逾時不會被當成「沒有金鑰」；格式不對的項目不動它；竄改過的內容打不開。
-- `tests/duck-memory-people.test.ts`：預設打開、只允許全家共用與目前的帳號；還沒登入時等待；使用者關掉後重啟仍然關著；Nous.app 的行為不變。
-- `tests/duck-memory-wiring.test.ts`：`startNous` 只讓鴨子頁面用到；其他頁面與設定和沒有記憶層時一樣；拿不到金鑰時 Nous 照常執行；`NOUS_DUCK` 沒開、`NOUS_DUCK_MEMORY=off`、或 Nous.app 已經注入記憶時不建立。
+- `tests/duck-memory-people.test.ts`：預設打開、只允許全家共用與目前的帳號；還沒登入時等待；使用者關掉後重啟仍然關著；Nous.app 的行為不變。鑰匙圈的視窗沒人按時，對話照常開始並說沒有記住，按了之後下一次叫醒就能用；第一次被拒絕時，隔 10 分鐘叫醒會再試。
+- `tests/duck-memory-wiring.test.ts`：`startNous` 只讓鴨子頁面用到；其他頁面與設定和沒有記憶層時一樣；拿不到金鑰、或視窗一直沒人按時，Nous 照常啟動，鴨子照常連線與開始對話；`NOUS_DUCK` 沒開、`NOUS_DUCK_MEMORY=off`、或 Nous.app 已經注入記憶時不建立。
 
 全套結果見 PR 說明。
 

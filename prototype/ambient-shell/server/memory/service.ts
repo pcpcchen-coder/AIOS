@@ -281,6 +281,8 @@ const OPERATION_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a
 const PERSON_ID = /^fam_[0-9a-f]{24}$/;
 /** 鴨子自己的記憶拿不到金鑰時，最快隔多久再試。 */
 export const DUCK_KEY_RETRY_MS = 10 * 60_000;
+/** 鴨子自己的記憶：通話最多等記憶檔打開多久。鑰匙圈的視窗可能沒人按，不能讓鴨子等它。 */
+export const DUCK_OPEN_WAIT_MS = 300;
 const UNAVAILABLE: Record<Exclude<StoreState, "unloaded" | "ready">, string> = {
   key_unavailable: "無法解開記憶的金鑰（可能沒有允許鑰匙圈存取）；資料沒有被改動",
   corrupt: "記憶檔損壞或被改動，無法解密；不會覆寫成空的記憶",
@@ -496,7 +498,7 @@ export class MemoryService implements LiveMemoryService {
    */
   duckStatus(): string {
     if (this.closed) return "unavailable";
-    if (this.storeState !== "ready" || !this.store) return this.storeState === "unloaded" && this.options.available() && !this.hint() ? "not_setup" : "unavailable";
+    if (this.storeState !== "ready" || !this.store) return this.storeState === "unloaded" && !this.opening && this.options.available() && !this.hint() ? "not_setup" : "unavailable";
     let data: MemorySnapshot;
     try { data = this.snapshot(); } catch { return "unavailable"; }
     if (data.settings.setupAt === null) return this.options.defaultOn && !this.options.defaultOn()?.account ? "no_account" : "not_setup";
@@ -577,6 +579,21 @@ export class MemoryService implements LiveMemoryService {
     });
     await this.opening;
     return (this.storeState as StoreState) === "ready";
+  }
+
+  /** 使用中要不要開檔：上次記憶是開著的；鴨子自己的記憶預設打開，第一次沒拿到金鑰時提示檔還沒寫，也要再試。 */
+  private opensOnUse(): boolean { return !!this.options.defaultOn || this.hint(); }
+
+  /**
+   * 使用中（通話、打字）要用記憶時開檔。鴨子自己的記憶要先等鑰匙圈，視窗可能沒人按：只等一下，等不到這次就不帶記憶，
+   * 開檔在背景繼續；上次拿不到金鑰時，隔 DUCK_KEY_RETRY_MS 在背景再試。Nous.app 照舊等到開好。
+   */
+  private async openForUse(): Promise<boolean> {
+    if (!this.options.defaultOn) return this.ensureOpen();
+    const opening = this.outside(() => this.duckOpen()).then(() => this.storeState === "ready", () => false);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), DUCK_OPEN_WAIT_MS); });
+    try { return await Promise.race([opening, late]); } finally { clearTimeout(timer); }
   }
 
   private unavailableText(): MemoryText {
@@ -2096,8 +2113,8 @@ export class MemoryService implements LiveMemoryService {
     const block = this.boundary.routeBlock(route);
     if (block === "not_released") return result("route_off");
     if (block !== null) return result("route_disabled");
-    const open = this.storeState === "ready" || (this.hint() && await this.ensureOpen());
-    if (!open || !this.store) return result(this.storeState === "unloaded" && this.options.available() ? "not_setup" : "unavailable");
+    const open = this.storeState === "ready" || (this.opensOnUse() && await this.openForUse());
+    if (!open || !this.store) return result(this.storeState === "unloaded" && !this.opening && this.options.available() ? "not_setup" : "unavailable");
     let data: MemorySnapshot;
     try { data = this.snapshot(); } catch { return result("unavailable"); }
     if (data.settings.setupAt === null) return result("not_setup");
@@ -2256,7 +2273,7 @@ export class MemoryService implements LiveMemoryService {
     const notice = (message: string, speak: string | null = null): VoiceTurnOutcome => ({ kind: "notice", message, speak });
     const blocked = this.guest();
     if (blocked) return writes ? notice(blocked === "setting" ? "鴨子的設定頁關了記憶；這次沒有保存" : "鴨子的隱私限制：這段對話不使用記憶；這次沒有保存") : none;
-    const open = this.storeState === "ready" || (this.hint() && await this.ensureOpen());
+    const open = this.storeState === "ready" || (this.opensOnUse() && await this.openForUse());
     if (!open) return writes ? notice("記憶沒有開啟或目前不可用；這次沒有保存") : none;
     return this.exclusive(async () => {
       if (this.storeState !== "ready" || !this.store) return writes ? notice("記憶沒有開啟或目前不可用；這次沒有保存") : none;
@@ -2699,7 +2716,7 @@ export class MemoryService implements LiveMemoryService {
    */
   async redoProtected(input: { title: string; requestId: string; retryOf: string; locale?: Locale }): Promise<ProtectedDelegation | null> {
     if (!this.options.tasks || !this.boundary.routeEnabled("task") || this.closed) return null;
-    if (!(this.storeState === "ready" || (this.hint() && await this.ensureOpen()))) return null;
+    if (!(this.storeState === "ready" || (this.opensOnUse() && await this.openForUse()))) return null;
     const p = this.presence;
     return this.delegateProtected({ session: p.session, epoch: p.epoch, text: input.title, requestId: input.requestId, via: "confirmation", retryOf: input.retryOf, ...(input.locale ? { locale: input.locale } : {}) });
   }
@@ -2722,7 +2739,7 @@ export class MemoryService implements LiveMemoryService {
    */
   async delegateVoice(input: { route: VoiceRoute; text: string; session: MemorySession; epoch: number; householdOnly: boolean; locale?: Locale }): Promise<{ task: Task; shell: Task; used: number } | null> {
     if (this.guest() || !this.voiceDelegationOn(input.route) || typeof input.text !== "string" || !input.text.trim()) return null;
-    if (!(this.storeState === "ready" || (this.hint() && await this.ensureOpen()))) return null;
+    if (!(this.storeState === "ready" || (this.opensOnUse() && await this.openForUse()))) return null;
     const out = await this.delegateProtected({ session: input.session, epoch: input.epoch, text: input.text, requestId: `req_voice${hex(8)}`, via: "voice_heard", ...(input.householdOnly ? { profileId: null } : {}), ...(input.locale ? { locale: input.locale } : {}) });
     if (!out) return null;
     const shell = this.options.tasks?.publicGet?.(out.task.task_id) ?? shellOf(out.task);
@@ -2765,7 +2782,7 @@ export class MemoryService implements LiveMemoryService {
     this.delegateCards.delete(card);
     const base = { title: c.title, ...(c.locale ? { locale: c.locale } : {}) };
     if (!this.voiceDelegationOn(c.route)) return { ...base, out: null };
-    if (!(this.storeState === "ready" || (this.hint() && await this.ensureOpen()))) return { ...base, out: null };
+    if (!(this.storeState === "ready" || (this.opensOnUse() && await this.openForUse()))) return { ...base, out: null };
     // 卡片建立時的本次人物世代（審查 M3）：開記憶檔之間換了人物，delegateProtected 會因世代不符回 null。
     const out = await this.delegateProtected({ session: c.session, epoch: c.epoch, text: c.title, requestId, via: "confirmation", ...(c.locale ? { locale: c.locale } : {}) });
     return { ...base, out };
@@ -2816,7 +2833,7 @@ export class MemoryService implements LiveMemoryService {
   async taskScope(full: boolean): Promise<(task: Pick<Task, "task_id" | "memory">) => boolean> {
     // MEM-4c 審查 M2：選單列打開的「全部」也要先開記憶檔。開檔時會把已撤回、但當機前還沒傳到任務端的成果再傳一次
     // （刪成果檔），之後的搜尋與詳細才不會看到撤回的內容。記憶上次開著卻開不了時，帶記憶的任務一律外殼。
-    const ready = this.storeState === "ready" || (this.hint() && await this.ensureOpen());
+    const ready = this.storeState === "ready" || (this.opensOnUse() && await this.openForUse());
     if (full) {
       const memoryUnknown = !ready && this.hint();
       return (task) => task.memory !== true || !memoryUnknown;

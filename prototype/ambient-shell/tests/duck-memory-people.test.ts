@@ -11,6 +11,8 @@ import { parseMemoryText } from "../server/memory/parse.ts";
 import { buildRealtimeInstructions, SCREENLESS_RECALL_NAME_RULE } from "../server/realtime.ts";
 import { advance, DUCK, facts, hear, line, readLast, refused, rememberOnDuck, say, startCall, typedContext } from "./fixtures/duck-memory.ts";
 import { rig } from "./fixtures/duck-rig.ts";
+import { DUCK_KEY_RETRY_MS } from "../server/memory/service.ts";
+import { MemoryStore, MemoryStoreError } from "../server/memory/store.ts";
 import { realLockAvailable } from "./fixtures/memory-lock.ts";
 import { CLAUDE, CODEX, enable, harness, manage, OPENAI_RT, type Harness } from "./fixtures/memory-service.ts";
 
@@ -539,6 +541,53 @@ describe.skipIf(!realLockAvailable)("the duck's own memory is on by default (ADR
     const again = make({ defaultOn: () => CODEX });
     await again.service.duckOpen();
     expect(again.service.duckStatus()).toBe("disabled");
+  });
+
+  // 鑰匙圈的視窗沒人按：開檔一直等著（B 線 2027-01-01 的要求：8791 是背景服務，重啟時使用者可能不在 Mac 前）。
+  it("nobody answers the keychain window after a restart: the call starts anyway and says it did not remember; once answered, the next wake remembers", async () => {
+    const first = make({ defaultOn: () => CODEX });
+    await first.service.duckOpen();
+    await rememberOnDuck(first, "請記住，阿哲是我兒子").then(l => l.call.end());
+    await first.close();
+    const real = MemoryStore.open.bind(MemoryStore);
+    let answer = () => {};
+    const answered = new Promise<void>(r => { answer = r; });
+    const spy = vi.spyOn(MemoryStore, "open").mockImplementation(async (o) => { await answered; return real(o); });
+    try {
+      const h = make({ defaultOn: () => CODEX });
+      const opening = h.service.duckOpen();
+      expect(h.service.duckStatus()).toBe("unavailable");
+      const began = Date.now();
+      const live = await startCall(h);
+      await say(live.binding, "請記住，週三倒垃圾", h);
+      expect(Date.now() - began).toBeLessThan(5_000);
+      expect(live.call.active).toBe(true);
+      expect(live.call.spoken()).toHaveLength(1);
+      expect(live.call.spoken()[0]).toContain("沒有記住");
+      expect(live.call.spoken()[0]).not.toContain("還沒打開");
+      live.call.end();
+      answer();
+      await opening;
+      expect(h.service.duckStatus()).toBe("ready");
+      advance(h, 60_000);
+      expect(await recall(await startCall(h), "阿哲")).toEqual(["阿哲是我兒子"]);
+      expect((await facts(h)).map(f => f.text)).toEqual(["阿哲是我兒子"]);
+    } finally { spy.mockRestore(); }
+  });
+
+  it("the very first keychain request was refused: a later wake tries again in the background, at most every 10 minutes, without a restart", async () => {
+    const spy = vi.spyOn(MemoryStore, "open").mockRejectedValue(new MemoryStoreError("key_unavailable"));
+    const h = make({ defaultOn: () => CODEX });
+    await h.service.duckOpen();
+    expect(h.service.duckStatus()).toBe("unavailable");
+    expect(h.opens.count).toBe(1);
+    await startCall(h).then(l => l.call.end());
+    expect(h.opens.count).toBe(1);
+    spy.mockRestore();
+    advance(h, DUCK_KEY_RETRY_MS);
+    await startCall(h).then(l => l.call.end());
+    await vi.waitFor(() => expect(h.service.duckStatus()).toBe("ready"));
+    expect(h.opens.count).toBe(2);
   });
 
   it("handing over background work in a call that used memory: the duck is not told to look at a screen card", () => {

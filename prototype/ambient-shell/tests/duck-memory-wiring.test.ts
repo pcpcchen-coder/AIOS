@@ -175,6 +175,24 @@ describe.skipIf(!realLockAvailable)("the duck's own memory under npm start (ADR-
     await status("unavailable");
   });
 
+  it("nobody answers the keychain window: Nous starts, the duck connects and its call starts; only memory is unavailable, and it turns on once answered", async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((r) => { answer = r; });
+    // 第一次（還沒有記憶檔）與之後的啟動（提示檔說記憶開著）都要測。
+    for (const again of [false, true]) {
+      if (again) vi.spyOn(MemoryService.prototype as unknown as { hint(): boolean }, "hint").mockReturnValue(true);
+      const began = Date.now();
+      const { callFrom } = await boot("", "live", {}, false, own(() => answered));
+      await status("unavailable");
+      expect((await callFrom("duck")).screenless).toEqual([true]);
+      expect((await fetch(`${core!.url}/api/settings`)).status).toBe(200);
+      expect(Date.now() - began).toBeLessThan(10_000);
+      if (!again) { duck!.disconnect(); duck = null; await core!.close(); vi.unstubAllGlobals(); }
+    }
+    answer();
+    await status("ready");
+  });
+
   it("is not created when NOUS_DUCK is off, NOUS_DUCK_MEMORY=off, or Nous.app injects its own memory", async () => {
     for (const [extra, withMemory] of [[{ NOUS_DUCK: "off" }, false], [{ NOUS_DUCK_MEMORY: "off" }, false], [{}, true]] as const) {
       const make = own();

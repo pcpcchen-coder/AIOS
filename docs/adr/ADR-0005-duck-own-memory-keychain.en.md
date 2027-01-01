@@ -32,7 +32,8 @@ The following are the user's words on 2027-01-01, relayed by the integration dev
 
 The developers chose the following; the user may change them:
 
-- **No key, no memory.** A locked keychain, a refusal, or no answer within 60 seconds all mean memory is unavailable now, and the duck says so. It never falls back to plaintext. It tries again when the duck reconnects or its settings change, at least 10 minutes apart, so that windows do not keep appearing.
+- **No key, no memory.** A locked keychain, a refusal, or no answer within 60 seconds all mean memory is unavailable now, and the duck says so. It never falls back to plaintext. It tries again in the background when the duck is woken or reconnects, at least 10 minutes apart, so that windows do not keep appearing; no restart is needed.
+- **Nothing waits for the keychain.** While a window is unanswered, Nous starts and the duck connects and talks as usual. A conversation waits at most 0.3 seconds for memory; after that it has no memory, and the duck says it did not remember what it was asked to.
 - **Nothing is overwritten or made up.** If the memory file exists but the keychain has no key, no new key is created, because a new one could not open the old file.
 - **Another ChatGPT account is not allowed automatically.** Consent belongs to an account. Until the management page exists, the duck's memory stops after switching accounts.
 - **Without macOS there is no such memory**, and the duck says it cannot remember.
@@ -46,9 +47,17 @@ The developers chose the following; the user may change them:
 
 - **It protects less than Nous.app.** The key is created by `security`, so other programs run by the same macOS user can also read it with `security`, and the system may not ask. It keeps out other users and anyone who only has the memory file; it does not keep out programs already running under this account.
 - If the keychain item is deleted, the memory cannot be opened and there is no fallback.
-- The system may show a keychain window, which the user has to answer in person.
+- When the keychain is locked the system may show a window, which the user has to answer in person (see §4.1).
 - The memory folder is excluded from Time Machine, so if the Mac is lost, so is the memory.
 - **A conversation that used memory cannot hand over background work** (an existing rule in document 16 §9). The duck has no screen with a card to press, so it asks the user to call it again and then hand over the work. Controlling the duck and home devices is not affected.
+
+### 4.1 The keychain window, a refusal, and a lost key
+
+- **When it appears**: normally it is not expected to. The item is created and read only by the system's `/usr/bin/security`, and its access is set to "do not ask" (checked on this Mac with a temporary keychain file). Only when the login keychain is locked does the system ask to unlock it.
+- **What it looks like**: expected to be a system window saying that `security` wants to use the login keychain and asking for the keychain password (usually the Mac login password); press "OK". **This window has not been seen, so the wording and buttons may differ.**
+- **Whether it appears again**: restarting Nous or upgrading node makes no difference, because the system's `security` reads the key, not node. It may appear again if the keychain is locked again.
+- **Cancelled, or not answered within 60 seconds**: only memory is unavailable; everything else works and nothing is deleted. To try again, unlock the keychain and wake the duck at least 10 minutes later, or restart Nous, which tries at once.
+- **The key is lost**: the stored memory cannot be opened or recovered. Nous neither deletes the old file nor starts over by itself, and the duck says memory is unavailable. To start over, the user moves `duck-memory/` out of the config directory and restarts, which creates a new key and an empty memory.
 
 ## 5. Switching it off
 
