@@ -25,9 +25,17 @@ const CALLED = new RegExp(`^${NAME}[，,：:]\\s*(?![的是在有會都也很])`
 const CALLED_COMMAND = new RegExp(`^${NAME}\\s*(?=${COMMAND})`, "i");
 const CALLED_SELF = new RegExp(`^${NAME}\\s*(?=我(?:是|叫))`, "i");
 
+/** DUCK-MEM-9：口語的開頭。只有後面直接接記憶指令時才去掉（「好，請記住…」「那你記住…」「我要你記住…」）；其他句子不動。 */
+const FILLER = "(?:嗯+|喔|哦|啊|欸|誒|呃|那個|那麼|那就|那|好(?:的|啊|喔|吧)?|對了?|然後|ok|okay)";
+const LEAD = new RegExp(`^(?:${FILLER}[，,、\\s]*)*(?:(?:我(?:要|想要?|希望)(?:請|麻煩)?)?你(?:要|先)?(?:幫我|替我)?)?\\s*(?=${ASK}(?:把${THIS})?${VERB}(?!了|嗎|沒|著)|(?:你要|請你?|(?:請|麻煩)?(?:幫我|替我))記得我)`, "i");
+/** 「可以幫我記住…嗎」是請求，不是問記不記得。 */
+const CAN_YOU = new RegExp(`^(?:可以|可不可以|能不能|能)(?:請|麻煩)?(?:你)?(?:幫我|替我)?${VERB}(?!了|沒)[：:，,、\\s]*(.+?)(?:嗎|好嗎|好不好)?[?？]?$`);
+/** 「記住一件事，…」：一件事不是內容。 */
+const ONE_THING = new RegExp(`^${ASK}${VERB}(?:一件事情?|一個事情?|一下)[：:，,、\\s]+(.+)$`);
+
 /** 去掉句首叫鴨子的部分；鴨子是主詞時照原話留著。 */
 function address(text: string): string {
-  const rest = text.replace(CALLED, "").replace(CALLED_COMMAND, "");
+  const rest = text.replace(CALLED, "").replace(CALLED_COMMAND, "").replace(LEAD, "");
   if (rest !== text) return rest;
   // 「鴨子我是 Amy」整句就是在說自己是誰才算；「鴨子我是很喜歡的，記住」不算。
   const self = text.replace(CALLED_SELF, "");
@@ -41,7 +49,7 @@ const BARE_EN = /^(?:please\s+)?remember (?:that|this|it)$/i;
 const PREFIXES = [
   new RegExp(`^${ASK}把${THIS}${VERB}[：:，,、\\s]+(.+)$`),
   new RegExp(`^${ASK}記起來(?:[：:，,、\\s]+|(?=我))(.+)$`),
-  /^(?:你要|請你?|(?:你)?(?:幫我|替我))記得[：:，,、\s]*(我.+)$/,
+  /^(?:你要|請你?|(?:請|麻煩)?(?:你)?(?:幫我|替我))記得[：:，,、\s]*(我.+)$/,
 ];
 const SUFFIXES = [
   new RegExp(`^(.+?)[，,、\\s]*${ASK}把${THIS}${VERB}${END}$`),
@@ -61,7 +69,7 @@ const EN_KIN_NAME = /^(?:that\s+)?(my (?:mom|mother|dad|father|wife|husband|son|
  * 是不是在問（「把這件事記起來」的上一句用）。寧可多擋：擋到了會請使用者把要記的內容直接說一次。
  * 只看疑問詞與句尾；「要喝茶還是咖啡」「你要喝茶」這類沒有疑問詞的問句擋不到，靠確認問句。
  */
-const QUESTION = new RegExp([
+export const QUESTION = new RegExp([
   "[?？]$", "(?:嗎|呢|(?<![酒網])吧|了沒|了沒有|[吃喝睡做寫好]飽?沒)$",
   "什麼|甚麼|啥|幹嘛|幹麼|誰|哪|怎麼|怎樣|為何|如何|[是可能會有]否",
   "(?<!任)何(?:時|日|地|處|人|事|物|種|者|以)",
@@ -136,6 +144,8 @@ function piece(raw: string): ParsedSegment[] {
   const text = stripped ? stripped : raw;
   if (refersToPrevious(text)) return [NOTHING];
   if (WHAT_REMEMBERED.test(text)) return [{ op: "inspect", part: 0 }];
+  const asked = CAN_YOU.exec(text) ?? ONE_THING.exec(text);
+  if (asked) return remember(asked[1]!);
   if (/[?？]$|嗎$/.test(text)) return parseMemoryText(text);
   for (const pattern of PREFIXES) {
     const m = pattern.exec(text);

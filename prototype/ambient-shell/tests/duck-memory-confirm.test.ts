@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { confirmPhrase, DUCK_SENTENCES } from "../server/memory/duck-voice.ts";
+import { parseDuckMemoryText } from "../server/memory/duck-parse.ts";
 import { DUCK_CONFIRM_RETRIES } from "../server/memory/live.ts";
-import { advance, DUCK, facts, hear, line, readLast, say, startCall } from "./fixtures/duck-memory.ts";
+import { advance, DUCK, facts, hear, line, readLast, rememberOnDuck, say, startCall } from "./fixtures/duck-memory.ts";
 import { realLockAvailable } from "./fixtures/memory-lock.ts";
 import { CLAUDE, CODEX, enable, harness, type Harness } from "./fixtures/memory-service.ts";
 
@@ -220,5 +221,78 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-7: 「確認記住」 on the duck"
     await say(binding, "確認記住", h);
     expect(await saved(h)).toEqual([]);
     expect(misses()).toEqual(["too_early"]);
+  });
+
+  // DUCK-MEM-9：使用者 2027-01-01 第三次實測：已經存過的事再說一次，說「確認記住」後聽到「沒有改動記憶」。
+  it("a fact that is already saved: says so, and the confirmation phrase afterwards is not answered with a failure", async () => {
+    const h = make();
+    await enable(h, "Amy", [CLAUDE, CODEX]);
+    const first = await rememberOnDuck(h, "請記住我喜歡喝烏龍茶");
+    first.call.end(); first.binding.close();
+    advance(h, 600_000);
+    const { binding, call } = await startCall(h);
+    await say(binding, "請記住我喜歡喝烏龍茶", h);
+    expect(call.spoken()).toEqual([line(DUCK_SENTENCES.known)]);
+    advance(h, 20_000);
+    await say(binding, "確認記住", h);
+    expect(call.spoken()).toEqual([line(DUCK_SENTENCES.known), line(DUCK_SENTENCES.known)]);
+    expect(await saved(h)).toEqual(["喜歡喝烏龍茶"]);
+    expect(logs).toContain("memory: 語音記憶沒有出卡（known）");
+  });
+
+  for (const said of ["请记住我喜欢喝乌龙茶。", "嗯，請記住我喜歡喝烏龍茶", "好，那你記住我喜歡喝烏龍茶", "我要你記住我喜歡喝烏龍茶", "可以幫我記住我喜歡喝烏龍茶嗎", "請幫我記得我喜歡喝烏龍茶", "幫我記住一件事，我喜歡喝烏龍茶"]) {
+    it(`asks and saves for 「${said}」`, async () => {
+      const h = make();
+      await enable(h, "Amy", [CLAUDE, CODEX]);
+      await rememberOnDuck(h, said);
+      expect(await saved(h)).toEqual(["喜歡喝烏龍茶"]);
+    });
+  }
+
+  it("sentences that are not a request to remember stay ordinary talk", () => {
+    for (const said of ["好，你記住了嗎", "那你記得我的名字嗎", "嗯，我記住了", "那天我記得我有去", "你記得我喜歡喝什麼嗎", "好，往前走"]) expect(parseDuckMemoryText(said).some((s) => s.op === "remember"), said).toBe(false);
+  });
+
+  for (const q of ["我喜歡喝什麼", "我喜欢喝什么", "你記得我喜歡什麼嗎", "我剛剛請你記住的是哪件事"]) {
+    it(`a new call: 「${q}」 hands the saved fact to the voice model without waiting for a tool call`, async () => {
+      const h = make();
+      await enable(h, "Amy", [CLAUDE, CODEX]);
+      const first = await rememberOnDuck(h, "請記住我喜歡喝烏龍茶");
+      first.call.end(); first.binding.close();
+      advance(h, 600_000);
+      const { binding, call } = await startCall(h);
+      await say(binding, "今天天氣真好", h);
+      await say(binding, "我的車停在哪裡", h);
+      expect(call.injected).toEqual([]);
+      await say(binding, q, h);
+      const given = call.injected.filter((x) => x.channel === "commentary");
+      expect(given).toHaveLength(1);
+      expect(given[0]!.text).toContain("喜歡喝烏龍茶");
+      await say(binding, q, h);
+      expect(call.injected.filter((x) => x.channel === "commentary")).toHaveLength(1);
+    });
+  }
+
+  it("recall on the duck returns the saved facts even when the query shares no words; the Mac stays strict", async () => {
+    const h = make();
+    await enable(h, "Amy", [CLAUDE, CODEX]);
+    const first = await rememberOnDuck(h, "請記住我喜歡喝烏龍茶");
+    const signal = new AbortController().signal;
+    expect(JSON.stringify(await first.binding.callerPort()!.recall("剛剛交代的事", signal))).toContain("烏龍茶");
+    first.call.end(); first.binding.close();
+    const mac = await startCall(h, { page: "main" });
+    expect(JSON.stringify(await mac.binding.callerPort()!.recall("剛剛交代的事", signal))).not.toContain("烏龍茶");
+  });
+
+  it("the caller can check that the core really spoke", async () => {
+    const h = make();
+    await enable(h, "Amy", [CLAUDE, CODEX]);
+    const { binding } = await startCall(h);
+    const signal = new AbortController().signal;
+    const at = h.clock.now;
+    await say(binding, "往前十公分", h);
+    expect(await binding.callerPort()!.coreSpoke!(at, AbortSignal.abort())).toBe(false);
+    await say(binding, "請記住我喜歡喝烏龍茶", h);
+    expect(await binding.callerPort()!.coreSpoke!(at, signal)).toBe(true);
   });
 });

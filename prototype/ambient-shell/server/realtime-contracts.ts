@@ -177,4 +177,6 @@ export interface LiveCallerMemory {
   recall(query: string, signal: AbortSignal): Promise<Record<string, unknown>>;
   /** title：觸發交辦的使用者原句；null 時不出卡。 */
   delegateBlocked(title: string | null): void;
+  /** DUCK-MEM-9：只有鴨子有：since 之後核心有沒有替記憶出聲（等一小段時間）。 */
+  coreSpoke?(since: number, signal: AbortSignal): Promise<boolean>;
 }

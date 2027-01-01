@@ -54,7 +54,8 @@ describe("shared matching helpers (extracted from memory retrieval)", () => {
     // memory/live.ts 在保存語音記憶前用 toTraditional；搜尋用的補充表不能影響這裡。
     for (const text of ["記住我喜歡划船", "我覺得這個很划算", "我頭髮很長", "記住我喜歡吃麵", "記住發票要報帳"]) expect(toTraditional(text), text).toBe(text);
     expect(toTraditional("记住我喜欢划船")).toBe("記住我喜歡划船");
-    expect(toTraditional("我头发很长")).toBe("我头发很長");
+    // 「头」一對一會轉；「发」（發／髮）一對多，照原樣。
+    expect(toTraditional("我头发很长")).toBe("我頭发很長");
     expect(JSON.stringify(parseMemoryText(toTraditional("记住我喜欢划船")))).toContain("划船");
     // 搜尋仍然把 計劃／计划、頭髮／头发 折成同一個形式。
     expect(foldForSearch("計劃")).toBe(foldForSearch("计划"));
