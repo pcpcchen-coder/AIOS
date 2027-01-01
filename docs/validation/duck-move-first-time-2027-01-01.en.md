@@ -42,8 +42,19 @@ Nous has no hard-coded copy. The check before sending, the numbers said when goi
 
 `tests/duck-voice-move.test.ts`, **unit tests against a mock duck**: the voice model has the rule even when the duck is not connected or declares no caps, with the same text; without the move tool neither rule is present; after the caps change, both the description and the accepted range follow.
 
+## On the real duck
+
+After the merge, the development Nous was updated and restarted (main `5c9eef2`); the duck ran `duckd` `6c355d00`. On 2027-01-01 the user tried it by speaking next to the duck, with the real voice model and the real duck, in one call only:
+
+| Time | Distance sent | Result | Tool time |
+|---|---|---|---|
+| 18:13:57 | 10 cm forward | `confirmed` | 2.6 s |
+| 18:14:08 | 10 cm backward | `confirmed` | 2.6 s |
+
+Both times the move tool was called in the first round of the delegation, with no status check before. The user confirmed that it moved the first time. The distance actually travelled was not measured.
+
 ## Not verified
 
-- **Never tried with a real voice model**: whether it now delegates the first time can only be seen by speaking next to the duck.
-- This version has not been connected to the real `duckd`.
+- Only one call with two straight moves was tried, so this does not show that every request is delegated. Turning, asking about the caps, and what it says when it really cannot move have not been tried with the real voice.
+- Moving after changing the caps in the settings page has not been tried.
 - For a long distance at a very low speed, 50 seconds may still be too short; it then says it does not know whether the move finished, not that it finished or failed.

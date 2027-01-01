@@ -340,8 +340,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "6dc068446af460ba669a19098749e374a8d51cf541d3a588d06e838d01b61fa4",
-      "translationSha256": "741d0b19a96aad828073c447b10af66809e849cefe5d57ffda403e43becec99f"
+      "sourceSha256": "9d10411db670d68efad58d5dbccccbf25b666168628c885b07dc48ef153cbf89",
+      "translationSha256": "fa855896e40401e69ba0a0d45c796da9bc01abffc09dedc8dbc9cc2ea0c9932e"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -669,8 +669,8 @@
       "source": "docs/validation/duck-move-first-time-2027-01-01.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-move-first-time-2027-01-01.en.md",
-      "sourceSha256": "c8329cb9c534e9c95983046b5ddaaba47bb8356d08c76fb7debbe692159a92b1",
-      "translationSha256": "d5a9d6679e09aeef885ab90c7e5dc477518212a09a4a057223e3c79ec686220f"
+      "sourceSha256": "86358e20b2aa402936cd6f0430874ba295f09d298ac5d8c55f1b125802a618a7",
+      "translationSha256": "9ce52bb299eed267445b3c03dd75cb83699f0aacfc5dc19f38811f7ec8717bd5"
     },
     {
       "source": "docs/validation/duck-move-reasons-2026-12-28.md",
