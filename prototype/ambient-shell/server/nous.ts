@@ -413,8 +413,8 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // PRO-2：CAL-1 有註冊時，認出行程擁有者（George）才說今天的行程（核心自己讀，不經模型）。
   const calendarReader = calendarReaderFrom(ail?.registry);
   const proactive = new ProactiveBriefing({ settings: proactiveSettings, log: new ProactiveDailyLog({ dir: config.configDir, log }), weather, calendar: calendarReader, logLine: log });
-  // DUCK-MEM-1：NOUS_MEMORY_ROUTES 列出 duck（而且 NOUS_DUCK 打開）時，鴨子終端頁面的通話是「沒有畫面」：記憶的結果照實念出、
-  // 沒有記憶時模型不能說記住了（server/memory/duck-voice.ts）。沒列出時一律 false，兩條路徑和之前一個位元組都不差。
+  // DUCK-MEM-1：NOUS_DUCK 打開時預設如此（NOUS_DUCK_MEMORY=off 關掉）：鴨子終端頁面的通話是「沒有畫面」：記憶的結果照實念出、
+  // 沒有記憶時模型不能說記住了（server/memory/duck-voice.ts）。關掉時一律 false，兩條路徑和加入之前一個位元組都不差。
   const duckMemoryHonest = config.memoryRoutes.duck && config.duck.enabled;
   // DUCK-MEM-2：鴨子的隱私模式（state.privacy_mode）。斷線或還沒收到 state 時不知道，鴨子的通話先不用記憶。
   const duckGate = () => duckMemoryGate(duckLink?.snapshot());
@@ -766,6 +766,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   const idStatus = identity?.status();
   // gallery 要到第一次開 session 才載入：這裡只記模型與鏡頭的狀態，不碰 Keychain。
   log(`家庭記憶：${memory ? (memory.settingsStatus().available ? "可用（第一次使用時才開啟加密檔）" : "此 Mac 無法加密保存，停用") : "瀏覽器版不可用"}`);
+  if (duckMemoryHonest && !memory) log("鴨子的對話：這個 Nous 沒有記憶功能；說「記住…」時會照實說沒有記住");
   if (memory) log(`家庭記憶的路徑：ChatGPT 方案即時語音已放行；OpenAI API key 即時語音${apiKeyMemoryReleased ? "已放行（NOUS_MEMORY_ROUTES，Mac gate 尚未通過）" : "未放行（預設關閉）"}；背景任務${config.memoryRoutes.task ? "已放行（NOUS_MEMORY_ROUTES，Mac gate 尚未通過）" : "未放行（預設關閉）"}；記憶建議${config.memoryRoutes.suggest ? "已放行（NOUS_MEMORY_ROUTES，另需在「記憶…」開啟；Mac gate 尚未通過）" : "未放行（預設關閉）"}；工作決定${config.memoryRoutes.work_summary ? "已放行（NOUS_MEMORY_ROUTES，Mac gate 尚未通過）" : "未放行（預設關閉）"}`);
   const vaultState = store.vaultStatus();
   log(`任務保存：${options.tasks ? (vaultState.mode === "sealed" ? (vaultState.failure ? `加密（金鑰不可用：${vaultState.failure}；新任務內容只留在記憶體）` : "加密") : `明文（這次無法加密：${vaultState.failure ?? (vaultState.migration && !vaultState.migration.ok ? `搬遷失敗於 ${vaultState.migration.step}` : "原因不明")}）`) : "明文（瀏覽器版不加密）"}；明文備份 ${vaultState.backups.length} 個`);

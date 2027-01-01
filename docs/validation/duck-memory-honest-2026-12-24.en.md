@@ -4,6 +4,8 @@
 
 # DUCK-MEM-1 validation: on the screenless duck terminal, memory outcomes are spoken truthfully
 
+> **Update 2027-01-01**: with `NOUS_DUCK=on` the duck's memory rules are now on by default and `duck` no longer has to be listed; use `NOUS_DUCK_MEMORY=off` to turn them off. See [duck-memory-default-on-2027-01-01](duck-memory-default-on-2027-01-01.en.md). "Off by default" below describes the state at the time.
+
 Date: 2026-12-24, Asia/Taipei. Branch: `claude/duck-memory-honest` (based on main `f3f4566`). Flag: the new value `duck` in `NOUS_MEMORY_ROUTES` (together with `NOUS_DUCK=on`), **off by default**.
 
 **Verification level: fixtures / unit tests (run on a Mac).** No real voice model, no real microphone or speaker, never run on the duck. "The model reads the core's sentences verbatim" is an assumption: the tests check what the core sends and when. The Mac gates of the memory layer itself (MEM-1–MEM-5b) have still not been run; this batch builds on it.

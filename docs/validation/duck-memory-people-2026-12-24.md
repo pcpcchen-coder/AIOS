@@ -4,6 +4,8 @@
 
 # DUCK-MEM-2 驗證：鴨子旁邊的人物、句型、「把這件事記起來」與隱私模式
 
+> **2027-01-01 更新**：`NOUS_DUCK=on` 時，鴨子的記憶規則改成預設打開，不必再列 `duck`；要關掉用 `NOUS_DUCK_MEMORY=off`。見 [duck-memory-default-on-2027-01-01](duck-memory-default-on-2027-01-01.md)。下文的「預設關閉」是當時的狀態。
+
 日期：2026-12-24，Asia/Taipei。分支：`claude/duck-memory-people`（已併入 `main` `cab8efa`，含 AIOS#172、#173）。旗標：和 DUCK-MEM-1 相同，`NOUS_MEMORY_ROUTES` 列出 `duck` 而且 `NOUS_DUCK=on`，**預設關閉**。
 
 **驗證層級：fixture／單元測試（Mac 上跑）。** 沒有真的語音模型、語音辨識、麥克風或喇叭，沒有用真的 Nous.app 跑過，也沒有在鴨子上跑過。`server/nous.ts` 的接線有用真的 `startNous` 測頁面有沒有傳到記憶層；其餘（鴨子連線的隱私模式通知）只通過型別檢查。人物與內容全部虛構。

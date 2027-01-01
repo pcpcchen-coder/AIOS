@@ -4,7 +4,7 @@ import type { LiveMemoryReason } from "../../shared/realtime-route.ts";
 import { parseDuckMemoryText, refersToPrevious } from "./duck-parse.ts";
 import { confirmLine, normalizeSpoken, type VoiceAction } from "./spoken.ts";
 
-// DUCK-MEM-1：沒有畫面的鴨子終端（NOUS_DUCK_TERMINAL 那個頁面）上的記憶語音。NOUS_MEMORY_ROUTES 列出 duck 才會用到；沒列出時
+// DUCK-MEM-1：沒有畫面的鴨子終端（NOUS_DUCK_TERMINAL 那個頁面）上的記憶語音。NOUS_DUCK=on 時預設使用（NOUS_DUCK_MEMORY=off 關掉）；關掉時
 // 這個檔案的東西一個都不會被呼叫，所有路徑和之前一個位元組都不差。
 // 為什麼要有：鴨子是 Pi 上沒有螢幕的 Chromium，畫面上的確認卡與通知沒有人看得到（Open_Duck_Mini ADR-0011 §3.2：只有收到保存成功的
 // 回條才說「記住了」，記不了要照實說，不假裝記住）。所以在這個頁面：
@@ -17,6 +17,25 @@ import { confirmLine, normalizeSpoken, type VoiceAction } from "./spoken.ts";
 /** 這一句（使用者的話）是不是要寫入記憶（記住、更正、忘記、全部忘記、把這件事記起來；會被拒絕或說不清楚的也算，才不會沒有回應）。只用核心的固定 parser，不碰記憶檔。 */
 export function isMemoryWrite(text: string): boolean {
   return refersToPrevious(text) || parseDuckMemoryText(text).some((s) => s.op === "remember" || s.op === "correct" || s.op === "forget" || s.op === "forget_all" || s.op === "rejected" || s.op === "unclear");
+}
+
+/**
+ * 鴨子的模型自稱記住了。共用的 MEMORY_CLAIM（打字聊天與主視窗也在用，不改）只認得「記住了」「我會記得」等；
+ * 這裡多認得「記起來了」「我會記住」「幫你記下來」「我記住囉」這類口語。整句是條件或在問的不算（「要我幫你記下來嗎」）；
+ * 否定只看同一個分句裡、自稱之前的字（「我沒辦法幫你記住」不算；「你不吃花生，我會記住」算）。
+ */
+const DUCK_CLAIM = /(?:記起來|記下來|記好|記牢|記在心裡)了|我(?:一定|都)?會(?:幫你|替你|好好|一直|永遠)*(?:記住|記著|記下|記牢|記起來|記好)|(?:幫|替)你(?:記住|記下|記起來|記好)|我(?:已經)?(?:記住|記下|記得)(?:囉|啦|嘍)|\bi(?:'ll| will) (?:keep|bear) (?:that|this|it) in mind/i;
+const CONDITIONAL = /如果|要是|才|之後|以後再|[嗎呢?？]|\bif\b/i;
+const NEGATED = /[沒不無別未]|\b(?:can't|cannot|won't|not)\b/i;
+/** 客套話裡的「沒」「不」「別」不是在否定。 */
+const POLITE = /沒問題|沒關係|不客氣|不用擔心|別擔心/g;
+export function claimsMemory(text: string): boolean {
+  if (MEMORY_CLAIM.test(text)) return true;
+  return (text.match(/[^。.！!？?\n]+[？?]?/gu) ?? []).some((sentence) => !CONDITIONAL.test(sentence)
+    && sentence.replace(POLITE, "").split(/[，,、；;：:]/).some((clause) => {
+      const claim = DUCK_CLAIM.exec(clause);
+      return !!claim && !NEGATED.test(clause.slice(0, claim.index));
+    }));
 }
 
 /** 沒有記住的原因（只有種類，不含內容）。none：這個 Nous 根本沒有記憶層（瀏覽器版、npm start）。 */
@@ -202,7 +221,7 @@ export class DuckHonesty {
     if (!norm) return;
     const readsCore = this.spoken.some((x) => at - x.at <= 30_000 && (norm.includes(x.text) || x.text.includes(norm)));
     this.note(text);
-    if (readsCore || !MEMORY_CLAIM.test(text) || at - this.lastFix < CLAIM_FIX_GAP_MS) return;
+    if (readsCore || !claimsMemory(text) || at - this.lastFix < CLAIM_FIX_GAP_MS) return;
     this.lastFix = at;
     this.say(this.text(DUCK_SENTENCES.claimFix, this.text(TAIL[why])));
   }

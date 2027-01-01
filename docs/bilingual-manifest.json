@@ -610,25 +610,32 @@
       "translationSha256": "7006aa856e035fb9a531ee543d460129e9f5c25311002c25824cf79f494ac10f"
     },
     {
+      "source": "docs/validation/duck-memory-default-on-2027-01-01.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-memory-default-on-2027-01-01.en.md",
+      "sourceSha256": "fb8b4c2c5c7d1153630bf1e660d4bac9894602953afec5d6e0ce481d0e57351c",
+      "translationSha256": "60fa195d2ff2b345b22e22f016ddf40212e1322c57cd103bafb7e2ec16baf2de"
+    },
+    {
       "source": "docs/validation/duck-memory-honest-2026-12-24.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-memory-honest-2026-12-24.en.md",
-      "sourceSha256": "0209ad421c3096385dc74e4cd26fec0ae28d32828ca4cee07bad7eabff3e089c",
-      "translationSha256": "a1414182a32dde6ab47106942525acbf1f79024818059e590143273810d9494f"
+      "sourceSha256": "9037520bbc2c8b8c33c6e4dc56bf18ff12a524a7f9584fa08cb0aea0e1a84320",
+      "translationSha256": "2b6de5ad665e37c2db0d9156fdb35b7af95d0f4288b88b40f9787e3496c4e67d"
     },
     {
       "source": "docs/validation/duck-memory-open-2026-12-24.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-memory-open-2026-12-24.en.md",
-      "sourceSha256": "2afb8ddcc7ae3e14adf0f488124edc78808df8433596a14b6e226f490724a734",
-      "translationSha256": "214b0fc926fba4bbcf1e83abe0a7607825a08c0bf5b9ac31be7743a8fefb3ec2"
+      "sourceSha256": "5cb12d678df1d4c9e3c8a2c46947512d0621e11c6fd175450c63944d26c91f59",
+      "translationSha256": "610459a1620d0206bfa9e1264e96cbf13e7a44b1b3b8c49c0ee9ab9c8f1369b2"
     },
     {
       "source": "docs/validation/duck-memory-people-2026-12-24.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-memory-people-2026-12-24.en.md",
-      "sourceSha256": "42905b557b78d6c4c04723f0ffcce7357777dd69a000a6ce76c10f2daef413eb",
-      "translationSha256": "d58a41c1c629a7878d0fb717f7557690a7ec186320f30cfab25ad6d1f3534642"
+      "sourceSha256": "0e2bb8b7c9e19320b780d8b9661365802e0f1d2e5fd9f234c2083eea8dcbcaf2",
+      "translationSha256": "702fb835c533cfa35bc277ae351badcbec526ad9eff86f6a125717bc12eb7bbe"
     },
     {
       "source": "docs/validation/duck-mission-speech-2026-12-24.md",

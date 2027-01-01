@@ -4,6 +4,8 @@
 
 # DUCK-MEM-3 validation: memory works without a link, and "What do you remember about me?" reads the content out
 
+> **Update 2027-01-01**: with `NOUS_DUCK=on` the duck's memory rules are now on by default and `duck` no longer has to be listed; use `NOUS_DUCK_MEMORY=off` to turn them off. See [duck-memory-default-on-2027-01-01](duck-memory-default-on-2027-01-01.en.md). "Off by default" below describes the state at the time.
+
 Date: 2026-12-24, Asia/Taipei. Branch: `claude/duck-memory-no-limits` (based on main `7d22119`). It uses the existing `duck` value of `NOUS_MEMORY_ROUTES` (with `NOUS_DUCK=on`), **off by default**; when off, everything is as before.
 
 **Validation level: fixture / unit tests (run on the Mac).** No real voice model, microphone or speaker, and it has not run in Nous.app or on the duck. That the model reads the sentence as given is an assumption.

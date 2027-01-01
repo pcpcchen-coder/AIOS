@@ -33,13 +33,16 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-async function boot(routes: string, route: "api_key" | "live" = "api_key") {
+async function boot(routes: string, route: "api_key" | "live" = "api_key", extra: Record<string, string> = {}, withMemory = true) {
   const real = globalThis.fetch;
   const outside: string[] = [];
+  const sent: string[] = [];
+  const logs: string[] = [];
   vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     if (/^http:\/\/(?:localhost|127\.0\.0\.1):/.test(url)) return real(input, init);
     outside.push(url);
+    sent.push(typeof init?.body === "string" ? init.body : init?.body instanceof FormData ? [...init.body.values()].map(String).join("\n") : "");
     return new Response("{}", { status: 401 });
   });
   const titles = vi.spyOn(MemoryService.prototype, "taskTitleFilter");
@@ -47,10 +50,12 @@ async function boot(routes: string, route: "api_key" | "live" = "api_key") {
   root = mkdtempSync(join(tmpdir(), "nous-duck-wiring-"));
   if (route === "live") writeCredentials(join(root, "config"));
   core = await startNous({
-    envFile: null, dataDir: join(root, "data"), distDir: join(root, "no-dist"), fallbackPort: true, log: () => {},
-    overrides: { NOUS_CONFIG_DIR: join(root, "config"), NOUS_PROVIDER: "mock", PORT: String(await freePort()), NOUS_CAMERA: "off", NOUS_WAKE: "off", OPENAI_API_KEY: route === "api_key" ? "fixture-not-a-real-key" : "", NOUS_REALTIME_ROUTE: route, NOUS_DUCK: "on", NOUS_MEMORY_ROUTES: routes },
-    memory: { dir: join(root, "memory"), secretBox: fakeBox(randomBytes(32)), confirm: async () => false },
-    tasks: { secretBox: fakeBox(randomBytes(32)), confirmDeleteBackups: async () => false, lockProvider: testLockProvider },
+    envFile: null, dataDir: join(root, "data"), distDir: join(root, "no-dist"), fallbackPort: true, log: (l) => logs.push(l),
+    overrides: { NOUS_CONFIG_DIR: join(root, "config"), NOUS_PROVIDER: "mock", PORT: String(await freePort()), NOUS_CAMERA: "off", NOUS_WAKE: "off", OPENAI_API_KEY: route === "api_key" ? "fixture-not-a-real-key" : "", NOUS_REALTIME_ROUTE: route, NOUS_DUCK: "on", NOUS_MEMORY_ROUTES: routes, ...extra },
+    ...(withMemory ? {
+      memory: { dir: join(root, "memory"), secretBox: fakeBox(randomBytes(32)), confirm: async () => false },
+      tasks: { secretBox: fakeBox(randomBytes(32)), confirmDeleteBackups: async () => false, lockProvider: testLockProvider },
+    } : {}),
   });
   const post = (path: string, page: string, body: unknown) => fetch(`${core!.url}${path}`, { method: "POST", headers: { "content-type": "application/json", "x-nous-terminal": page }, body: JSON.stringify(body) });
   /** 從這個頁面開始一通語音（連線會被假的 OpenAI 拒絕；指示在那之前就組好了）。 */
@@ -69,7 +74,7 @@ async function boot(routes: string, route: "api_key" | "live" = "api_key") {
     await post("/api/realtime/call", page, { sdp: "v=0 offer", session_id: start.session_id, owner: start.owner });
     return { route: voices.mock.calls.map(([r]) => r), pages: titles.mock.calls.map(([, page]) => page), screenless: voices.mock.calls.map(([, o]) => o.screenless === true) };
   };
-  return { callFrom, outside };
+  return { callFrom, outside, sent, logs };
 }
 
 describe.skipIf(!realLockAvailable)("DUCK-MEM-2 startNous passes the page of the call down to MemoryService", () => {
@@ -97,8 +102,30 @@ describe.skipIf(!realLockAvailable)("DUCK-MEM-2 startNous passes the page of the
     expect(outside.length).toBeGreaterThan(0);
   });
 
-  it("with duck not listed in NOUS_MEMORY_ROUTES the duck page's call is an ordinary call", async () => {
-    const { callFrom } = await boot("api_key");
-    expect((await callFrom("duck")).screenless).toEqual([false]);
+  it("NOUS_DUCK=on is enough; NOUS_DUCK_MEMORY=off makes the duck page's call an ordinary call", async () => {
+    const on = await boot("api_key");
+    expect((await on.callFrom("duck")).screenless).toEqual([true]);
+    expect((await on.callFrom("rpi4")).screenless).toEqual([false]);
+    await core?.close();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    rmSync(root!, { recursive: true, force: true });
+    const off = await boot("api_key", "api_key", { NOUS_DUCK_MEMORY: "off" });
+    expect((await off.callFrom("duck")).screenless).toEqual([false]);
+  });
+});
+
+// 8791 這種用 npm start 跑的 Nous：沒有記憶層、沒有設定 NOUS_MEMORY_ROUTES。2027-01-01 使用者說「請記住」之後模型口頭答應，其實沒有存。
+describe("DUCK-MEM-3 npm start (no memory layer, NOUS_MEMORY_ROUTES unset)", () => {
+  it.each(["live", "api_key"] as const)("%s: the duck's call is told it cannot remember; other pages get the same text as before", async (route) => {
+    const { callFrom, sent, logs } = await boot("", route, {}, false);
+    const rule = "這台裝置現在不能用記憶：你不能保存記憶";
+    await callFrom("duck");
+    expect(sent.join("\n")).toContain(rule);
+    sent.length = 0;
+    await callFrom("rpi4");
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.join("\n")).not.toContain(rule);
+    expect(logs.some((l) => l.includes("這個 Nous 沒有記憶功能"))).toBe(true);
   });
 });

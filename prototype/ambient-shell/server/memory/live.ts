@@ -9,7 +9,7 @@ import type { ContextLease, MemorySession } from "./boundary.ts";
 import { parseMemoryText, toTraditional, unselectPhrase } from "./parse.ts";
 import type { ContextFact } from "./retrieve.ts";
 import { MAIN_SOURCE } from "../../shared/terminal.ts";
-import { confirmPhrase, DUCK_SENTENCES, DuckHonesty, duckNoticeSentence, duckReceiptSentence, inspectBatch, inspectText, isMemoryWrite, refusalOf, type DuckRefusal } from "./duck-voice.ts";
+import { claimsMemory, confirmPhrase, DUCK_SENTENCES, DuckHonesty, duckNoticeSentence, duckReceiptSentence, inspectBatch, inspectText, isMemoryWrite, refusalOf, type DuckRefusal } from "./duck-voice.ts";
 import { refersToPrevious, withPrevious } from "./duck-parse.ts";
 import { confirmLine, normalizeSpoken, type VoiceAction } from "./spoken.ts";
 
@@ -1241,7 +1241,7 @@ export class LiveMemoryBinding implements LiveMemoryPort {
       return;
     }
     const readsInjected = this.injected.some((x) => at - x.at <= 30_000 && (norm.includes(x.text) || x.text.includes(norm)));
-    if (MEMORY_CLAIM.test(text) && !readsInjected && at - this.lastReceiptAt > CLAIM_RECEIPT_MS) {
+    if ((this.honesty ? claimsMemory(text) : MEMORY_CLAIM.test(text)) && !readsInjected && at - this.lastReceiptAt > CLAIM_RECEIPT_MS) {
       this.lastReceiptAt = at;
       if (this.honesty) {
         if (pending) this.rearm(pending, this.text(DUCK_SENTENCES.claim));
