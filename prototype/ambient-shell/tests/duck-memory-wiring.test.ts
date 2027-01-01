@@ -3,10 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DuckOwnMemory } from "../server/memory/duck-own-memory.ts";
 import { MemoryService } from "../server/memory/service.ts";
-import { MemoryStoreError } from "../server/memory/store.ts";
+import { MemoryStore, MemoryStoreError } from "../server/memory/store.ts";
 import { startNous, type NousHandle } from "../server/nous.ts";
 import { BROWSER_MEMORY_STATUS } from "../shared/memory.ts";
 import { writeCredentials } from "./fixtures/fake-chatgpt.ts";
@@ -138,6 +138,9 @@ describe("DUCK-MEM-3 npm start (no memory layer, NOUS_MEMORY_ROUTES unset)", () 
 describe.skipIf(!realLockAvailable)("the duck's own memory under npm start (ADR-0005)", () => {
   const key = randomBytes(32);
   let duck: MockDuck | null = null;
+  // 正式程式只在 macOS 開記憶檔；Linux CI 用測試鎖跑同一套加密與寫檔。
+  const openStore = MemoryStore.open.bind(MemoryStore);
+  beforeEach(() => { vi.spyOn(MemoryStore, "open").mockImplementation((options) => openStore({ ...options, lockProvider: testLockProvider })); });
   afterEach(() => { duck?.disconnect(); duck = null; });
   /** 金鑰是假的（fixture），不碰鑰匙圈；prepare 可以換成「使用者沒有允許」。 */
   const own = (prepare: () => Promise<void> = async () => {}) => vi.fn((configDir: string): DuckOwnMemory => ({ dir: join(configDir, "duck-memory"), secretBox: fakeBox(key), prepare, hintFile: join(configDir, "duck-memory-enabled.json") }));
