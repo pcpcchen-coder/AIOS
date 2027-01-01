@@ -340,8 +340,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "9eeb2ffe831c6aad027af628c4d9d46275b626d7645eca46a0b2309901f09ccc",
-      "translationSha256": "186dadeda95e2957aeffb12ae68bc09f7e300a52aaf3984c6a20b88c99703547"
+      "sourceSha256": "78b30ee8d05ef6e2a4e597617d4cf237d695b319b80248c8f3103c296ad137d9",
+      "translationSha256": "60642f7961a1b81987589e5588479072b25f0237f536118d8264094056de652a"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -620,8 +620,8 @@
       "source": "docs/validation/duck-memory-card-2027-01-01.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-memory-card-2027-01-01.en.md",
-      "sourceSha256": "77b0a3212f377b3edb6f55efcb4c917b2daea0d79779629ec93bd67327bf8697",
-      "translationSha256": "357b6579897af5dcfc3b285f92030657f21478e240aeb2d1e1f762a948b592fd"
+      "sourceSha256": "71cf1b568d0071d3f1c338eb4a1570b4424d61dfed82fc8f939d55365eca09d1",
+      "translationSha256": "73b360d42347bc6a267c58215beecf9966af4a9fc77ce6e4c7df51ff4ca4bc1b"
     },
     {
       "source": "docs/validation/duck-memory-confirm-2027-01-01.md",
