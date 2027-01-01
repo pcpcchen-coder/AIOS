@@ -110,6 +110,8 @@ export const DUCK_SENTENCES = {
   unchanged: "沒有改動：本來就是這樣記的。",
   minor: "沒有保存：未成年家人的記憶要由家長在 Mac 的記憶管理處理。",
   notAdopted: "這次沒有改動記憶：要等我問完，再說『{0}』。",
+  gaveUp: "這次沒有改動記憶：確認了幾次都沒有成功，要的話請從頭再說一次。",
+  noQuestion: "這次沒有改動記憶：現在沒有在等你確認的事，要的話請從頭再說一次。",
   timeout: "這次沒有改動記憶：確認的時間過了，要的話請從頭再說一次。",
   expired: "這次沒有改動記憶：剛剛的確認已經失效，可能換了人或太久了，請從頭再說一次。",
   approvalOpen: "現在有另一件事在等你確認；先回答那一件，再說一次要記的內容。",
@@ -229,6 +231,11 @@ export class DuckHonesty {
   user(text: string, at: number, why: DuckRefusal): void {
     const norm = normalizeSpoken(text);
     if (!norm || this.echo(norm, at) || !isMemoryWrite(text)) return;
+    this.refuse(at, why);
+  }
+
+  /** 念「沒有記住：〈原因〉」（同一種最快 REFUSAL_MIN_GAP_MS 念一次）。 */
+  refuse(at: number, why: DuckRefusal): void {
     if (at - this.lastRefusal < REFUSAL_MIN_GAP_MS) return;
     this.lastRefusal = at;
     this.say(this.text(DUCK_SENTENCES.refused, this.text(TAIL[why])));

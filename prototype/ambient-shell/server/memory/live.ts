@@ -165,6 +165,8 @@ export function rebuildAfter(why: RevokeWhy): boolean {
 export const MAX_RECALLS = 2;
 /** 問句念完之後，語音確認詞有效的時間（George 2026-10-30）。 */
 export const VOICE_CONFIRM_WINDOW_MS = 15_000;
+/** DUCK-MEM-7：鴨子同一張卡的確認沒被採用，最多請使用者再說幾次；再失敗就作廢（避免喇叭的聲音被聽成確認詞時一直重念）。 */
+export const DUCK_CONFIRM_RETRIES = 2;
 /** 臉部候選問句之後，語音「是／不是」有效的時間（舊的候選卡；記憶預設選人改用下面三個時間）。 */
 export const CANDIDATE_WINDOW_MS = 10_000;
 /** 記憶預設選人：問句念完並播完之後，這段時間內使用者沒有說不要就選定（George 2026-11-02）；沒有同意時從送出算起。 */
@@ -402,7 +404,9 @@ export interface LiveMemoryPort {
 }
 
 /** question：問句本身（核心送出的句子與模型念它的那一則助理逐字稿，正規化後）；回音判斷時只略過它們。 */
-type Pending = { card: string; action: VoiceAction; phrase: string; sentence: string; sentAt: number; doneAt: number | null; question: Set<string> };
+type Pending = { card: string; action: VoiceAction; phrase: string; sentence: string; sentAt: number; doneAt: number | null; question: Set<string>;
+  /** DUCK-MEM-7（只有鴨子用）：問句送出後聽到的助理逐字稿（模型可能分段念），以及確認沒被採用的次數。 */
+  parts: string[]; misses: number };
 /**
  * 記憶預設選人的候選（George 2026-11-02）。spoken：有沒有用語音問（沒有同意時只在畫面上顯示一行，8 秒後選定）。
  * name：候選人物名（只用來比對「我不是 X」「不要用 X 的記憶」；問句不能稱名時不會念出）。
@@ -499,6 +503,8 @@ export class LiveMemoryBinding implements LiveMemoryPort {
   private userSpeechStart: number | null = null;
   private assistantAudioDone: number | null = null;
   private lastReceiptAt = Number.NEGATIVE_INFINITY;
+  /** DUCK-MEM-7：上一次念出處理結果的時間（結果剛念過時，多聽到的確認詞不再念「沒有在等確認的事」）。 */
+  private answeredAt = Number.NEGATIVE_INFINITY;
   private ended = false;
   /** 使用者逐字稿一則一則處理（核心的記憶操作也有自己的 mutex）。 */
   private queue: Promise<void> = Promise.resolve();
@@ -728,8 +734,54 @@ export class LiveMemoryBinding implements LiveMemoryPort {
     p.sentence = sentence;
     p.sentAt = this.options.now();
     p.doneAt = null;
+    p.parts = [];
     p.question.add(normalizeSpoken(sentence));
     this.say(sentence);
+  }
+
+  /** 確認詞沒有被採用：只記原因代碼，不記內容。 */
+  private logMiss(why: string): void {
+    this.options.log?.(`memory: ${this.route} 語音確認未採用（${why}）`);
+  }
+
+  /**
+   * DUCK-MEM-7：鴨子沒有確認卡可以看，模型又常把問句分段念或換句話說，所以判斷問句念完比 Mac 寬：
+   * - 分段：把問句送出後的助理逐字稿接起來，和核心問句相符；
+   * - 換句話說：這一則含確認詞，而且不是單獨念確認詞（模型替使用者說的），也不是自稱已經記住。
+   * 自己的聲音不能觸發保存：念完之後又念到確認詞，或緊接著還在念，就從最後那一則重新等它播完；使用者已經開口時不改
+   * （那一則留在回音清單裡）。
+   */
+  private hearQuestion(p: Pending, text: string, norm: string, at: number): void {
+    const phrase = normalizeSpoken(p.phrase);
+    if (p.doneAt !== null) {
+      if (this.userSpeechStart !== null || !(norm.includes(phrase) || at < this.readyAt(p.doneAt))) return;
+      p.doneAt = at;
+      if (norm !== phrase) p.question.add(norm);
+      return;
+    }
+    p.parts.push(norm);
+    if (p.parts.length > 6) p.parts.shift();
+    const whole = p.parts.some((_, i) => {
+      const joined = p.parts.slice(i).join("");
+      return joined.includes(phrase) && [...p.question].some((q) => readsQuestion(joined, q));
+    });
+    if (whole) for (const part of p.parts) p.question.add(part);
+    else if (norm.includes(phrase) && norm !== phrase && !claimsMemory(text)) p.question.add(norm);
+    else return;
+    p.doneAt = at;
+  }
+
+  /** DUCK-MEM-7：鴨子的確認沒被採用時一定念原因並請使用者再說一次；太多次就作廢這張卡（念的句子不含確認詞，不會再觸發自己）。 */
+  private missed(p: Pending): void {
+    if (++p.misses <= DUCK_CONFIRM_RETRIES) {
+      this.rearm(p, this.text(DUCK_SENTENCES.notAdopted, confirmPhrase(p.action, this.locale)));
+      return;
+    }
+    this.pending = null;
+    this.service.voiceCancel(p.card);
+    this.call?.emit({ kind: "memory_card", card: p.card, open: false });
+    this.answeredAt = this.options.now();
+    this.honesty?.say(this.text(DUCK_SENTENCES.gaveUp));
   }
 
   private notice(text: string): void {
@@ -969,6 +1021,7 @@ export class LiveMemoryBinding implements LiveMemoryPort {
   /** MemoryService 的回條：live 來源的卡處理完（語音確認或畫面點擊）。念固定句，不重念內容。 */
   receipt(status: MemoryReceiptStatus): void {
     if (status === "saved" || status === "updated" || status === "forgotten") this.lastReceiptAt = this.options.now();
+    this.answeredAt = this.options.now();
     // 撤銷中（更正、忘記之後）：舊通話不再說話，新通話第一句是固定句。
     if (this.lease?.signal.aborted) return;
     const sentence = status === "saved" ? SENTENCES.saved : status === "updated" ? SENTENCES.updated : status === "forgotten" ? SENTENCES.forgotten : status === "cancelled" ? SENTENCES.cancelled
@@ -1200,8 +1253,8 @@ export class LiveMemoryBinding implements LiveMemoryPort {
 
   /** 回音：被最近的助理逐字稿或核心送出的句子包含（或包含它們）。skip：這些句子不算（語音確認的問句本身）。
    * 一兩個字的話（「是」「好」）只有和整句完全相同才算回音：問候「George，你好」不能讓使用者的「好」被當成回音。 */
-  private isEcho(norm: string, at: number, skip: (text: string) => boolean = () => false): boolean {
-    const recent = [...this.assistant, ...this.injected].filter((x) => at - x.at <= ECHO_WINDOW_MS && x.text && !skip(x.text));
+  private isEcho(norm: string, at: number, skip: (text: string, at: number) => boolean = () => false): boolean {
+    const recent = [...this.assistant, ...this.injected].filter((x) => at - x.at <= ECHO_WINDOW_MS && x.text && !skip(x.text, x.at));
     return recent.some((x) => x.text === norm || (norm.length >= 3 && x.text.includes(norm)) || (x.text.length >= 4 && norm.includes(x.text)));
   }
 
@@ -1233,7 +1286,9 @@ export class LiveMemoryBinding implements LiveMemoryPort {
     // 只有和核心問句高度相符（而且含確認詞）的助理逐字稿才算問句念完；模型單獨念確認詞或念別的話都不算。
     const pending = this.pending;
     // DUCK-MEM-1：rearm 之後模型念原本的問句或新的那一句都算（question 一開始只有原本的問句，沒有 rearm 時和之前相同）。
-    if (pending && pending.doneAt === null && at >= pending.sentAt && norm.includes(normalizeSpoken(pending.phrase)) && [...pending.question].some((q) => readsQuestion(norm, q))) {
+    if (pending && this.honesty) {
+      if (at >= pending.sentAt) this.hearQuestion(pending, text, norm, at);
+    } else if (pending && pending.doneAt === null && at >= pending.sentAt && norm.includes(normalizeSpoken(pending.phrase)) && [...pending.question].some((q) => readsQuestion(norm, q))) {
       pending.doneAt = at;
       pending.question.add(norm);
     }
@@ -1272,7 +1327,11 @@ export class LiveMemoryBinding implements LiveMemoryPort {
     if (!call?.active || this.ended) return;
     if (this.passive) {
       // DUCK-MEM-1：這通完全不處理記憶（和 MEM-2 之前一樣），鴨子終端只多念一句「沒有記住：〈原因〉」。
-      this.honesty?.user(raw, at, this.refusal());
+      if (this.honesty && exactVoiceConfirm(toTraditional(raw.trim())) !== null) {
+        // DUCK-MEM-7：問完之後通話重建、這通不能用記憶：確認詞也照實念原因。
+        this.logMiss("no_memory");
+        this.honesty.refuse(at, this.refusal());
+      } else this.honesty?.user(raw, at, this.refusal());
       return;
     }
     const text = toTraditional(raw.trim());
@@ -1289,15 +1348,18 @@ export class LiveMemoryBinding implements LiveMemoryPort {
       const p = this.pending;
       if (confirm !== null) {
         heard(false);
-        const echo = this.isEcho(norm, at, (x) => p.question.has(x));
+        // DUCK-MEM-7：鴨子在問句念完之前說的話，靠「等它播完」擋（readyAt）；不再另外當回音，否則重問之後 10 秒內都不能確認。
+        const echo = this.isEcho(norm, at, (x, t) => p.question.has(x) || (this.honesty !== null && p.doneAt !== null && t <= p.doneAt));
         if (confirm !== p.action || echo || p.doneAt === null || speechStart < this.readyAt(p.doneAt)) {
           call.emit({ kind: "memory_notice", message: "沒有採用這次的確認：請在問句念完後再說確認詞，或在畫面上確認" });
-          // DUCK-MEM-1：念回音不算（那是鴨子自己的聲音）；其餘沒有被採用的確認照實念。
-          if (this.honesty && !echo) this.rearm(p, this.text(DUCK_SENTENCES.notAdopted, confirmPhrase(p.action, this.locale)));
+          this.logMiss(confirm !== p.action ? "other_phrase" : echo ? "echo" : p.doneAt === null ? "question_unread" : "too_early");
+          // DUCK-MEM-7：分不出是回音還是使用者時也念原因，不沉默（次數有上限）。
+          if (this.honesty) this.missed(p);
           return;
         }
         if (speechStart - p.doneAt > VOICE_CONFIRM_WINDOW_MS) {
           this.pending = null;
+          this.logMiss("timeout");
           call.emit({ kind: "memory_notice", message: "確認時間已過；請在畫面上確認" });
           if (this.honesty) {
             this.service.voiceCancel(p.card);
@@ -1309,6 +1371,7 @@ export class LiveMemoryBinding implements LiveMemoryPort {
         this.pending = null;
         // 問完之後才在設定頁關掉「可以用說的記住」：不寫，念真正的原因。
         if (this.honesty && p.action !== "forget" && this.options.writes?.() === false) {
+          this.logMiss("write_off");
           this.service.voiceCancel(p.card);
           call.emit({ kind: "memory_card", card: p.card, open: false });
           this.honesty.say(this.text(DUCK_SENTENCES.refused, this.text(refusalText("write"))));
@@ -1360,12 +1423,22 @@ export class LiveMemoryBinding implements LiveMemoryPort {
     const stopped = confirm !== null && confirm !== "forget" && this.honesty ? this.options.blocked?.() ?? null : null;
     if (stopped) {
       heard(false);
+      this.logMiss(`blocked_${stopped}`);
       this.honesty?.say(this.text(DUCK_SENTENCES.refused, this.text(refusalText(stopped))));
       return;
     }
     // 3. 其他：回音不處理；單獨的確認詞（沒有等待中的卡）不當成指令。
     if (this.isEcho(norm, at) || confirm !== null) {
       heard(false);
+      if (confirm !== null) {
+        const answered = at - this.answeredAt <= CLAIM_RECEIPT_MS;
+        this.logMiss(answered ? "already_answered" : "no_question");
+        // DUCK-MEM-7：沒有在等確認的事（例如通話重建過）：照實念。結果剛念過就不再念，免得聽起來像沒存到。
+        if (this.honesty && !answered) {
+          this.answeredAt = at;
+          this.honesty.say(this.text(DUCK_SENTENCES.noQuestion));
+        }
+      }
       return;
     }
     // MEM-3：另一張確認卡（MCP、家電）開著：先用純解析判斷這句是不是記憶指令；是的話只回固定句，不建立或取代任何卡
@@ -1417,7 +1490,7 @@ export class LiveMemoryBinding implements LiveMemoryPort {
                 : outcome.name ? this.text(SENTENCES.rememberSubject, value, outcome.name) : this.text(SENTENCES.rememberPlain, value)
             : outcome.action === "correct" ? this.text(SENTENCES.correct, value) : this.text(SENTENCES.forget, value);
           const phrase = this.locale === "en" ? VOICE_CONFIRM_PHRASES[outcome.action].en : VOICE_CONFIRM_PHRASES[outcome.action].zh;
-          this.pending = { card: outcome.card, action: outcome.action, phrase, sentence, sentAt: now, doneAt: null, question: new Set([normalizeSpoken(sentence)]) };
+          this.pending = { card: outcome.card, action: outcome.action, phrase, sentence, sentAt: now, doneAt: null, question: new Set([normalizeSpoken(sentence)]), parts: [], misses: 0 };
           this.say(sentence);
         }
         call.emit({ kind: "memory_card", card: outcome.card, open: true });

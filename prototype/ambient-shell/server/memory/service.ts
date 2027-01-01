@@ -2379,7 +2379,12 @@ export class MemoryService implements LiveMemoryService {
   voiceConfirm(cardId: string): Promise<{ status: MemoryReceiptStatus }> {
     return this.exclusive(async () => {
       const card = this.cards.get(cardId);
-      if (!card || this.guest() || card.origin !== "live" || card.state.kind !== "voice_confirm" || (card.state.action !== "forget" && this.writesOff()) || card.epoch !== this.presence.epoch || card.expires <= this.now() || this.storeState !== "ready" || !this.store) {
+      const why = !card ? "no_card" : this.guest() ? "blocked" : card.origin !== "live" || card.state.kind !== "voice_confirm" ? "not_voice_card"
+        : card.state.action !== "forget" && this.writesOff() ? "write_off" : card.epoch !== this.presence.epoch ? "person_changed"
+          : card.expires <= this.now() ? "card_expired" : this.storeState !== "ready" || !this.store ? "store_unavailable" : null;
+      if (!card || card.state.kind !== "voice_confirm" || why !== null) {
+        // DUCK-MEM-7：只記原因代碼，不記內容。
+        this.log(`memory: 語音確認未採用（${why}，${card?.route ?? "live"}）`);
         if (card) this.cards.delete(cardId);
         return { status: "receipt_expired" as const };
       }
