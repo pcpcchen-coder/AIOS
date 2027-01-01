@@ -69,6 +69,15 @@ The latest reply remains readable until dismissal or opening settings/progress/a
 Browser settings use −/+. macOS App uses menu “Camera and voice settings”; the in-window settings page retains accounts/login only. Changes apply immediately: active voice restarts its timer at the change, inactive voice uses the value next start. Save only changed fields in `~/.config/nous/voice.json` through `POST /api/settings/voice`. Like `camera.json`, invalid fields are individually ignored and logged; unreadable files use defaults. Ranges, choices, and labels live only in `shared/voice-prefs.ts`. Core derives menu choices in `GET /api/settings` `seconds`; this historical field now includes factor/camera-toggle rows, distinguished by `kind` (`seconds` / `factor` / `bool`).
 
 <a id="語音與打字指令表"></a>
+### Night mode and the Pi terminal
+
+The settings page section "Voice volume on this device" holds the day/night mode settings (night hours, using the camera brightness, manual switching, also dimming the screen at night…). They are saved in the core's `~/.config/nous/day-night.json` and shared by the Mac and the Pi. With a Pi terminal there are two more Pi-only options; both need a service from the Pi package to act:
+
+| Option | Default | Pi package service | Notes |
+| --- | --- | --- | --- |
+| Turn the Pi screen off after 5 idle minutes at night | On | `aios-display` | [Night screen off](../../terminals/rpi4/README.en.md#night-screen-off) |
+| Turn off the Pi fan at night | Off | `aios-fan` | Turns the official Pi 4 case fan off at night; at 75 °C `aios-fan` runs the fan until it is below 65 °C; in the daytime, or when the core cannot be read, the system controls the fan by temperature again. The state and temperature the Pi reports are shown next to the option. [Pi fan off at night](../../terminals/rpi4/README.en.md#night-fan-off), [validation](../../docs/validation/pi-night-fan-2026-12-27.en.md) (**not verified on a real Pi**) |
+
 ### Voice and typed command table
 
 After core starts, open `http://localhost:8787/help/commands` for a version annotated with current settings. macOS App has menu “Voice command table” or ⌘/. The following is generated from `shared/voice-commands.ts` (`npm run docs:commands`). `tests/voice-commands.test.ts` runs each phrase against real matching rules. `tests/commands-doc.test.ts` fails if the original block and code differ.

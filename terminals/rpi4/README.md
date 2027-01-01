@@ -30,6 +30,7 @@ Pi Chromium ──http://localhost:<AIOS_PORT>──> Pi 127.0.0.1:<AIOS_PORT>
 | `bin/aios-kiosk` | 等核心可用後開 Chromium 全螢幕（`aios-kiosk.service` 執行） |
 | `bin/aios-session-start` | 桌面登入時把顯示環境交給 systemd，再啟動 `aios-kiosk.service` 與 `aios-display.service` |
 | `bin/aios-display` | 夜間關螢幕：每 2 秒經通道讀核心，照 Pi 頁面的決定開關螢幕；也套用設定裡的「離開全螢幕／回到全螢幕」（存在 `~/.config/aios-terminal/window-mode`，再重開 `aios-kiosk.service`）（`aios-display.service` 執行） |
+| `bin/aios-fan` | 夜間關 Pi 風扇：每 2 秒經通道讀核心，夜間而且設定開著時把官方機殼風扇（gpio-fan）關掉，SoC 達 75 °C 時讓風扇轉、降到 65 °C 以下再關；其他情況一律交還 kernel 依溫度控制，並把實際狀態與溫度回報給核心（`aios-fan.service` 執行，停止時 `aios-fan --restore` 交還） |
 | `bin/aios-doctor` | 診斷，逐項輸出 PASS／WARN／FAIL／SKIP |
 | `systemd/`、`autostart/` | 使用者服務與桌面自動啟動檔 |
 | `tests/dry-run.sh` | 容器內可跑的 dry-run 測試（假指令），CI 與 `scripts/verify-aios.mjs` 都會跑 |
@@ -159,6 +160,26 @@ Pi 畫面右上角預設顯示時間、日期、星期、氣溫與天氣（只�
 | `none` | 找不到上面任何一種 | — | 螢幕一直開著，`aios-doctor` 顯示 WARN |
 
 `aios-doctor` 的「夜間關螢幕」一行顯示用哪一種方法與服務狀態。關螢幕不會結束即時語音（見下一節）。解除安裝會一併移除 udev 規則。
+
+<a id="night-fan-off"></a>
+## 夜間關 Pi 風扇
+
+2026-12-27 起（FAN-1，[驗證](../../docs/validation/pi-night-fan-2026-12-27.md)，**Pi 實機未驗證**）。適用 Raspberry Pi 4 官方機殼風扇接 GPIO14，並已在 `/boot/firmware/config.txt` 用 `dtoverlay=gpio-fan,gpiopin=14,temp=<毫度>` 讓 kernel 依溫度開關風扇。
+
+- **開關**：設定頁「夜間關閉 Pi 風扇」，在「Pi 夜間閒置 5 分鐘關螢幕」下面。**預設關**，所有畫面共用。
+- **什麼時候關**：夜間模式時（夜間時段、手動切換或鏡頭量到很暗，和夜間關螢幕同一個判斷），不管有沒有人在用。和關螢幕一樣，不看「夜間一併調暗畫面……」那個開關。
+- **溫度保護**：SoC 溫度（`/sys/class/thermal/thermal_zone0/temp`）達 **75 °C** 時，`aios-fan` 自己讓風扇轉（不交還 kernel，因為 `dtoverlay` 的觸發溫度常是 80 °C，交還的話 kernel 會把風扇關掉），降到 **65 °C 以下**才再關。服務重新啟動時溫度已在 65 °C 以上，也先讓風扇轉。
+- **白天或選項關閉**：`aios-fan` 完全不碰風扇，維持 `dtoverlay=gpio-fan` 原本的溫度門檻行為。
+- **一律交還**：核心讀不到、頁面 30 秒沒回報、溫度讀不到、服務停止或當掉（`ExecStopPost` 也會執行）時，交還 kernel 控制：風扇先轉起來，之後由 kernel 依溫度決定何時停。
+- **誰決定、誰執行**：Pi 頁面隨螢幕狀態一起回報；`aios-fan` 每 2 秒讀 `GET /api/terminal/display?terminal=rpi4` 的 `fan`（`off` 或 `auto`），照著做，再把實際狀態與溫度送到 `POST /api/terminal/fan`。設定頁在選項旁照實顯示，例如「夜間已關閉風扇（52 °C）」「溫度保護：風扇轉動中，降到 65 °C 以下再關（76 °C）」；寫入後會讀回確認，沒生效時寫「控制不了」而不是「已關閉」；沒有回報時寫「不知道風扇現在的狀態」。
+
+**做法**：gpio-fan 驅動在 kernel 裡是一個 thermal 冷卻裝置（`/sys/class/thermal/cooling_deviceN`，`type` 是 `gpio-fan`）。要控制風扇時（夜間關、溫度保護時轉），`aios-fan` 先把原本的 governor 寫進標記檔，再把風扇所屬的 thermal zone 換成 `user_space` governor（kernel 有提供時；這樣 `step_wise` 不會再改風扇），然後寫冷卻裝置的 `cur_state` 並讀回確認。標記檔寫不進去時不控制風扇。交還時換回原本的 governor，並一律把風扇寫成「轉」，由 `step_wise` 決定何時關（交還後風扇可能比平常多轉一段時間）。kernel 沒有 `user_space` governor 時，每 2 秒重寫一次 `cur_state`（`step_wise` 只在跨過觸發溫度時改風扇，最多轉 2 秒）。不改 thermal zone 的 `mode`（那會連過熱關機的 critical 觸發點一起停掉），也不直接動 GPIO（會和驅動搶腳位）。
+
+**`user_space` 的副作用**：控制期間 kernel 每次評估這個 thermal zone 都會送 uevent（udev 一直收到事件），同一個 zone 的 passive 觸發點（cpufreq 降頻）也不會被 kernel 驅動；Pi 4 的過熱降頻由韌體執行，影響應該很小（實機未確認）。白天發現 zone 停在 `user_space` 卻沒有標記時，`aios-fan` 換回 `step_wise`（`step_wise` 可用、且 kernel 預設不是 `user_space` 時）。
+
+**權限**：`install.sh` 用 sudo 安裝 udev 規則 `/etc/udev/rules.d/90-aios-fan.rules`，讓 `gpio` 群組（Raspberry Pi OS 的桌面使用者預設在裡面）只能寫 gpio-fan 冷卻裝置的 `cur_state` 與 thermal zone 的 `policy`。使用者不在 `gpio` 群組時，安裝程式會照實提醒。找不到 gpio-fan 時，`aios-fan` 記一行原因、不控制風扇，設定頁顯示「找不到風扇」；有風扇但不能寫入或寫入沒生效時，設定頁顯示「找到 Pi 的風扇，但 aios-fan 控制不了」。
+
+`aios-doctor` 的「夜間關風扇」一行顯示有沒有 gpio-fan、能不能寫入與服務狀態。查看紀錄：`journalctl --user -u aios-fan.service -n 50`（只記狀態改變）。解除安裝會停止服務（交還風扇）並移除 udev 規則。
 
 <a id="realtime-cost-guard"></a>
 ## 即時語音費用防護

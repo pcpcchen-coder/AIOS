@@ -137,6 +137,22 @@ else
   fi
 fi
 
+# FAN-1: the night fan control needs the gpio-fan cooling device and write access from the udev rule.
+label="$(t "夜間關風扇" "night fan off")"
+if ! fan_dir="$(fan_cooling_device)"; then
+  report WARN "$label" "$(t "找不到 gpio-fan 冷卻裝置（config.txt 要有 dtoverlay=gpio-fan,gpiopin=14）；夜間不會關風扇" "no gpio-fan cooling device (config.txt needs dtoverlay=gpio-fan,gpiopin=14); the fan will not turn off at night")"
+elif [[ ! -w "$fan_dir/cur_state" ]]; then
+  report WARN "$label" "$(t "$fan_dir/cur_state 不能寫入；重新執行 install.sh 或重新開機" "$fan_dir/cur_state is not writable; re-run install.sh or reboot")"
+else
+  state=""
+  if have systemctl; then state="$(unit_state aios-fan.service)"; fi
+  if [[ -z "$state" || "$state" == active ]]; then
+    report PASS "$label" "gpio-fan${state:+, aios-fan.service active}"
+  else
+    report WARN "$label" "gpio-fan, aios-fan.service $state"
+  fi
+fi
+
 label="Chromium"
 if chromium="$(find_chromium)"; then
   report PASS "$label" "$chromium"

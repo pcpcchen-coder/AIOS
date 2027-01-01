@@ -64,6 +64,15 @@ npm start                 # 建置前端並啟動本機核心
 
 瀏覽器版在「設定」畫面用 −／+ 調整；macOS App 在選單列「鏡頭與語音設定」選（App 視窗裡的設定頁只剩帳號與登入）。改了立即生效：開著的語音從改的那一刻重新計時；關著的下次開啟才用。保存在 `~/.config/nous/voice.json`（只存改過的項目，`POST /api/settings/voice`），規則與 `camera.json` 相同：不合法的項目逐項忽略並記 log，檔案讀不懂時用預設值。範圍、選項與標籤只寫在 `shared/voice-prefs.ts`，選單列的選項由本機核心推導（`GET /api/settings` 的 `seconds`；欄位名沿用舊名，現在也含倍率列與鏡頭開關列，以 `kind`（`seconds`／`factor`／`bool`）區分）。
 
+### 夜間模式與 Pi 終端機
+
+設定頁「這台裝置的對話音量」一段是日夜間模式的設定（夜間時段、用鏡頭亮度判斷、手動切換、夜間一併調暗畫面……），存在核心的 `~/.config/nous/day-night.json`，Mac 與 Pi 共用。有 Pi 終端機時另有兩個 Pi 專用選項，都要 Pi 套件的服務才會動作：
+
+| 選項 | 預設 | Pi 套件的服務 | 說明 |
+| --- | --- | --- | --- |
+| Pi 夜間閒置 5 分鐘關螢幕 | 開 | `aios-display` | [夜間關螢幕](../../terminals/rpi4/README.md#night-screen-off) |
+| 夜間關閉 Pi 風扇 | 關 | `aios-fan` | 夜間關掉 Pi 4 官方機殼風扇；SoC 達 75 °C 時 `aios-fan` 讓風扇轉，降到 65 °C 以下再關；白天或讀不到核心時交還系統依溫度控制。選項旁照實顯示 Pi 回報的狀態與溫度。[夜間關 Pi 風扇](../../terminals/rpi4/README.md#night-fan-off)、[驗證](../../docs/validation/pi-night-fan-2026-12-27.md)（**Pi 實機未驗證**） |
+
 ### 語音與打字指令表
 
 本機核心啟動後，打開 `http://localhost:8787/help/commands` 可看依目前設定標註的版本（macOS App：選單列「語音指令表」或 ⌘/）。下表由 `shared/voice-commands.ts` 產生（`npm run docs:commands`），`tests/voice-commands.test.ts` 把每一句丟進真正的比對規則，`tests/commands-doc.test.ts` 在這段與程式不一致時失敗。

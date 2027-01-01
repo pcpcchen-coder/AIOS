@@ -33,7 +33,7 @@ fake() {
 fake sudo 'exec "$@"'
 fake apt-get
 fake apt-cache
-fake id 'case "${1:-}" in -u) echo 1000 ;; -un) echo pi ;; *) echo "uid=1000(pi) gid=1000(pi)" ;; esac'
+fake id 'case "${1:-}" in -u) echo 1000 ;; -un) echo pi ;; -nG) echo "pi adm video ${FAKE_GROUPS:-gpio}" ;; *) echo "uid=1000(pi) gid=1000(pi)" ;; esac'
 fake hostname 'echo raspberrypi'
 fake systemctl '
 if [[ -n "${FAKE_SYSTEMCTL_FAIL:-}" && "$*" == *"restart aios-kiosk.service"* ]]; then exit 1; fi
@@ -80,7 +80,8 @@ if [[ -n "${FAKE_CURL_FAIL:-}" ]]; then
 fi
 case "$url" in
   */api/settings) body="{\"provider\":\"mock\"}" ;;
-  */api/terminal/display*) body="{\"screen\":\"${FAKE_SCREEN:-on}\",\"fresh\":true,\"window\":${FAKE_WINDOW:-null}}" ;;
+  */api/terminal/display*) body="{\"screen\":\"${FAKE_SCREEN:-on}\",\"fresh\":true,\"window\":${FAKE_WINDOW:-null},\"fan\":\"${FAKE_FAN:-auto}\"}" ;;
+  */api/terminal/fan) body="{\"ok\":true}" ;;
   *) body="<!doctype html><script></script>" ;;
 esac
 if [[ -z "$out" || "$out" == - ]]; then printf "%s" "$body"; else printf "%s" "$body" >"$out"; fi
@@ -111,6 +112,9 @@ unset DISPLAY WAYLAND_DISPLAY AIOS_CHROMIUM AIOS_MAC_USER AIOS_MAC_HOST AIOS_POR
 export AIOS_UDEV_RULE="$WORK/udev/90-aios-backlight.rules"
 mkdir -p "$WORK/udev"
 export AIOS_BACKLIGHT_DIR="$WORK/no-backlight"
+export AIOS_FAN_UDEV_RULE="$WORK/udev/90-aios-fan.rules"
+export AIOS_THERMAL_DIR="$WORK/no-thermal"
+export AIOS_FAN_MARKER="$WORK/run/aios-fan-forced"
 export AIOS_MEMINFO="$WORK/meminfo"
 printf 'MemTotal:        3884812 kB\nMemFree:          912345 kB\nMemAvailable:    2734567 kB\n' >"$AIOS_MEMINFO"
 
@@ -166,11 +170,11 @@ check "ed25519 key pair generated" test -f "$CONF/id_ed25519" -a -f "$CONF/id_ed
 check "key comment names this Pi" grep -q ' aios-terminal@raspberrypi$' "$CONF/id_ed25519.pub"
 check "dedicated known_hosts holds exactly the scanned host key" \
   test "$(cat "$CONF/known_hosts")" = "mac-mini.local $(awk '{print $1" "$2}' "$FAKE_HOSTKEY_PUB")"
-for unit in aios-tunnel.service aios-kiosk.service aios-display.service; do
+for unit in aios-tunnel.service aios-kiosk.service aios-display.service aios-fan.service; do
   check "unit $unit installed" test -f "$UNITS/$unit"
 done
 check "autostart desktop entry installed" test -f "$AUTOSTART"
-for name in aios-doctor aios-tunnel aios-kiosk aios-session-start aios-display; do
+for name in aios-doctor aios-tunnel aios-kiosk aios-session-start aios-display aios-fan; do
   check "symlink ~/.local/bin/$name points at an executable" test -L "$LBIN/$name" -a -x "$LBIN/$name"
 done
 check "apt-get installs autossh, v4l-utils and chromium" called "apt-get install -y autossh openssh-client v4l-utils alsa-utils curl chromium"
@@ -183,12 +187,21 @@ check "kiosk unit try-restarted so a re-run applies new settings" called "system
 check "display unit try-restarted so a re-run applies new settings" called "systemctl --user try-restart aios-display.service"
 check "backlight udev rule written for the video group" grep -qF 'RUN+="/bin/chgrp video /sys%p/bl_power /sys%p/brightness"' "$AIOS_UDEV_RULE"
 check "udev rule applied to existing backlights" called "sudo udevadm trigger --subsystem-match=backlight --action=add"
+check "fan udev rule lets the gpio group write only the gpio-fan cur_state" grep -qF 'ATTR{type}=="gpio-fan", ACTION=="add", RUN+="/bin/chgrp gpio /sys%p/cur_state", RUN+="/bin/chmod g+w /sys%p/cur_state"' "$AIOS_FAN_UDEV_RULE"
+check "fan udev rule lets the gpio group pick the thermal zone governor" grep -qF 'KERNEL=="thermal_zone*", ACTION=="add", RUN+="/bin/chgrp gpio /sys%p/policy", RUN+="/bin/chmod g+w /sys%p/policy"' "$AIOS_FAN_UDEV_RULE"
+check "fan udev rule applied to existing thermal devices" called "sudo udevadm trigger --subsystem-match=thermal --action=add"
+check "fan unit enabled (needs no desktop)" called "systemctl --user enable aios-fan.service"
+check "fan unit restarted so a re-run hands back and applies new scripts" called "systemctl --user restart aios-fan.service"
+check "fan unit hands the fan back whenever it stops" grep -qx 'ExecStopPost=%h/.local/share/aios-terminal/bin/aios-fan --restore' "$UNITS/aios-fan.service"
+check "install does not warn about the gpio group when the user is in it" lacks "not in the gpio group" "$WORK/out"
 check "display unit is not enabled (started from desktop autostart)" lacks "enable.*aios-display" "$CALLS"
 check "user tunnel unit does not depend on the system network-online target" lacks "network-online" "$HOME/.config/systemd/user/aios-tunnel.service"
 check "kiosk unit is not enabled (started from desktop autostart)" lacks "enable.*aios-kiosk" "$CALLS"
 check "linger enabled through sudo" called "sudo loginctl enable-linger pi"
 check "linger marker written" test -f "$CONF/linger-enabled-by-installer"
 
+FAKE_GROUPS=users run_install "$HOSTKEY_FP" || fail "install without the gpio group"
+check "install warns honestly when the user is not in the gpio group" grep -q "pi is not in the gpio group" "$WORK/out"
 check "re-running install converges" run_install "$HOSTKEY_FP"
 check "known_hosts still has a single line" test "$(wc -l <"$CONF/known_hosts")" = 1
 check "existing key is kept on re-run" grep -q 'Keeping existing SSH key' "$WORK/out"
@@ -301,6 +314,208 @@ check "a restart that cannot be queued still lets aios-display finish" env FAKE_
 check "a failed restart puts the saved mode back" test "$(cat "$CONF/window-mode")" = kiosk
 rm -f "$CONF/window-mode"
 
+# FAN-1: aios-fan against a fake /sys/class/thermal (one pass each; AIOS_FAN_ONCE skips the loop and the exit trap).
+# The fake kernel never reacts, so each check reads the files aios-fan wrote.
+make_thermal() { # make_thermal DIR TEMP_MC POLICIES
+  local dir="$1"
+  rm -rf "$dir"
+  mkdir -p "$dir/cooling_device0" "$dir/cooling_device1" "$dir/thermal_zone0"
+  printf 'cpufreq-cpu0\n' >"$dir/cooling_device0/type"
+  printf '1\n' >"$dir/cooling_device0/cur_state"
+  printf 'gpio-fan\n' >"$dir/cooling_device1/type"
+  printf '1\n' >"$dir/cooling_device1/max_state"
+  printf '1\n' >"$dir/cooling_device1/cur_state"
+  printf '%s\n' "$2" >"$dir/thermal_zone0/temp"
+  printf 'step_wise\n' >"$dir/thermal_zone0/policy"
+  printf '%s\n' "$3" >"$dir/thermal_zone0/available_policies"
+  ln -s ../cooling_device0 "$dir/thermal_zone0/cdev0"
+  printf '0\n' >"$dir/thermal_zone0/cdev0_trip_point"
+  ln -s ../cooling_device1 "$dir/thermal_zone0/cdev1"
+  printf '1\n' >"$dir/thermal_zone0/cdev1_trip_point"
+  printf '85000\n' >"$dir/thermal_zone0/trip_point_0_temp"
+  printf '60000\n' >"$dir/thermal_zone0/trip_point_1_temp"
+  printf '10000\n' >"$dir/thermal_zone0/trip_point_1_hyst"
+}
+TH="$WORK/thermal"
+fan_once() { AIOS_THERMAL_DIR="$TH" AIOS_FAN_ONCE=1 "$LBIN/aios-fan" >"$WORK/out" 2>&1; }
+fan_state() { tr -d '[:space:]' <"$TH/cooling_device1/cur_state"; }
+fan_policy() { tr -d '[:space:]' <"$TH/thermal_zone0/policy"; }
+reported() { called_matching "^curl .*--data \{\"terminal\":\"rpi4\",\"state\":\"$1\",\"temp_c\":$2\} http://localhost:8787/api/terminal/fan$"; }
+
+# Decision logic alone (pure function in lib/common.sh).
+decide() { bash -c 'source "$1/lib/common.sh"; fan_decide "$2" "$3" "$4"' _ "$KIT" "$@"; }
+check "decide: day means auto" test "$(decide auto 52000 "")" = auto
+check "decide: night below 75 C means forced_off" test "$(decide off 74999 auto)" = forced_off
+check "decide: night at 75 C means thermal" test "$(decide off 75000 forced_off)" = thermal
+check "decide: thermal stays on at 65 C (hysteresis)" test "$(decide off 65000 thermal)" = thermal
+check "decide: thermal stays on between the thresholds" test "$(decide off 70000 thermal)" = thermal
+check "decide: thermal turns off again below 65 C" test "$(decide off 64999 thermal)" = forced_off
+check "decide: forced_off between the thresholds stays off" test "$(decide off 70000 forced_off)" = forced_off
+check "decide: a fresh start at 70 C keeps the hysteresis (thermal)" test "$(decide off 70000 "")" = thermal
+check "decide: a fresh start below 65 C means forced_off" test "$(decide off 64999 "")" = forced_off
+check "decide: unknown temperature at night means auto" test "$(decide off "" forced_off)" = auto
+check "decide: garbage temperature means auto" test "$(decide off 52.0 forced_off)" = auto
+check "decide: option off at 80 C is auto (the kernel decides)" test "$(decide auto 80000 thermal)" = auto
+
+rm -f "$AIOS_FAN_MARKER"
+make_thermal "$TH" 52000 "step_wise user_space"
+reset_calls
+check "aios-fan in the daytime runs" env FAKE_FAN=auto bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "daytime leaves the fan state untouched" test "$(fan_state)" = 1
+check "daytime leaves the governor untouched" test "$(fan_policy)" = step_wise
+check "daytime writes no marker" test ! -e "$AIOS_FAN_MARKER"
+check "daytime never touches the CPU cooling device" test "$(tr -d '[:space:]' <"$TH/cooling_device0/cur_state")" = 1
+check "daytime reports auto with the temperature" reported auto 52.0
+check "aios-fan polls the core through the tunnel" called_matching '^curl .*http://localhost:8787/api/terminal/display\?terminal=rpi4$'
+
+reset_calls
+check "aios-fan at night runs" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "night holds the gpio-fan off" test "$(fan_state)" = 0
+check "night switches the fan's zone to the user_space governor" test "$(fan_policy)" = user_space
+check "night remembers the governor it replaced" test "$(tr -d '[:space:]' <"$AIOS_FAN_MARKER")" = step_wise
+check "night never touches the CPU cooling device" test "$(tr -d '[:space:]' <"$TH/cooling_device0/cur_state")" = 1
+check "night reports forced_off with the temperature" reported forced_off 52.0
+check "night logs the change" grep -q "Fan: off for the night (52.0 °C)" "$WORK/out"
+
+reset_calls
+check "aios-fan --restore after a night pass" quiet env AIOS_THERMAL_DIR="$TH" "$LBIN/aios-fan" --restore
+check "restore puts the replaced governor back" test "$(fan_policy)" = step_wise
+check "restore at 52 C turns the fan on" test "$(fan_state)" = 1
+check "restore removes the marker" test ! -e "$AIOS_FAN_MARKER"
+AIOS_THERMAL_DIR="$TH" AIOS_FAN_ONCE=1 FAKE_FAN=off "$LBIN/aios-fan" >/dev/null 2>&1
+printf '45000\n' >"$TH/thermal_zone0/temp"
+AIOS_THERMAL_DIR="$TH" "$LBIN/aios-fan" --restore >/dev/null 2>&1
+check "restore below the kernel trip still turns the fan on (no stale step_wise target; the kernel turns it off)" test "$(fan_state)" = 1
+printf '1\n' >"$TH/cooling_device1/cur_state"
+AIOS_THERMAL_DIR="$TH" "$LBIN/aios-fan" --restore >/dev/null 2>&1
+check "restore without a marker (never held) touches nothing" test "$(fan_state)" = 1
+
+make_thermal "$TH" 52000 "step_wise user_space"
+AIOS_THERMAL_DIR="$TH" AIOS_FAN_ONCE=1 FAKE_FAN=off "$LBIN/aios-fan" >/dev/null 2>&1
+reset_calls
+check "core unreachable after a night pass" env FAKE_CURL_FAIL=1 bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "unreachable core hands the governor back" test "$(fan_policy)" = step_wise
+check "unreachable core turns the fan back on (fail safe)" test "$(fan_state)" = 1
+check "unreachable core clears the marker" test ! -e "$AIOS_FAN_MARKER"
+
+AIOS_THERMAL_DIR="$TH" AIOS_FAN_ONCE=1 FAKE_FAN=off "$LBIN/aios-fan" >/dev/null 2>&1
+reset_calls
+check "day after a night pass" env FAKE_FAN=auto bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "day hands the governor back" test "$(fan_policy)" = step_wise
+check "day hand-back reports auto" reported auto 52.0
+
+AIOS_THERMAL_DIR="$TH" AIOS_FAN_ONCE=1 FAKE_FAN=off "$LBIN/aios-fan" >/dev/null 2>&1
+printf '76000\n' >"$TH/thermal_zone0/temp"
+reset_calls
+check "night at 76 C" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "76 C turns the fan on (thermal guard)" test "$(fan_state)" = 1
+check "76 C keeps holding the zone on user_space (step_wise would stop the fan below its own trip)" test "$(fan_policy)" = user_space
+check "76 C keeps the marker with the replaced governor" test "$(tr -d '[:space:]' <"$AIOS_FAN_MARKER")" = step_wise
+check "76 C reports thermal" reported thermal 76.0
+check "76 C logs the guard" grep -q "Fan: thermal guard, held on until below 65 °C (76.0 °C)" "$WORK/out"
+printf '70000\n' >"$TH/thermal_zone0/temp"
+reset_calls
+check "a restart at 70 C during the guard" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "a restart inside the hysteresis band keeps the fan on" test "$(fan_state)" = 1
+check "a restart inside the hysteresis band reports thermal" reported thermal 70.0
+printf '60000\n' >"$TH/thermal_zone0/temp"
+check "the guard ends below 65 C" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "below 65 C at night the fan is held off again" test "$(fan_state)" = 0
+AIOS_THERMAL_DIR="$TH" "$LBIN/aios-fan" --restore >/dev/null 2>&1
+
+make_thermal "$TH" 70000 "step_wise"
+printf '0\n' >"$TH/cooling_device1/cur_state"
+reset_calls
+check "guard without user_space after step_wise stopped the fan" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "guard without user_space re-asserts the fan on" test "$(fan_state)" = 1
+check "guard without user_space reports thermal" reported thermal 70.0
+AIOS_THERMAL_DIR="$TH" "$LBIN/aios-fan" --restore >/dev/null 2>&1
+
+# Marker before policy: a marker that cannot be written (its parent is a regular file) must not leave user_space set.
+make_thermal "$TH" 52000 "step_wise user_space"
+: >"$WORK/notadir"
+reset_calls
+check "night with an unwritable marker still exits 0" env FAKE_FAN=off AIOS_FAN_MARKER="$WORK/notadir/aios-fan-forced" bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "unwritable marker leaves the governor on step_wise" test "$(fan_policy)" = step_wise
+check "unwritable marker never holds the fan off" test "$(fan_state)" = 1
+check "unwritable marker logs one line" test "$(grep -c "Could not write the marker" "$WORK/out")" = 1
+check "unwritable marker reports error" reported error 52.0
+rm -f "$WORK/notadir"
+
+# A zone left on user_space with no marker is given back to step_wise in the daytime.
+make_thermal "$TH" 52000 "step_wise user_space"
+printf 'user_space\n' >"$TH/thermal_zone0/policy"
+printf '0\n' >"$TH/cooling_device1/cur_state"
+check "day with an orphaned user_space zone" env FAKE_FAN=auto AIOS_KERNEL_CONFIG="$WORK/no-kernel-config" bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "orphaned user_space goes back to step_wise" test "$(fan_policy)" = step_wise
+check "orphaned user_space turns the fan on" test "$(fan_state)" = 1
+check "orphan recovery logs one line" test "$(grep -c "left on user_space with no marker" "$WORK/out")" = 1
+printf 'user_space\n' >"$TH/thermal_zone0/policy"
+printf 'CONFIG_THERMAL_DEFAULT_GOV_USER_SPACE=y\n' >"$WORK/kernel-config"
+AIOS_THERMAL_DIR="$TH" AIOS_FAN_ONCE=1 FAKE_FAN=auto AIOS_KERNEL_CONFIG="$WORK/kernel-config" "$LBIN/aios-fan" >/dev/null 2>&1
+check "user_space as the kernel default is left alone" test "$(fan_policy)" = user_space
+printf 'user_space\n' >"$TH/thermal_zone0/available_policies"
+AIOS_THERMAL_DIR="$TH" AIOS_FAN_ONCE=1 FAKE_FAN=auto AIOS_KERNEL_CONFIG="$WORK/no-kernel-config" "$LBIN/aios-fan" >/dev/null 2>&1
+check "no step_wise on offer leaves user_space alone" test "$(fan_policy)" = user_space
+
+# A write that does not take effect is reported as error and handed back (a directory stands in for a stuck file).
+make_thermal "$TH" 52000 "step_wise user_space"
+rm -f "$TH/cooling_device1/cur_state"
+mkdir "$TH/cooling_device1/cur_state"
+reset_calls
+check "night with a cur_state that ignores writes" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "an ineffective write reports error, not forced_off" reported error 52.0
+check "an ineffective write hands the governor back" test "$(fan_policy)" = step_wise
+check "an ineffective write clears the marker" test ! -e "$AIOS_FAN_MARKER"
+check "an ineffective write says so" grep -q "did not take effect" "$WORK/out"
+
+make_thermal "$TH" 52000 "step_wise user_space"
+rm -f "$TH/thermal_zone0/temp"
+printf '1\n' >"$TH/cooling_device1/cur_state"
+reset_calls
+check "night with an unreadable temperature" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "unknown temperature never holds the fan off" test "$(fan_state)" = 1
+check "unknown temperature reports auto with no temperature" reported auto null
+
+make_thermal "$TH" 52000 "step_wise"
+reset_calls
+check "night on a kernel without the user_space governor" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "without user_space the fan is still held off" test "$(fan_state)" = 0
+check "without user_space the governor stays step_wise" test "$(fan_policy)" = step_wise
+check "without user_space the marker still records that the fan is held" test -f "$AIOS_FAN_MARKER"
+AIOS_THERMAL_DIR="$TH" "$LBIN/aios-fan" --restore >/dev/null 2>&1
+check "without user_space restore turns the fan back on" test "$(fan_state)" = 1
+
+rm -rf "$TH"
+mkdir -p "$TH/thermal_zone0" "$TH/cooling_device0"
+printf 'cpufreq-cpu0\n' >"$TH/cooling_device0/type"
+printf '0\n' >"$TH/cooling_device0/cur_state"
+printf '48000\n' >"$TH/thermal_zone0/temp"
+reset_calls
+check "no gpio-fan: aios-fan still runs" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+check "no gpio-fan says so in one honest line" test "$(grep -c "No gpio-fan cooling device found" "$WORK/out")" = 1
+check "no gpio-fan touches nothing" test "$(tr -d '[:space:]' <"$TH/cooling_device0/cur_state")" = 0
+check "no gpio-fan never asks the core for a decision" lacks "terminal/display" "$CALLS"
+check "no gpio-fan reports unavailable with the temperature" reported unavailable 48.0
+if ((EUID != 0)); then
+  make_thermal "$TH" 52000 "step_wise user_space"
+  chmod a-w "$TH/cooling_device1/cur_state"
+  reset_calls
+  check "read-only cur_state: aios-fan still runs" env FAKE_FAN=off bash -c "$(declare -f fan_once); LBIN='$LBIN' WORK='$WORK' TH='$TH' fan_once"
+  check "read-only cur_state names the udev rule" grep -q "not writable (re-run install.sh" "$WORK/out"
+  check "read-only cur_state reports error (fan found, not controllable)" reported error 52.0
+  check "read-only cur_state leaves the governor alone" test "$(fan_policy)" = step_wise
+  chmod u+w "$TH/cooling_device1/cur_state"
+else
+  echo "skip - running as root; read-only cur_state case not exercised"
+fi
+set +e
+"$LBIN/aios-fan" --bogus >"$WORK/out" 2>&1
+status=$?
+set -e
+check "unknown aios-fan option exits 2" test "$status" = 2
+rm -f "$AIOS_FAN_MARKER"
+
 doctor() {
   set +e
   "$LBIN/aios-doctor" >"$WORK/out" 2>&1
@@ -344,6 +559,10 @@ doctor
 check "doctor warns when no screen-off method exists" grep -q '^WARN  night screen off: no DSI backlight, wlr-randr or xset found' "$WORK/out"
 WAYLAND_DISPLAY=wayland-1 doctor
 check "doctor reports wlr-randr as the screen-off method" grep -q '^PASS  night screen off: wlr-randr, aios-display.service active' "$WORK/out"
+check "doctor warns when no gpio-fan exists" bash -c 'AIOS_THERMAL_DIR="$1/no-thermal" "$2/aios-doctor" | grep -q "^WARN  night fan off: no gpio-fan cooling device"' _ "$WORK" "$LBIN"
+make_thermal "$TH" 52000 "step_wise user_space"
+AIOS_THERMAL_DIR="$TH" doctor
+check "doctor reports the gpio-fan and aios-fan.service" grep -q '^PASS  night fan off: gpio-fan, aios-fan.service active' "$WORK/out"
 mv "$FAKEBIN/vcgencmd" "$WORK/vcgencmd.off"
 if command -v vcgencmd >/dev/null 2>&1; then
   echo "skip - a real vcgencmd is on PATH; missing-vcgencmd case not exercised"
@@ -371,6 +590,9 @@ check "uninstall removes units" test ! -e "$UNITS/aios-tunnel.service" -a ! -e "
 check "uninstall removes the autostart entry" test ! -e "$AUTOSTART"
 check "uninstall removes the display unit" test ! -e "$UNITS/aios-display.service"
 check "uninstall removes the backlight udev rule" test ! -e "$AIOS_UDEV_RULE"
+check "uninstall removes the fan udev rule" test ! -e "$AIOS_FAN_UDEV_RULE"
+check "uninstall removes the fan unit" test ! -e "$UNITS/aios-fan.service"
+check "uninstall stops the fan unit (its ExecStopPost hands the fan back)" called_matching '^systemctl --user disable --now .*aios-fan\.service'
 check "uninstall removes the command symlinks" test ! -e "$LBIN/aios-doctor" -a ! -L "$LBIN/aios-tunnel"
 check "uninstall removes installed scripts" test ! -e "$SHARE/bin" -a ! -e "$SHARE/lib"
 check "uninstall disables linger it enabled" called "sudo loginctl disable-linger pi"

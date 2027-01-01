@@ -87,7 +87,7 @@ describe("settings page", () => {
   });
   const panel = (over: Record<string, unknown> = {}) => ({
     day: 100, night: 40, decision: { mode: "day", reason: "day", camera: false },
-    prefs: { night_start_h: 22, night_end_h: 7, use_camera: true, night_effects: true, screen_off: true },
+    prefs: { night_start_h: 22, night_end_h: 7, use_camera: true, night_effects: true, screen_off: true, fan_off: false },
     light: { luma: 82, level: "dark" }, thresholds: { dark: 95, bright: 115 }, ...over,
   });
 

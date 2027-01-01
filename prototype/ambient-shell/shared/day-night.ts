@@ -20,9 +20,14 @@ export interface DayNightPrefs {
   night_effects: boolean;
   /** DN-3（George 2026-11-08）：Pi 等終端機在夜間閒置 SCREEN_IDLE_MS 後關螢幕（Pi 套件的 aios-display 執行；有人互動或喚醒就亮回來）。 */
   screen_off: boolean;
+  /**
+   * FAN-1（George 2026-12-27）：夜間關掉 Pi 4 官方機殼風扇（GPIO14、gpio-fan）。Pi 套件的 aios-fan 執行；
+   * SoC 達 FAN_GUARD_HIGH_C 時 aios-fan 讓風扇轉，降到 FAN_GUARD_LOW_C 以下再關。預設關（白天與關閉時完全由 kernel 依溫度控制）。
+   */
+  fan_off: boolean;
 }
 
-export const DEFAULT_DAY_NIGHT_PREFS: DayNightPrefs = { night_start_h: 22, night_end_h: 7, use_camera: true, night_effects: true, screen_off: true };
+export const DEFAULT_DAY_NIGHT_PREFS: DayNightPrefs = { night_start_h: 22, night_end_h: 7, use_camera: true, night_effects: true, screen_off: true, fan_off: false };
 /** 夜間音量的預設值（日間沿用 VOL-1 的對話音量，預設 100）。 */
 export const NIGHT_VOLUME_DEFAULT = 40;
 
@@ -155,6 +160,7 @@ export function parseDayNightPrefs(raw: unknown): DayNightPrefs {
     use_camera: typeof o.use_camera === "boolean" ? o.use_camera : DEFAULT_DAY_NIGHT_PREFS.use_camera,
     night_effects: typeof o.night_effects === "boolean" ? o.night_effects : DEFAULT_DAY_NIGHT_PREFS.night_effects,
     screen_off: typeof o.screen_off === "boolean" ? o.screen_off : DEFAULT_DAY_NIGHT_PREFS.screen_off,
+    fan_off: typeof o.fan_off === "boolean" ? o.fan_off : DEFAULT_DAY_NIGHT_PREFS.fan_off,
   };
 }
 
@@ -250,7 +256,7 @@ export function parseDayNightPatch(input: unknown): DayNightPatch {
     if (key === "night_start_h" || key === "night_end_h") {
       if (!isHour(value)) throw new DayNightPatchError(`${key} 必須是 0 到 23 的整數`);
       patch[key] = value;
-    } else if (key === "use_camera" || key === "night_effects" || key === "screen_off") {
+    } else if (key === "use_camera" || key === "night_effects" || key === "screen_off" || key === "fan_off") {
       if (typeof value !== "boolean") throw new DayNightPatchError(`${key} 必須是 true 或 false`);
       patch[key] = value;
     } else if (key === "override") {
@@ -283,6 +289,8 @@ export interface DayNightSettingsView {
   /** 核心的判斷（時段＋手動，不含各裝置的鏡頭）：輕聲語氣看這個。 */
   core_mode: DayNightMode;
   write_path: typeof DAY_NIGHT_WRITE_PATH;
+  /** FAN-1：Pi 的 aios-fan 最近回報的實際風扇狀態（FAN_STATUS_STALE_MS 內；沒有或太舊時 null）。 */
+  fan?: TerminalFanStatus | null;
 }
 
 /** 時間顯示成 HH:MM（本機時區）。 */
@@ -334,4 +342,49 @@ export function isScreenState(value: unknown): value is ScreenState {
 /** 螢幕要開或關（純函式）：夜間、設定開著、沒有在忙、閒置夠久才關。 */
 export function screenWanted(input: { mode: DayNightMode; prefs: Pick<DayNightPrefs, "screen_off">; busy: boolean; idleMs: number }): ScreenState {
   return input.mode === "night" && input.prefs.screen_off && !input.busy && input.idleMs >= SCREEN_IDLE_MS ? "off" : "on";
+}
+
+// ───────────── FAN-1：夜間關 Pi 風扇（George 2026-12-27） ─────────────
+// 和 DN-3 同一條路：終端機頁面依同一個日夜間判斷（時段、鏡頭變暗、手動切換）算出風扇要「關」或「自動」，
+// 隨螢幕狀態一起回報（POST /api/terminal/display）；Pi 套件的 aios-fan 每 2 秒讀 GET /api/terminal/display。
+// 和 screen_off 一樣不看 night_effects（那是畫面變暗等效果的開關）。讀不到、太舊或沒回報一律「自動」（交還 kernel）。
+// aios-fan 把實際狀態與 SoC 溫度回報到 POST /api/terminal/fan，設定頁照實顯示；沒有回報時不說風扇關了。
+
+export type FanWant = "off" | "auto";
+/**
+ * forced_off：夜間已關（寫入後讀回 0）；auto：交給 kernel 依溫度；thermal：溫度保護，aios-fan 讓風扇轉到 FAN_GUARD_LOW_C 以下（讀回全速）；
+ * unavailable：找不到 gpio-fan；error：有 gpio-fan 但控制不了（不能寫入、寫入沒生效或標記檔寫不進去），已交還 kernel。
+ */
+export type FanState = "forced_off" | "auto" | "thermal" | "unavailable" | "error";
+
+export const TERMINAL_FAN_PATH = "/api/terminal/fan" as const;
+/** Pi 端的安全門檻（terminals/rpi4/bin/aios-fan 用同樣的數字；docs/validation/pi-night-fan-2026-12-27.md 說明理由）。 */
+export const FAN_GUARD_HIGH_C = 75;
+export const FAN_GUARD_LOW_C = 65;
+/** 核心超過這麼久沒收到 aios-fan 回報就不顯示狀態（aios-fan 狀態沒變時每 10 秒送一次）。 */
+export const FAN_STATUS_STALE_MS = 30_000;
+
+export interface TerminalFanStatus {
+  terminal: string;
+  state: FanState;
+  /** SoC 溫度（°C）；讀不到時 null。 */
+  temp_c: number | null;
+}
+
+export function isFanWant(value: unknown): value is FanWant {
+  return value === "off" || value === "auto";
+}
+
+export function isFanState(value: unknown): value is FanState {
+  return value === "forced_off" || value === "auto" || value === "thermal" || value === "unavailable" || value === "error";
+}
+
+/** 合理的 SoC 溫度讀值（°C）。 */
+export function isFanTemp(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= -40 && value <= 150;
+}
+
+/** 風扇要關還是交給 kernel（純函式）：夜間而且設定開著才關；和 screenWanted 用同一個 mode。 */
+export function fanWanted(input: { mode: DayNightMode; prefs: Pick<DayNightPrefs, "fan_off"> }): FanWant {
+  return input.mode === "night" && input.prefs.fan_off ? "off" : "auto";
 }

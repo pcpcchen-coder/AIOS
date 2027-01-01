@@ -62,7 +62,7 @@ import { liveCatalog } from "./integrations/catalog.ts";
 import { IntegrationRegistry } from "./integrations/registry.ts";
 import { HOME_OVERVIEW_PATH, type HomeCornerPrefs, type HomeCornerPrefsPatch, type HomeCornerSettingsView, type HomeOverviewView } from "../shared/home-corner.ts";
 import { isWindowMode, TERMINAL_WINDOW_PATH, type WindowMode } from "../shared/terminal-window.ts";
-import { isScreenState, TERMINAL_DISPLAY_PATH, type DayNightPatch, type DayNightSettingsView, type ScreenState } from "../shared/day-night.ts";
+import { isFanState, isFanTemp, isFanWant, isScreenState, TERMINAL_DISPLAY_PATH, TERMINAL_FAN_PATH, type DayNightPatch, type DayNightSettingsView, type FanState, type FanWant, type ScreenState } from "../shared/day-night.ts";
 import { WEATHER_NOW_PATH, type ClockPrefs, type ClockPrefsPatch, type ClockSettingsView, type WeatherNowView } from "../shared/clock.ts";
 import type { ProactivePrefs, ProactivePrefsPatch, ProactiveSettingsView } from "../shared/proactive.ts";
 import { MEMORIES_GOOGLE_PATHS, MEMORIES_ITEMS_PATH, MEMORIES_MEDIA_PREFIX, type MemoriesItem, type MemoriesPrefs, type MemoriesPrefsPatch, type MemoriesSettingsView } from "../shared/memories.ts";
@@ -248,7 +248,7 @@ export interface AppOptions {
   /** 地點叫法編輯頁（DUCK-8 補）：只有 NOUS_DUCK 打開時有；沒有時頁面與 API 都是 404。 */
   duckPlaces?: Pick<DuckPlacesEditor, "allowed" | "view" | "save">;
   /** DN-3：終端機的螢幕狀態（頁面回報、Pi 的 aios-display 讀）。未提供時兩條路由 404。 */
-  terminalDisplay?: { report(id: string, screen: ScreenState): void; requestWindow(id: string, mode: WindowMode): void; view(id: string): { screen: ScreenState; fresh: boolean; window: WindowMode | null } };
+  terminalDisplay?: { report(id: string, screen: ScreenState, fan?: FanWant): void; requestWindow(id: string, mode: WindowMode): void; view(id: string): { screen: ScreenState; fresh: boolean; window: WindowMode | null; fan: FanWant }; reportFan?(id: string, state: FanState, tempC: number | null): void };
   /**
    * PRO-1：主動提醒（招呼後接今天的天氣）。view 給 settings.proactive；prefetch 在看著說話或喚醒開始時先取天氣。
    * 未提供時（舊的組裝、測試）settings 沒有 proactive、POST /api/settings/proactive 回 404。
@@ -745,12 +745,23 @@ export function createApp(options: AppOptions): Server & { notifySettings(): voi
         const body = await readJson(req);
         if (!isTerminalId(body.terminal)) throw new HttpError(400, "terminal must be a lowercase id (a-z, 0-9, -; up to 32 characters)");
         if (!isScreenState(body.screen)) throw new HttpError(400, "screen must be on or off");
-        options.terminalDisplay.report(body.terminal, body.screen);
+        // FAN-1：fan 可省略（舊頁面）＝auto。
+        if (body.fan !== undefined && !isFanWant(body.fan)) throw new HttpError(400, "fan must be off or auto");
+        options.terminalDisplay.report(body.terminal, body.screen, body.fan ?? "auto");
         return sendJson(res, 200, { ok: true });
       }
       const terminal = params.get("terminal");
       if (!isTerminalId(terminal)) throw new HttpError(400, "terminal must be a lowercase id (a-z, 0-9, -; up to 32 characters)");
       return sendJson(res, 200, options.terminalDisplay.view(terminal));
+    }
+    if (options.terminalDisplay?.reportFan && method === "POST" && path === TERMINAL_FAN_PATH) {
+      // FAN-1：Pi 的 aios-fan 回報實際風扇狀態與 SoC 溫度（只有識別碼、狀態與數字，不記 log）。
+      const body = await readJson(req);
+      if (!isTerminalId(body.terminal)) throw new HttpError(400, "terminal must be a lowercase id (a-z, 0-9, -; up to 32 characters)");
+      if (!isFanState(body.state)) throw new HttpError(400, "state must be forced_off, auto, thermal, unavailable or error");
+      if (body.temp_c !== null && body.temp_c !== undefined && !isFanTemp(body.temp_c)) throw new HttpError(400, "temp_c must be a number of degrees Celsius or null");
+      options.terminalDisplay.reportFan(body.terminal, body.state, isFanTemp(body.temp_c) ? body.temp_c : null);
+      return sendJson(res, 200, { ok: true });
     }
     if (options.terminalDisplay && method === "POST" && path === TERMINAL_WINDOW_PATH) {
       // WIN-1：Pi 設定的「離開全螢幕／回到全螢幕」；aios-display 讀 GET /api/terminal/display 時一起拿到。只有識別碼與模式，不記 log。

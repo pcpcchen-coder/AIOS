@@ -19,7 +19,7 @@ describe("window request in the core", () => {
     d.requestWindow("rpi4", "kiosk");
     expect(d.view("rpi4").window).toBe("kiosk");
     now += WINDOW_REQUEST_FRESH_MS;
-    expect(d.view("rpi4")).toEqual({ screen: "on", fresh: false, window: null });
+    expect(d.view("rpi4")).toEqual({ screen: "on", fresh: false, window: null, fan: "auto" });
   });
 
   it("reads the page mode from the URL the Pi kit opens", () => {
