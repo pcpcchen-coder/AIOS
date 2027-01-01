@@ -19,6 +19,7 @@
 | [ADR-0002 家庭記憶（草案）](adr/ADR-0002-nous-family-memory.md) | 加密快照與 SQLite 的比較；首版家庭共用普通偏好、雲端同意、背景任務與私密記憶邊界 |
 | [ADR-0003 本機喚醒與聲音辨識（草案）](adr/ADR-0003-local-wake-and-voice-recognition.md) | WK-00 交付的草案：取代 ADR-0001 的「沒有背景常駐辨識」、喚醒事件無法由核心驗證的對策、殘餘風險、gallery v2、sherpa-onnx 鎖 2.0.x（1.13.8 靜態連結 GPL 的 espeak-ng）與授權查核表；產品未實作 |
 | [ADR-0004 鴨子的單張照片送雲端看圖（提案）](adr/ADR-0004-duck-single-photo-to-cloud.md) | 使用者開口要求時才拍、才送；Nous 不留照片；只用 ChatGPT 方案額度；OpenAI 端的訓練與保留規則 |
+| [ADR-0005 鴨子在開發版有自己的記憶](adr/ADR-0005-duck-own-memory-keychain.md) | 和 Nous.app 是兩份；金鑰放 macOS 鑰匙圈；預設打開、保留「確認記住」 |
 | [17 本機喚醒詞與家人音色辨認](17_Wake_Word_and_Speaker_Recognition_Plan_2026-10.md) | **喚醒詞已實作（旗標預設關閉）；聲音辨認 SP-01～SP-03a 已有程式**（2026-11-10 補記，原文寫「聲音辨認仍是規劃」：聲音登記、喚醒時認聲音、通話中辨認說話者（預設關閉）與聲音校準都已合併，門檻未校準，Mac 上只有 George 一人的部分試用，SP-03 後半未開始，見[目前實作與驗證](Current_Implementation_Status.md)）。規劃內容（2026-10-29；2026-10-31 喚醒詞改為 Hello Nous）：喚醒詞候選與推薦、引擎與講者模型的授權比較、常駐本機聆聽的隱私與收音指示、聲音註冊、臉聲融合、便利性限制不是授權、與 16 對齊的記憶人物規則；George 2026-10-29 已決定 9 項（含重開後自動恢復常駐聆聽、校準後可只憑聲音稱名問候） |
 | [06 電子腦、語音與視線體驗](06_Ambient_Voice_Gaze_Experience.md) | 產品規則、呈現政策與行為要求；目標架構須與現況分開 |
 | [07 開發與驗收計畫](07_Ambient_Implementation_and_Acceptance.md) | 正式契約、gate、驗收方法；規劃目錄不是現存程式目錄 |

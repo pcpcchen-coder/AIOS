@@ -27,8 +27,8 @@
       "source": "README.md",
       "sourceLanguage": "zh-TW",
       "translation": "README.en.md",
-      "sourceSha256": "5af0ae20cba28e4049e37fc35519a3c1d71fcd5581869139b8ff3eadf3ed8e2c",
-      "translationSha256": "59d4ed6a567b2b045e8655d4098e895ae622836c756fc99971310c287076ed53"
+      "sourceSha256": "d86de3f9f8e3e73ad4db081ccd6dd29a1e3dfb89a7125acea135651815c94117",
+      "translationSha256": "5d017d58cee04269ed99550747563c482a6a2977a1b89848e2067afc9f886783"
     },
     {
       "source": "SETUP.md",
@@ -139,8 +139,8 @@
       "source": "docs/16_Nous_Memory_Layer_Design_2026-10-26.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/16_Nous_Memory_Layer_Design_2026-10-26.en.md",
-      "sourceSha256": "a2d77f6693ff0ffad28de53cc353a37b7d63a4af5f505f9cb886143aab5d67e5",
-      "translationSha256": "83a7c693249631720af87ad2e2a505a054a68587e033f74933245d1c5fd92216"
+      "sourceSha256": "b535c5cd39ccbf5631308564f245b406b2745e894266ae4416fc740dc05e9112",
+      "translationSha256": "6a2494a7654cd42f2da5d4403b743a122688c19f1daf35b126eb32c2f41fcb6f"
     },
     {
       "source": "docs/17_Wake_Word_and_Speaker_Recognition_Plan_2026-10.md",
@@ -200,15 +200,15 @@
       "source": "docs/Current_Implementation_Status.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/Current_Implementation_Status.en.md",
-      "sourceSha256": "11604014e68903a903912063eeee9a2c98961b26dadc5274bce25a384e9dff7c",
-      "translationSha256": "9a4c75568dafc3e2e127fcd7610babf900a513be1e126ed3c2971d2e86cdaa79"
+      "sourceSha256": "42a8ddfe1bdfc6b86df252c81abd41f85969a03de24b6681fcff5065ebe33471",
+      "translationSha256": "78caf36ee3daf985050d81b743d5edac07d03f80c775fc1ffc6daa9d64e289c7"
     },
     {
       "source": "docs/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/README.en.md",
-      "sourceSha256": "ff3e116da5b643178b73828c238199e10350ef23a56d93f56fb30a32ff82510f",
-      "translationSha256": "1b85d779063ebd2636f153dea9dee4c6499d4b33bdd06cbc92316c9697bbc547"
+      "sourceSha256": "48ff4b379bbea0d6d97757c136e26545656e45bd3d1f090ccd68456c23005b2a",
+      "translationSha256": "337c8c8435cdb841aa7784eb3f9b3b45abe946fa66251a98bf57a2d4a644dfbf"
     },
     {
       "source": "docs/adr/ADR-0001-local-family-recognition.md",
@@ -221,8 +221,8 @@
       "source": "docs/adr/ADR-0002-nous-family-memory.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/adr/ADR-0002-nous-family-memory.en.md",
-      "sourceSha256": "6b4396cc525c462e1102da8882aaf450e8fb30a74ef12506d2cf6cc32fffa3ce",
-      "translationSha256": "751ced3f7b439f5316cc14ecfc8bf3cc04b64096502dec2998970556d3c2d9ba"
+      "sourceSha256": "7fbdab00f798f2e6e78e3d3f727b7314cd3268b27e69afe7bb2423db34110f53",
+      "translationSha256": "5cc0babae5a1cc0cbc602cfe810ebf1b301a9d989faa627992c677b964c5d0ab"
     },
     {
       "source": "docs/adr/ADR-0003-local-wake-and-voice-recognition.md",
@@ -237,6 +237,13 @@
       "translation": "docs/adr/ADR-0004-duck-single-photo-to-cloud.en.md",
       "sourceSha256": "c965081268a80f308dba3955edc29f6ec8e950153e0b17f7c9916f63e93fb6d1",
       "translationSha256": "343955a0824865c546bfa35d64fb74bb628553a112ace16066465b03d29c5d57"
+    },
+    {
+      "source": "docs/adr/ADR-0005-duck-own-memory-keychain.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/adr/ADR-0005-duck-own-memory-keychain.en.md",
+      "sourceSha256": "5eafd5a8873e69fb50a943a00337f94d91ad49d39b55b6ef33d396fb21f1426b",
+      "translationSha256": "6b73c71d6131a15e74ccb90b94e10b0ff0834179e758635ca121dae75fac4f5e"
     },
     {
       "source": "docs/development/adding-an-adapter.md",
@@ -333,8 +340,8 @@
       "source": "docs/validation/README.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/README.en.md",
-      "sourceSha256": "2fbf7d7afd8b22644293388d08cc83c9d4f3b3416da276e416072e1f5b494718",
-      "translationSha256": "514c9c63cff0653a4608bfa136881b8fcde5059b86d36edefb953219b49487dd"
+      "sourceSha256": "9d10411db670d68efad58d5dbccccbf25b666168628c885b07dc48ef153cbf89",
+      "translationSha256": "fa855896e40401e69ba0a0d45c796da9bc01abffc09dedc8dbc9cc2ea0c9932e"
     },
     {
       "source": "docs/validation/ail-1-2026-11-03.md",
@@ -631,6 +638,13 @@
       "translationSha256": "610459a1620d0206bfa9e1264e96cbf13e7a44b1b3b8c49c0ee9ab9c8f1369b2"
     },
     {
+      "source": "docs/validation/duck-memory-page-2027-01-01.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-memory-page-2027-01-01.en.md",
+      "sourceSha256": "97caa9d33c7eeebd7ce6ffe308d052e5c238089069904722055e97d35d028e19",
+      "translationSha256": "3ba046958467266a4c444bc700872530a81c8dd5ee147bcb4463708d51ea5f8d"
+    },
+    {
       "source": "docs/validation/duck-memory-people-2026-12-24.md",
       "sourceLanguage": "zh-TW",
       "translation": "docs/validation/duck-memory-people-2026-12-24.en.md",
@@ -685,6 +699,13 @@
       "translation": "docs/validation/duck-no-brain-2026-12-25.en.md",
       "sourceSha256": "8596ef29fcd5cc908aa9627ad19932c8c897db82df18e16f5e4fd64ecb7930e5",
       "translationSha256": "7d79044f0b5eb26e7dd8c6a12f5a381bb5d75505d79b3911c2f631a1d3d8b953"
+    },
+    {
+      "source": "docs/validation/duck-own-memory-2027-01-01.md",
+      "sourceLanguage": "zh-TW",
+      "translation": "docs/validation/duck-own-memory-2027-01-01.en.md",
+      "sourceSha256": "fbc891fd76bb88db870b71d369249886d1ce389e73c1f4b4f107d77c26e1e2d0",
+      "translationSha256": "06fa8182a0145aae48cbb4ba69c912043d16bda8d286669732250aaeac147557"
     },
     {
       "source": "docs/validation/duck-places-page-2026-12-24.md",

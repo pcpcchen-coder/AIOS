@@ -334,7 +334,7 @@ export class ApiKeyCall implements RouteCall, LiveCallPort {
         title = this.lastUserFinal.text;
         this.lastUserFinal.used = true;
       }
-      const decision = delegatePolicy("api_key", this.memory.carriesMemory(), title);
+      const decision = delegatePolicy("api_key", this.memory.carriesMemory(), title, this.memory.screenless === true);
       if (!decision.run) {
         this.memory.callerPort()?.delegateBlocked(decision.title);
         output = decision.output;

@@ -1,14 +1,18 @@
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DuckOwnMemory } from "../server/memory/duck-own-memory.ts";
 import { MemoryService } from "../server/memory/service.ts";
+import { MemoryStore, MemoryStoreError } from "../server/memory/store.ts";
 import { startNous, type NousHandle } from "../server/nous.ts";
+import { BROWSER_MEMORY_STATUS } from "../shared/memory.ts";
 import { writeCredentials } from "./fixtures/fake-chatgpt.ts";
 import { realLockAvailable, testLockProvider } from "./fixtures/memory-lock.ts";
 import { fakeBox } from "./fixtures/memory-service.ts";
+import { MockDuck } from "./fixtures/mock-duck.ts";
 
 // DUCK-MEM-2：startNous 的接線。通話所在的頁面（鴨子終端）要一路傳到真的 MemoryService，任務標題才會看鴨子那一份本次人物。
 // 驗證層級：真的 startNous 與 HTTP；兩條語音路徑（API key、ChatGPT 方案）都測；登入是假的，對外連線用假的 fetch 擋掉（一律失敗），沒有語音模型、沒有鴨子。
@@ -33,7 +37,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-async function boot(routes: string, route: "api_key" | "live" = "api_key", extra: Record<string, string> = {}, withMemory = true) {
+async function boot(routes: string, route: "api_key" | "live" = "api_key", extra: Record<string, string> = {}, withMemory = true, duckMemory?: (configDir: string) => DuckOwnMemory | null) {
   const real = globalThis.fetch;
   const outside: string[] = [];
   const sent: string[] = [];
@@ -52,6 +56,7 @@ async function boot(routes: string, route: "api_key" | "live" = "api_key", extra
   core = await startNous({
     envFile: null, dataDir: join(root, "data"), distDir: join(root, "no-dist"), fallbackPort: true, log: (l) => logs.push(l),
     overrides: { NOUS_CONFIG_DIR: join(root, "config"), NOUS_PROVIDER: "mock", PORT: String(await freePort()), NOUS_CAMERA: "off", NOUS_WAKE: "off", OPENAI_API_KEY: route === "api_key" ? "fixture-not-a-real-key" : "", NOUS_REALTIME_ROUTE: route, NOUS_DUCK: "on", NOUS_MEMORY_ROUTES: routes, ...extra },
+    ...(duckMemory ? { duckMemory } : {}),
     ...(withMemory ? {
       memory: { dir: join(root, "memory"), secretBox: fakeBox(randomBytes(32)), confirm: async () => false },
       tasks: { secretBox: fakeBox(randomBytes(32)), confirmDeleteBackups: async () => false, lockProvider: testLockProvider },
@@ -127,5 +132,97 @@ describe("DUCK-MEM-3 npm start (no memory layer, NOUS_MEMORY_ROUTES unset)", () 
     expect(sent.length).toBeGreaterThan(0);
     expect(sent.join("\n")).not.toContain(rule);
     expect(logs.some((l) => l.includes("這個 Nous 沒有記憶功能"))).toBe(true);
+  });
+});
+
+describe.skipIf(!realLockAvailable)("the duck's own memory under npm start (ADR-0005)", () => {
+  const key = randomBytes(32);
+  let duck: MockDuck | null = null;
+  // 正式程式只在 macOS 開記憶檔；Linux CI 用測試鎖跑同一套加密與寫檔。
+  const openStore = MemoryStore.open.bind(MemoryStore);
+  beforeEach(() => { vi.spyOn(MemoryStore, "open").mockImplementation((options) => openStore({ ...options, lockProvider: testLockProvider })); });
+  afterEach(() => { duck?.disconnect(); duck = null; });
+  /** 金鑰是假的（fixture），不碰鑰匙圈；prepare 可以換成「使用者沒有允許」。 */
+  const own = (prepare: () => Promise<void> = async () => {}) => vi.fn((configDir: string): DuckOwnMemory => ({ dir: join(configDir, "duck-memory"), secretBox: fakeBox(key), prepare, hintFile: join(configDir, "duck-memory-enabled.json") }));
+  const status = async (want: string) => {
+    duck ??= new MockDuck({ url: `ws://127.0.0.1:${core!.port}/duck-link`, stateIntervalMs: 50, memory: { use: true, write: true } });
+    if (!duck.nousHellos.length) await duck.connect();
+    await vi.waitFor(() => expect(duck!.nousHellos.at(-1)?.memory).toMatchObject({ status: want }), { timeout: 3_000, interval: 10 });
+  };
+
+  it("turns on by itself and only the duck page uses it; other pages and the settings stay as without a memory layer", async () => {
+    const make = own();
+    const { callFrom, sent, logs } = await boot("", "live", {}, false, make);
+    await status("ready");
+    expect(make).toHaveBeenCalledTimes(1);
+    expect(logs.some((l) => l.includes("鴨子自己的記憶：開著"))).toBe(true);
+    expect((await callFrom("duck")).screenless).toEqual([true]);
+    expect((await callFrom("rpi4")).route).toEqual([]);
+    expect(core!.memory).toBeDefined();
+    const settings = await (await fetch(`${core!.url}/api/settings`)).json() as { memory?: unknown };
+    expect(settings.memory).toEqual(BROWSER_MEMORY_STATUS);
+    expect(sent.length).toBeGreaterThan(0);
+  });
+
+  it("not signed in to the voice account: no_account; the keychain refuses: unavailable, and Nous keeps running", async () => {
+    await boot("", "api_key", {}, false, own());
+    await status("no_account");
+    duck!.disconnect();
+    duck = null;
+    await core!.close();
+    vi.unstubAllGlobals();
+    await boot("", "live", {}, false, own(async () => { throw new MemoryStoreError("key_unavailable"); }));
+    await status("unavailable");
+  });
+
+  it("the memory page's API needs this start's key, refuses other sites, and does not exist without the duck's own memory", async () => {
+    await boot("", "live", {}, false, own());
+    await status("ready");
+    const api = `${core!.url}/api/duck/memory`;
+    for (const headers of [{}, { "x-nous-duck-memory-key": "wrong" }] as Record<string, string>[]) {
+      expect((await fetch(api, { headers })).status).toBe(403);
+      expect((await fetch(api, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ do: "enable", enabled: false }) })).status).toBe(403);
+    }
+    const key = readFileSync(join(root!, "config", "duck-memory-page.url"), "utf8").trim().split("#")[1]!;
+    const headers = { "x-nous-duck-memory-key": key, "content-type": "application/json" };
+    expect(await (await fetch(api, { headers })).json()).toEqual({ ok: true, enabled: true, account: "allowed", items: [] });
+    const post = (body: unknown, more = {}) => fetch(api, { method: "POST", headers: { ...headers, ...more }, body: JSON.stringify(body) });
+    expect((await post({ do: "enable", enabled: false }, { origin: "http://evil.example" })).status).toBe(403);
+    expect((await post({ do: "nope" })).status).toBe(400);
+    // 在這一頁關掉：鴨子的設定頁馬上看得到。
+    expect(await (await post({ do: "enable", enabled: false })).json()).toMatchObject({ done: true, view: { enabled: false } });
+    await status("disabled");
+    await core!.close();
+    vi.unstubAllGlobals();
+    await boot("", "live", { NOUS_DUCK_MEMORY: "off" }, false, own());
+    for (const path of ["/api/duck/memory", "/duck-memory", "/duck-memory.html"]) expect((await fetch(core!.url + path)).status, path).toBe(404);
+  });
+
+  it("nobody answers the keychain window: Nous starts, the duck connects and its call starts; only memory is unavailable, and it turns on once answered", async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((r) => { answer = r; });
+    // 第一次（還沒有記憶檔）與之後的啟動（提示檔說記憶開著）都要測。
+    for (const again of [false, true]) {
+      if (again) vi.spyOn(MemoryService.prototype as unknown as { hint(): boolean }, "hint").mockReturnValue(true);
+      const began = Date.now();
+      const { callFrom } = await boot("", "live", {}, false, own(() => answered));
+      await status("unavailable");
+      expect((await callFrom("duck")).screenless).toEqual([true]);
+      expect((await fetch(`${core!.url}/api/settings`)).status).toBe(200);
+      expect(Date.now() - began).toBeLessThan(10_000);
+      if (!again) { duck!.disconnect(); duck = null; await core!.close(); vi.unstubAllGlobals(); }
+    }
+    answer();
+    await status("ready");
+  });
+
+  it("is not created when NOUS_DUCK is off, NOUS_DUCK_MEMORY=off, or Nous.app injects its own memory", async () => {
+    for (const [extra, withMemory] of [[{ NOUS_DUCK: "off" }, false], [{ NOUS_DUCK_MEMORY: "off" }, false], [{}, true]] as const) {
+      const make = own();
+      await boot("", "live", extra, withMemory, make);
+      expect(make).not.toHaveBeenCalled();
+      await core!.close();
+      vi.unstubAllGlobals();
+    }
   });
 });

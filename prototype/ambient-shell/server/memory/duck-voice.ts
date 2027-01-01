@@ -39,16 +39,17 @@ export function claimsMemory(text: string): boolean {
 }
 
 /** 沒有記住的原因（只有種類，不含內容）。none：這個 Nous 根本沒有記憶層（瀏覽器版、npm start）。 */
-export type DuckRefusal = "off" | "route" | "busy" | "unavailable" | "none" | "privacy" | "setting" | "write";
+export type DuckRefusal = "off" | "consent" | "route" | "busy" | "unavailable" | "none" | "privacy" | "setting" | "write";
 /** 鴨子這段對話完全不能用記憶的原因：privacy 隱私模式；setting 設定頁關了「在鴨子旁邊使用記憶」。 */
 export type DuckBlock = Extract<DuckRefusal, "privacy" | "setting">;
 
 const TAIL: Record<DuckRefusal, string> = {
-  off: "Nous 的記憶還沒打開，要在 Mac 的 Nous「記憶…」打開。",
+  off: "Nous 的記憶還沒打開，要在 Mac 的記憶管理打開。",
+  consent: "現在登入的帳號還沒允許用記憶，要在 Mac 的記憶管理允許。",
   route: "這種通話現在不能用記憶。",
   busy: "另一通通話正在用記憶，等一下再說一次。",
   unavailable: "現在沒辦法保存，等一下再說一次。",
-  none: "這個 Nous 沒有記憶功能，記憶只在 Mac 的 Nous App 裡。",
+  none: "這個 Nous 沒有記憶功能。",
   privacy: "鴨子開了隱私限制，這段對話不能用記憶。",
   setting: "鴨子的設定頁把記憶關掉了；打開後，從下一次叫我開始可以用。",
   write: "鴨子的設定頁把『可以用說的記住』關掉了。",
@@ -86,6 +87,7 @@ export function refusalOf(reason: LiveMemoryReason | null): DuckRefusal {
     case "disabled":
       return "off";
     case "no_consent":
+      return "consent";
     case "no_account":
     case "route_off":
     case "route_disabled":
@@ -102,16 +104,16 @@ export const DUCK_SENTENCES = {
   refused: "沒有記住：{0}",
   claimFix: "更正：剛剛沒有記住。{0}",
   saveFailed: "沒有保存：這次沒有寫進記憶，等一下再說一次。",
-  full: "沒有保存：記憶已經滿了，要先在 Mac 的 Nous 上整理。",
+  full: "沒有保存：記憶已經滿了，要先在 Mac 的記憶管理刪掉一些。",
   disabled: "沒有保存：Nous 的記憶功能關著。",
   notFound: "沒有改動：找不到那筆記憶，可能已經忘記了。",
   unchanged: "沒有改動：本來就是這樣記的。",
-  minor: "沒有保存：未成年家人的記憶要由家長在 Mac 的 Nous 上管理。",
+  minor: "沒有保存：未成年家人的記憶要由家長在 Mac 的記憶管理處理。",
   notAdopted: "這次沒有改動記憶：要等我問完，再說『{0}』。",
   timeout: "這次沒有改動記憶：確認的時間過了，要的話請從頭再說一次。",
   expired: "這次沒有改動記憶：剛剛的確認已經失效，可能換了人或太久了，請從頭再說一次。",
   approvalOpen: "現在有另一件事在等你確認；先回答那一件，再說一次要記的內容。",
-  pick: "有好幾筆符合，用說的沒辦法選；請說得更明確一點，或到 Mac 的 Nous 上操作。",
+  pick: "有好幾筆符合，用說的沒辦法選；請說得更明確一點，或到 Mac 的記憶管理操作。",
   inspect: "你們交代過的事有：{0}。",
   inspectMore: "你們交代過的事有：{0}。另外還有 {1} 件，想知道哪一件可以直接問我。",
   inspectNone: "這裡沒有查到你們交代過的事。",
@@ -142,7 +144,7 @@ export function duckReceiptSentence(status: MemoryReceiptStatus): string {
  */
 const NOTICE_SPOKEN: Readonly<Record<string, string>> = {
   "記憶沒有開啟或目前不可用；這次沒有保存": "沒有記住：Nous 的記憶現在沒有打開，或暫時不能用。",
-  "記憶功能已關閉，這次沒有保存；可以在選單列「記憶…」開啟": "沒有記住：Nous 的記憶功能關著，要在 Mac 的 Nous「記憶…」打開。",
+  "記憶功能已關閉，這次沒有保存；可以在選單列「記憶…」開啟": "沒有記住：Nous 的記憶功能關著，要在 Mac 的記憶管理打開。",
   "有多位同名人物：請在畫面上的「本次人物」選單選擇": "有好幾位同名的家人，用說的沒辦法分；這次沒有換人。",
   "語音確認卡太多了；請稍後再說，或在畫面上操作": "沒有記住：剛剛問太多次了，等一分鐘再說一次。",
   "未成年家人的記憶請由家長在選單列「記憶…」管理；這次沒有保存或改動": DUCK_SENTENCES.minor,
@@ -154,7 +156,7 @@ const NOTICE_SPOKEN: Readonly<Record<string, string>> = {
   "假設的情況不會記住；要記住請直接說": "沒有記住：假設的情況不會記。",
   "玩笑話不會記住": "沒有記住：玩笑話不會記。",
   "這類資料（密碼、卡號、帳號、病歷、證件號碼等）不能存進記憶": "沒有記住：密碼、卡號、病歷、證件號碼這類資料不能記。",
-  "全部忘記請從選單列「記憶…」的記憶管理操作；這次沒有刪除": "全部忘記要在 Mac 的 Nous「記憶…」裡操作；這次沒有刪除。",
+  "全部忘記請從選單列「記憶…」的記憶管理操作；這次沒有刪除": "全部忘記要在 Mac 的記憶管理操作；這次沒有刪除。",
 };
 
 /** 「你記得我什麼？」一次最多念這麼多 UTF-8 位元組的內容（約 140 個中文字；整句放得進一段 append）。第一筆再長也會念。 */
