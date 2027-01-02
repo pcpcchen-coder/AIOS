@@ -2,6 +2,7 @@ import type { BatteryState, DockPowerParams, PiPower } from "../../shared/duck-l
 import type { ChargingRecord } from "./charging-log.ts";
 import type { DockPlugService } from "./dock-plug-service.ts";
 import type { LinkSnapshot } from "./link.ts";
+import type { DuckDown } from "./power-notify.ts";
 
 // 問電量的回報（ADR-0033 §11，批 4）：純函式，不送指令、不碰中控。
 // 兩個來源分開：鴨子的 state（舵機電壓、Pi 供電旗標、充電判斷），與 Nous 自己讀的充電座插座（沒開監看時沒有）。
@@ -14,6 +15,8 @@ export interface BatteryReportInput {
   staleStateMs: number;
   /** 沒開 NOUS_DUCK_DOCK_PLUG 時是 null。 */
   plug: Pick<DockPlugService, "status" | "charging"> | null;
+  /** 沒有連線的原因；沒開 NOUS_DUCK_POWER_NOTIFY 時沒有。 */
+  down?: DuckDown | null;
 }
 
 export interface BatteryReport {
@@ -183,11 +186,21 @@ function local(iso: string): string {
 
 const lastCharge = (r: ChargingRecord) => ({ started: local(r.started_at), ended: local(r.ended_at), minutes: Math.round(r.duration_s / 60), end_reason: r.end_reason, watts_avg: r.watts_avg, energy_kwh: r.energy_kwh, source: r.source });
 
+const DOWN_SAY: Record<DuckDown["why"], Say> = {
+  low_battery_power_off: { zh: "鴨子先說電量過低要關機，之後就斷線了", en: "the duck said it would shut down because its battery was too low, and then disconnected" },
+  unknown: { zh: "鴨子斷線了，原因不明", en: "the duck disconnected for an unknown reason" },
+};
+
+/** 斷線原因與時間；沒有資料時是空的，輸出和以前一樣。 */
+export const disconnectData = (down: DuckDown | null): Record<string, unknown> =>
+  down ? { disconnect: { why: down.why, at: local(new Date(down.at).toISOString()), ...(down.volts === null ? {} : { servo_volts_before: down.volts }), say: DOWN_SAY[down.why] } } : {};
+
 export function batteryReport(o: BatteryReportInput): BatteryReport {
   const { snapshot, now } = o;
   const sinceStateMs = snapshot.stateAt === null ? null : Math.max(0, now - snapshot.stateAt);
   const code = !snapshot.connected ? "duck_not_connected" : snapshot.state === null || sinceStateMs === null ? "duck_no_state" : sinceStateMs > o.staleStateMs ? "duck_state_stale" : null;
-  const none: NoState = code ? { code, say: WHY[code]! } : null;
+  const down = snapshot.connected ? null : (o.down ?? null);
+  const none: NoState = code ? { code, say: down ? DOWN_SAY[down.why] : WHY[code]! } : null;
   const duckFresh = none === null;
   const sinceStateS = (sinceStateMs ?? 0) / 1000;
   const state = snapshot.state;
@@ -207,6 +220,7 @@ export function batteryReport(o: BatteryReportInput): BatteryReport {
     plugKnown: plug !== null && plug.state !== "unknown",
     data: {
       connected: snapshot.connected,
+      ...disconnectData(down),
       say: { zh: `${[servo.say.zh, pi.say.zh, charge.say.zh].join("；")}。`, en: `${[servo.say.en, pi.say.en, charge.say.en].join("; ")}.` },
       servo_battery: { ...servo.data, ...(old !== null && snapshot.stateAt !== null ? { last_known_volts: round1(old), last_known_age_s: ageOf(state?.battery?.reading_age_s, sinceStateS), last_report_age_s: round1(sinceStateS) } : {}) },
       pi_power: { ...pi.data, ...(shared ? { note: "the Pi runs from the same battery as the servos" } : {}) },

@@ -173,6 +173,29 @@ describe("NOUS_DUCK_ERRANDS（ADR-0035，預設關）", () => {
   });
 });
 
+describe("NOUS_DUCK_POWER_NOTIFY（預設關）", () => {
+  const send = async (env: Record<string, string>) => {
+    const shown: string[] = [];
+    const { handle } = await boot({ NOUS_DUCK: "on", ...env }, { duckPowerNotify: async (n) => (shown.push(n.body), true) });
+    duck = new MockDuck({ url: `ws://127.0.0.1:${handle.port}/duck-link` });
+    await duck.connect();
+    await until(() => duck!.nousHellos.length > 0);
+    duck.emitEvent("battery_low", { data: { level: "critical", action: "power_off", action_in_s: 60 } });
+    return shown;
+  };
+  it("關著：收到關機事件也不通知", async () => {
+    const shown = await send({});
+    await new Promise((r) => setTimeout(r, 100));
+    expect(shown).toEqual([]);
+  });
+  it("打開：通知一次（假的通知），不送指令給鴨子", async () => {
+    const shown = await send({ NOUS_DUCK_POWER_NOTIFY: "on" });
+    await until(() => shown.length === 1);
+    // presence 是原本連上就會送的對話狀態。
+    expect(duck!.received.filter((c) => c.action !== "presence")).toEqual([]);
+  });
+});
+
 describe("NOUS_DUCK_SEE（ADR-0004，預設關）", () => {
   it("打開才多出兩個模型工具；連上時不送 photo 指令", async () => {
     const tools = async (env: Record<string, string>) => {
