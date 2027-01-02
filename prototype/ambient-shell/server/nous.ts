@@ -11,6 +11,7 @@ import { sendDuckPresence, sendDuckSpeechEmotion } from "./duck/exec.ts";
 import { DuckLinkHub } from "./duck/link.ts";
 import { DuckErrands } from "./duck/errands.ts";
 import { ErrandReporter, type DuckNotification } from "./duck/errand-reporter.ts";
+import { DuckPowerNotifier } from "./duck/power-notify.ts";
 import { ErrandTools } from "./duck/errand-tools.ts";
 import { DuckSee } from "./duck/see/see.ts";
 import { SeeTiming } from "./duck/voice-timing.ts";
@@ -159,6 +160,8 @@ export interface NousOptions {
    * 不代表使用者看到了。沒有注入時不通知，也不對鴨子說 Mac 收下了。
    */
   duckNotify?(note: DuckNotification): Promise<boolean>;
+  /** 鴨子電量過低的通知（NOUS_DUCK_POWER_NOTIFY=on 才會用到）。npm start 用 osascript；沒給時用 duckNotify（App）。 */
+  duckPowerNotify?(note: DuckNotification): Promise<boolean>;
 }
 
 export interface TasksInjection {
@@ -415,6 +418,9 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   const duckCalls = duckLink ? new CallDirectory() : null;
   // ADR-0036：自主的影子模式（NOUS_DUCK_AUTONOMY=shadow 才建立）。只記錄想做什麼；只給 link 的唯讀部分，送不出指令。
   const duckAutonomy = duckLink && duckCalls && config.duck.autonomy === "shadow" ? startAutonomyShadow({ configDir: config.configDir, link: { snapshot: () => duckLink.snapshot(), onState: (l) => duckLink.onState(l), onEvent: (l) => duckLink.onEvent(l) }, inCall: () => duckCalls.activeOnPage(config.duck.terminal) !== null, responses: codex, light: config.duck.light, log: (line) => log(`鴨子：${line}`) }) : null;
+  // 鴨子電量過低的 Mac 通知，以及斷線是不是它自己關機（NOUS_DUCK_POWER_NOTIFY=on 才建立）。只讀，不送指令、不說話。
+  const duckPowerShow = options.duckPowerNotify ?? options.duckNotify;
+  const duckPowerNotes = duckLink && config.duck.powerNotify ? new DuckPowerNotifier({ link: duckLink, log: (line) => log(`鴨子：${line}`), ...(duckPowerShow ? { show: duckPowerShow } : {}) }) : null;
   const duckPlaces = duckLink ? new DuckPlacesFile(config.configDir, isMoveText, (line) => log(line)) : null;
   // 編輯頁（/duck-places）：完整網址（含這次啟動的鑰匙）只寫進設定目錄的 0600 檔。
   const duckPlacesEditor = duckLink ? new DuckPlacesEditor({ dir: config.configDir, isText: isMoveText, link: duckLink }) : null;
@@ -426,7 +432,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
   // ADR-0004：看東西（NOUS_DUCK_SEE=on 才建立）。看圖只用 ChatGPT 方案的 codex 連線。
   const seeTiming = duckLink && config.duck.see ? new SeeTiming({ log: (line) => log(`鴨子：${line}`) }) : null;
   const duckSee = duckLink && config.duck.see ? new DuckSee({ link: duckLink, responses: codex, onStep: (step) => seeTiming?.see(step) }) : null;
-  const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, ...(duckPlaces ? { duckPlaces } : {}), ...(duckMissions ? { duckMissions } : {}), ...(dockPlug ? { duckPower: dockPlug } : {}), ...(duckErrandTools ? { duckErrands: duckErrandTools } : {}), ...(duckSee ? { duckSee } : {}), ...(config.duck.light ? { duckLight: true } : {}) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
+  const ail = createIntegrations(config.ail, log, undefined, { home, weather: { service: weather, place: () => proactive.place()?.id ?? null }, ...(duckLink ? { duck: duckLink, duckTerminal: config.duck.terminal, ...(duckPlaces ? { duckPlaces } : {}), ...(duckMissions ? { duckMissions } : {}), ...(dockPlug ? { duckPower: dockPlug } : {}), ...(duckPowerNotes ? { duckDown: () => duckPowerNotes.down() } : {}), ...(duckErrandTools ? { duckErrands: duckErrandTools } : {}), ...(duckSee ? { duckSee } : {}), ...(config.duck.light ? { duckLight: true } : {}) } : {}) }, [{ adapter: new TimerAdapter(alarms), enabled: () => alarms.enabled }, { adapter: new AlarmAdapter(alarms), enabled: () => alarms.enabled }]);
   // ADR-0036 階段 1：鴨子自己轉頭、換表情、做動作（NOUS_DUCK_AUTONOMY_ACT=on 才建立）。動作一律經整合層的 Dispatcher。
   const duckAct = duckLink && duckCalls && config.duck.autonomyAct ? startAutonomyAct({ configDir: config.configDir, link: { snapshot: () => duckLink.snapshot(), onState: (l) => duckLink.onState(l), onEvent: (l) => duckLink.onEvent(l) }, inCall: () => duckCalls.anyActive(), responses: codex, tools: ail?.dispatcher ?? null, shadow: config.duck.autonomy === "shadow", light: config.duck.light, log: (line) => log(`鴨子：${line}`) }) : null;
   // PRO-2：CAL-1 有註冊時，認出行程擁有者（George）才說今天的行程（核心自己讀，不經模型）。
@@ -886,6 +892,7 @@ export async function startNous(options: NousOptions): Promise<NousHandle> {
         duckPresence?.stop();
         dockPlug?.stop();
         duckAutonomy?.stop();
+        duckPowerNotes?.stop();
         duckErrandReporter?.stop();
         duckErrands?.dispose();
         duckAct?.stop();

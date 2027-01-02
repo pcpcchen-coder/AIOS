@@ -1,6 +1,7 @@
-import { batteryReport } from "../../duck/battery-report.ts";
+import { batteryReport, disconnectData } from "../../duck/battery-report.ts";
 import type { DockPlugService } from "../../duck/dock-plug-service.ts";
 import type { DuckLink, LinkSnapshot } from "../../duck/link.ts";
+import type { DuckDown } from "../../duck/power-notify.ts";
 import { toolResult, type IntegrationToolId, type ToolResult } from "../../../shared/integrations.ts";
 import type { AdapterCatalog, ExecutionContext, HealthReport, IntegrationAdapter, ToolDefinition } from "../contracts.ts";
 import { VOICE_DIRECTIONS, type AckMessage, type DuckMove, type PresenceState, type VoiceExpression, type VoiceSetting } from "../../../shared/duck-link.ts";
@@ -412,6 +413,8 @@ export interface DuckAdapterOptions {
   missions?: Pick<DuckMissionSpeech, "track" | "recent" | "markTold">;
   /** ADR-0033：充電座插座監看與充電紀錄（NOUS_DUCK_DOCK_PLUG=on 才有）；app.duck.battery 用。 */
   power?: Pick<DockPlugService, "status" | "charging">;
+  /** 鴨子沒有連線的原因（NOUS_DUCK_POWER_NOTIFY=on 才有）；查狀態與電量時附上。 */
+  down?: () => DuckDown | null;
   /**
    * ADR-0035：叫人起床的預約（NOUS_DUCK_ERRANDS=on 才有）。有給才多出 app.duck.errand* 五個工具；它們不在 DUCK_TOOLS
    * 與靜態總表（DUCK_CATALOG）裡，因為預設關閉，而且兩端都還沒有實機驗證。
@@ -559,6 +562,7 @@ export class DuckAdapter implements IntegrationAdapter {
     this.places = options.places;
     this.missions = options.missions;
     this.power = options.power;
+    this.down = options.down;
   }
 
   /** go_to／return_home 的 ack 拿到的任務編號：mission_status／cancel_mission 只接受鴨子回報過的編號（N 線 2026-12-24 指出模型會自己填）。 */
@@ -582,6 +586,7 @@ export class DuckAdapter implements IntegrationAdapter {
 
   private readonly missions: DuckAdapterOptions["missions"];
   private readonly power: DuckAdapterOptions["power"];
+  private readonly down: DuckAdapterOptions["down"];
   private readonly errands: DuckAdapterOptions["errands"];
   private readonly see: DuckAdapterOptions["see"];
   private readonly light: boolean;
@@ -1022,7 +1027,7 @@ export class DuckAdapter implements IntegrationAdapter {
   /** ADR-0033 §11：問電量。只整理手上最新的 state（每秒至少一則）與插座監看的讀值，不送指令。 */
   private battery(): ToolResult {
     const snapshot = this.link.snapshot();
-    const report = batteryReport({ snapshot, now: Date.now(), staleStateMs: this.timing.staleStateMs, plug: this.power ?? null });
+    const report = batteryReport({ snapshot, now: Date.now(), staleStateMs: this.timing.staleStateMs, plug: this.power ?? null, down: this.down?.() ?? null });
     const say = (text: string) => (this.mock ? `${DUCK_TEXT.mockPrefix}${text}` : text);
     const data = { ...(this.mock ? { mock: true } : {}), ...report.data };
     if (report.duckFresh) return toolResult("confirmed", say(DUCK_TEXT.batteryRead), { data });
@@ -1034,7 +1039,7 @@ export class DuckAdapter implements IntegrationAdapter {
     const snapshot = this.link.snapshot();
     if (!snapshot.connected) {
       // 讀取類：沒有連線時回最後一次的狀態並標示過時，不假裝是現況。
-      return toolResult("failed", snapshot.state ? DUCK_TEXT.statusStale : DUCK_TEXT.statusNever, { reason: "unavailable", data: { connected: false, ...(isMock(snapshot) ? { mock: true } : {}), ...(snapshot.state ? { state: compactState(snapshot, this.timing) } : {}) } });
+      return toolResult("failed", snapshot.state ? DUCK_TEXT.statusStale : DUCK_TEXT.statusNever, { reason: "unavailable", data: { connected: false, ...disconnectData(this.down?.() ?? null), ...(isMock(snapshot) ? { mock: true } : {}), ...(snapshot.state ? { state: compactState(snapshot, this.timing) } : {}) } });
     }
     return runDuckCommand(
       this.link,

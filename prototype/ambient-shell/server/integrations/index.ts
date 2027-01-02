@@ -4,6 +4,7 @@ import type { DuckMissionSpeech } from "../duck/mission-speech.ts";
 import type { ErrandTools } from "../duck/errand-tools.ts";
 import type { DuckSee } from "../duck/see/see.ts";
 import type { DockPlugService } from "../duck/dock-plug-service.ts";
+import type { DuckDown } from "../duck/power-notify.ts";
 import { MockAdapter } from "./adapters/mock.ts";
 import { SpotifySoloistAdapter } from "./adapters/spotify-soloist.ts";
 import { createVoiceRelayAdapter, VoiceRelayAdapter } from "./adapters/voice-relay.ts";
@@ -47,6 +48,8 @@ export interface AdapterDeps {
   duckMissions?: DuckMissionSpeech;
   /** ADR-0033：充電座插座監看（NOUS_DUCK_DOCK_PLUG=on 才有）。 */
   duckPower?: Pick<DockPlugService, "status" | "charging">;
+  /** 鴨子沒有連線的原因（NOUS_DUCK_POWER_NOTIFY=on 才有）。 */
+  duckDown?: () => DuckDown | null;
   /** ADR-0035：叫人起床的預約（NOUS_DUCK_ERRANDS=on 才有）。 */
   duckErrands?: Pick<ErrandTools, "execute">;
   /** ADR-0004：看東西（NOUS_DUCK_SEE=on 才有）。 */
@@ -66,7 +69,7 @@ export const KNOWN_ADAPTERS: Record<string, AdapterFactory> = {
       log("整合層：duck 需要 NOUS_DUCK=on（duck-link 端點），略過");
       return null;
     }
-    return new DuckAdapter(deps.duck, { log, ...(deps.duckTerminal ? { terminal: deps.duckTerminal } : {}), ...(deps.duckPlaces ? { places: deps.duckPlaces } : {}), ...(deps.duckMissions ? { missions: deps.duckMissions } : {}), ...(deps.duckPower ? { power: deps.duckPower } : {}), ...(deps.duckErrands ? { errands: deps.duckErrands } : {}), ...(deps.duckSee ? { see: deps.duckSee } : {}), ...(deps.duckLight ? { light: true } : {}) });
+    return new DuckAdapter(deps.duck, { log, ...(deps.duckTerminal ? { terminal: deps.duckTerminal } : {}), ...(deps.duckPlaces ? { places: deps.duckPlaces } : {}), ...(deps.duckMissions ? { missions: deps.duckMissions } : {}), ...(deps.duckPower ? { power: deps.duckPower } : {}), ...(deps.duckDown ? { down: deps.duckDown } : {}), ...(deps.duckErrands ? { errands: deps.duckErrands } : {}), ...(deps.duckSee ? { see: deps.duckSee } : {}), ...(deps.duckLight ? { light: true } : {}) });
   },
   // AIL-2：武陵居家電的 Facade（/api/home/* 改經整合層，行為不變）。中控沒設定時不註冊，/api/home/* 照原本的路徑回 409。
   home: (_config, log, deps) => {
