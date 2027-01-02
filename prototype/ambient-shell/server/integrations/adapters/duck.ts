@@ -1,7 +1,6 @@
-import { batteryReport, disconnectData } from "../../duck/battery-report.ts";
+import { batteryReport, disconnectData, type DuckDown } from "../../duck/battery-report.ts";
 import type { DockPlugService } from "../../duck/dock-plug-service.ts";
 import type { DuckLink, LinkSnapshot } from "../../duck/link.ts";
-import type { DuckDown } from "../../duck/power-notify.ts";
 import { toolResult, type IntegrationToolId, type ToolResult } from "../../../shared/integrations.ts";
 import type { AdapterCatalog, ExecutionContext, HealthReport, IntegrationAdapter, ToolDefinition } from "../contracts.ts";
 import { VOICE_DIRECTIONS, type AckMessage, type DuckMove, type PresenceState, type VoiceExpression, type VoiceSetting } from "../../../shared/duck-link.ts";

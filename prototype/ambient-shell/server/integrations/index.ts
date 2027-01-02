@@ -4,7 +4,7 @@ import type { DuckMissionSpeech } from "../duck/mission-speech.ts";
 import type { ErrandTools } from "../duck/errand-tools.ts";
 import type { DuckSee } from "../duck/see/see.ts";
 import type { DockPlugService } from "../duck/dock-plug-service.ts";
-import type { DuckDown } from "../duck/power-notify.ts";
+import type { DuckDown } from "../duck/battery-report.ts";
 import { MockAdapter } from "./adapters/mock.ts";
 import { SpotifySoloistAdapter } from "./adapters/spotify-soloist.ts";
 import { createVoiceRelayAdapter, VoiceRelayAdapter } from "./adapters/voice-relay.ts";

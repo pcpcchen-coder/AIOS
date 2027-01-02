@@ -1,5 +1,6 @@
 import type { EventMessage, StateMessage } from "../../shared/duck-link.ts";
 import { voltageFresh } from "./autonomy/snapshot.ts";
+import { REST_READING_MAX_S, restReading, type DuckDown } from "./battery-report.ts";
 import type { DuckNotification } from "./errand-reporter.ts";
 import { isMock } from "./exec.ts";
 import type { DuckLink } from "./link.ts";
@@ -41,14 +42,6 @@ export const DUCK_POWER_NOTES = {
   powerOff: "電量過低，鴨子要自己關機了。",
   powerOffVolts: "電量過低（舵機電池 {0} 伏），鴨子要自己關機了。",
 } as const;
-
-/** 最近一次斷線（鴨子連回來就清掉）。 */
-export interface DuckDown {
-  why: "low_battery_power_off" | "unknown";
-  at: number;
-  /** 關機事件帶的舵機電壓；沒有就是 null。 */
-  volts: number | null;
-}
 
 export interface DuckPowerNotifierOptions {
   link: Pick<DuckLink, "snapshot" | "onState" | "onEvent" | "onLink">;
@@ -170,17 +163,20 @@ export class DuckPowerNotifier {
     if (!low || this.lowTold || at - low.at < (low.charging === false ? LOW_HOLD_MS : LOW_UNKNOWN_HOLD_MS)) return;
     const snapshot = this.options.link.snapshot();
     if (!snapshot.connected || snapshot.stateAt === null || at - snapshot.stateAt > STALE_STATE_MS) return;
-    const v = this.currentVolts(snapshot.state, at);
+    const v = this.currentVolts(snapshot.state, at, snapshot.stateAt);
     const key = low.charging === false ? (v === null ? "low" : "lowVolts") : v === null ? "lowUnknown" : "lowUnknownVolts";
     if (await this.show(key, v)) this.lowTold = true;
   }
 
-  private currentVolts(state: StateMessage | null, at: number): number | null {
+  /** 此刻的讀值優先，其次是休息時 10 分鐘內的，最後是事件帶的（舊版鴨子的 state 沒有休息讀值）。 */
+  private currentVolts(state: StateMessage | null, at: number, stateAt: number): number | null {
     const b = state?.battery;
     if (b && b.source !== "none" && voltageFresh(state)) {
       const v = volts(b.voltage_v);
       if (v !== null) return v;
     }
+    const rest = restReading(b, (at - stateAt) / 1000);
+    if (rest && rest.ageS <= REST_READING_MAX_S) return volts(rest.volts);
     return this.eventVolts && at - this.eventVolts.measuredAt <= EVENT_VOLTAGE_MS ? this.eventVolts.value : null;
   }
 

@@ -52,6 +52,27 @@ describe("batteryReport", () => {
     expect(say(report(snap({ ...OK_BATTERY, voltage_v: 6.5, alert_level: "critical" }, OK_PI)))).toContain("6.5 伏，太低了，鴨子已經停止動作");
   });
 
+  it("休息時的讀值：說多久前、休息時量的，不放進 volts；等級照鴨子判斷", () => {
+    const rest: BatteryState = { source: "none", charging: false, reading_age_s: null, alert_level: "warn", warn_v: 7.2, refuse_v: 6.6, rest_voltage_v: 6.96, rest_reading_age_s: 130 };
+    const r = report(snap(rest, OK_PI));
+    expect(say(r)).toContain("舵機電池大約 2 分鐘前、休息時量到 7.0 伏，偏低");
+    expect(part(r, "servo_battery")).toMatchObject({ volts: null, rest_volts: 7, rest_age_s: 130.5, level: "warn" });
+    expect(say(report(snap({ ...rest, rest_reading_age_s: 5, alert_level: "ok" })))).toContain("不到 1 分鐘前、休息時量到 7.0 伏，正常");
+    expect(say(report(snap({ ...rest, alert_level: "critical" })))).toContain("太低了，要趕快充電");
+  });
+
+  it("休息時的讀值超過 10 分鐘當不知道，不念伏特數；此刻的讀值優先", () => {
+    const old = report(snap({ source: "none", alert_level: "warn", rest_voltage_v: 7, rest_reading_age_s: 600 }, OK_PI)); // 加上收到後 0.5 秒
+    expect(say(old)).toContain("舵機電池現在讀不到（休息時的讀值太舊了），上次量到時偏低");
+    expect(say(old)).not.toContain("7.0");
+    expect(say(report(snap({ ...OK_BATTERY, rest_voltage_v: 6, rest_reading_age_s: 5 })))).toContain("舵機電池 7.8 伏");
+  });
+
+  it("斷線後：最後一筆休息讀值附在旁邊，年齡含斷線後的時間", () => {
+    const r = report(snap({ source: "none", rest_voltage_v: 6.7, rest_reading_age_s: 100 }, undefined, { connected: false, ageMs: 60_000 }));
+    expect(part(r, "servo_battery")).toMatchObject({ volts: null, last_known_volts: 6.7, last_known_age_s: 160 });
+  });
+
   it("電壓超過 30 秒沒更新：只說多久前量到多少，不說正常或偏低；鴨子沒說年齡也一樣不判斷", () => {
     for (const [level, word] of [["ok", "正常"], ["warn", "偏低"], ["critical", "太低"]] as const) {
       const r = report(snap({ ...OK_BATTERY, alert_level: level, reading_age_s: 75 }, OK_PI));
