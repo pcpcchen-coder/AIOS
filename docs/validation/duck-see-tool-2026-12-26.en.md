@@ -25,6 +25,7 @@ With the flag `NOUS_DUCK_SEE` on (default off; only `on` and `off` are accepted)
 - With `mock: true` the result begins by saying it is simulated.
 - The duck decides whether the conversation was started with the wake word (it answers `not_present`); Nous only restricts the tools to calls started on the duck terminal. Calls made by proactive behaviour carry no terminal, so they cannot use these tools.
 - If the duck's `hello` has no `photo: true`, no command is sent and the tool says plainly that the feature is not turned on.
+- **Pictures turned on and off on the duck's settings page (added 2026-12-28)**: after the duck re-sends `hello`, the next call follows the new value without reconnecting or restarting; the tool list does not change. If it is turned off mid-picture, both `cancelled` and `privacy` give the reason and say that no picture arrived. If a command goes out just before the new `hello` and is rejected (`unsupported`, `cause: photo_off`), the tool says it is off on the settings page. Unit tests (mock duck); not yet connected to the new duckd or tried on the real duck.
 
 <a id="驗證"></a>
 ## Verification

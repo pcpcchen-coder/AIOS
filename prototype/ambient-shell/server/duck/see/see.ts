@@ -84,7 +84,7 @@ const PHOTO_REASONS: Record<string, { status: "failed" | "refused"; text: Key }>
   internal: { status: "failed", text: "internal" },
 };
 
-const CAUSES: Record<string, Key> = { photo_pending: "photoPending", photo_limit: "photoLimit", conversation_too_long: "conversationTooLong" };
+const CAUSES: Record<string, Key> = { photo_pending: "photoPending", photo_limit: "photoLimit", conversation_too_long: "conversationTooLong", photo_off: "photoOff" };
 
 const DESCRIBE_TEXT: Partial<Record<DescribeError, Key>> = { auth: "describeAuth", usage_limit: "describeUsage", timeout: "describeTimeout" };
 
