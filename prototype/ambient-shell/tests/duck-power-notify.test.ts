@@ -91,6 +91,16 @@ describe("沒在充電又低電壓", () => {
     expect(r.shown[0]).toMatchObject({ body: N.lowVolts, args: ["7.1"] });
   });
 
+  it("state 帶休息時的讀值就用它，不看事件；超過 10 分鐘不顯示", async () => {
+    const r = setup();
+    await r.event({ level: "warn", voltage_v: 7.1, reading_age_s: 5 });
+    await r.run(LOW_HOLD_MS + 2_000, { ...LOW, rest_voltage_v: 6.9, rest_reading_age_s: 170 });
+    expect(r.shown).toEqual([{ title: N.title, body: N.lowVolts, args: ["6.9"] }]);
+    const old = setup();
+    await old.run(LOW_HOLD_MS + 2_000, { ...LOW, rest_voltage_v: 6.9, rest_reading_age_s: 601 });
+    expect(old.bodies()).toEqual([N.low]);
+  });
+
   it("先變低、後來才停止充電：停止後才通知", async () => {
     const r = setup();
     await r.run(120_000, { ...LOW, charging: true });

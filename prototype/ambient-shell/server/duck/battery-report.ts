@@ -2,11 +2,18 @@ import type { BatteryState, DockPowerParams, PiPower } from "../../shared/duck-l
 import type { ChargingRecord } from "./charging-log.ts";
 import type { DockPlugService } from "./dock-plug-service.ts";
 import type { LinkSnapshot } from "./link.ts";
-import type { DuckDown } from "./power-notify.ts";
 
 // 問電量的回報（ADR-0033 §11，批 4）：純函式，不送指令、不碰中控。
 // 兩個來源分開：鴨子的 state（舵機電壓、Pi 供電旗標、充電判斷），與 Nous 自己讀的充電座插座（沒開監看時沒有）。
 // 誠實規則：量不到就是 null 加原因；不換算百分比；Pi 4 沒有 5 V 輸入的電壓讀值，這裡不會出現 Pi 的電壓數字。
+
+/** 最近一次斷線（鴨子連回來就清掉）。 */
+export interface DuckDown {
+  why: "low_battery_power_off" | "unknown";
+  at: number;
+  /** 關機事件帶的舵機電壓；沒有就是 null。 */
+  volts: number | null;
+}
 
 export interface BatteryReportInput {
   snapshot: LinkSnapshot;
@@ -30,6 +37,8 @@ export interface BatteryReport {
 
 /** 電壓與 Pi 旗標超過這麼久沒更新就不算現況：只說多久以前的值，不說正常或偏低、也不說「現在」（暫定）。 */
 const OLD_READING_S = 30;
+/** 休息時的讀值平常每 3 分鐘一筆；超過 10 分鐘當不知道（duck-link README）。 */
+export const REST_READING_MAX_S = 600;
 
 type Say = { zh: string; en: string };
 /** 為什麼沒有鴨子的現況；有現況時是 null。 */
@@ -64,16 +73,33 @@ const ageOf = (atSendS: unknown, sinceStateS: number): number | null => {
 /** 能不能當現況：太舊，或鴨子沒說是多久前量的，都不能。 */
 const isCurrent = (age: number | null): boolean => age !== null && age <= OLD_READING_S;
 
+/** 頭放鬆時的讀值，年齡算到現在；沒有就是 null。太舊的也照給，由呼叫端決定要不要用。 */
+export function restReading(battery: BatteryState | undefined, sinceStateS: number): { volts: number; ageS: number } | null {
+  const volts = num(battery?.rest_voltage_v);
+  const ageS = ageOf(battery?.rest_reading_age_s, sinceStateS);
+  return volts === null || volts <= 0 || ageS === null ? null : { volts: round1(volts), ageS };
+}
+
 function servoPart(battery: BatteryState | undefined, none: NoState, sinceStateS: number): { data: Record<string, unknown>; say: Say } {
   const volts = battery?.source === "none" ? null : num(battery?.voltage_v);
   if (none) return { data: { volts: null, why: none.code }, say: { zh: `舵機電池讀不到（${none.say.zh}）`, en: `the servo battery cannot be read (${none.say.en})` } };
   const level = battery?.alert_level ?? null;
+  const rest = volts === null ? restReading(battery, sinceStateS) : null;
+  if (rest && rest.ageS <= REST_READING_MAX_S) {
+    // 休息時的讀值不是此刻的電壓：一定說是多久前、休息時量的。等級是鴨子自己判斷的。
+    const word: Say | null = level === "ok" ? { zh: "，正常", en: ", normal" } : level === "warn" ? { zh: "，偏低", en: ", low" } : level === "critical" ? { zh: "，太低了，要趕快充電", en: ", too low, it needs charging soon" } : null;
+    const min = Math.round(rest.ageS / 60);
+    return {
+      data: { volts: null, why: "servo_bus_not_held", rest_volts: rest.volts, rest_age_s: rest.ageS, level, warn_below_v: num(battery?.warn_v), refuse_below_v: num(battery?.refuse_v), measured: "median of the servos, 0.1 V steps, head relaxed (about one reading every 3 minutes)" },
+      say: { zh: `舵機電池${min < 1 ? "不到 1 分鐘前" : `大約 ${min} 分鐘前`}、休息時量到 ${rest.volts.toFixed(1)} 伏${word?.zh ?? ""}`, en: `the servo battery read ${rest.volts.toFixed(1)} volts at rest ${min < 1 ? "less than a minute" : `about ${min} minute${min === 1 ? "" : "s"}`} ago${word?.en ?? ""}` },
+    };
+  }
   if (volts === null) {
     // 讀不到時鴨子會保留已經成立的警示等級（battery_watch.py）：照說，但標明是上次量到的。
     const held: Say | null = level === "warn" ? { zh: "，上次量到時偏低", en: "; it was low when last measured" } : level === "critical" ? { zh: "，上次量到時太低，鴨子已經停止動作", en: "; it was too low when last measured and the duck has stopped moving" } : null;
     return {
       data: { volts: null, why: "servo_bus_not_held", level_when_last_measured: level },
-      say: { zh: `舵機電池現在讀不到（頭放鬆休息時量不到）${held?.zh ?? ""}`, en: `the servo battery cannot be read right now (it is not measured while the head is relaxed)${held?.en ?? ""}` },
+      say: { zh: `舵機電池現在讀不到（${rest ? "休息時的讀值太舊了" : "頭放鬆休息時量不到"}）${held?.zh ?? ""}`, en: `the servo battery cannot be read right now (${rest ? "the last reading taken at rest is too old" : "it is not measured while the head is relaxed"})${held?.en ?? ""}` },
     };
   }
   const v = round1(volts);
@@ -214,6 +240,7 @@ export function batteryReport(o: BatteryReportInput): BatteryReport {
   const since = o.plug?.charging.since ?? null;
   // 沒有現況時，最後一次的電壓只附在旁邊，標明多久以前（含鴨子當時就已經多舊），不放進 volts。
   const old = duckFresh ? null : num(state?.battery?.source === "none" ? null : state?.battery?.voltage_v);
+  const oldRest = duckFresh || old !== null ? null : restReading(state?.battery, sinceStateS);
   return {
     duckFresh,
     connected: snapshot.connected,
@@ -222,7 +249,7 @@ export function batteryReport(o: BatteryReportInput): BatteryReport {
       connected: snapshot.connected,
       ...disconnectData(down),
       say: { zh: `${[servo.say.zh, pi.say.zh, charge.say.zh].join("；")}。`, en: `${[servo.say.en, pi.say.en, charge.say.en].join("; ")}.` },
-      servo_battery: { ...servo.data, ...(old !== null && snapshot.stateAt !== null ? { last_known_volts: round1(old), last_known_age_s: ageOf(state?.battery?.reading_age_s, sinceStateS), last_report_age_s: round1(sinceStateS) } : {}) },
+      servo_battery: { ...servo.data, ...(old !== null && snapshot.stateAt !== null ? { last_known_volts: round1(old), last_known_age_s: ageOf(state?.battery?.reading_age_s, sinceStateS), last_report_age_s: round1(sinceStateS) } : {}), ...(oldRest ? { last_known_volts: oldRest.volts, last_known_age_s: oldRest.ageS, last_report_age_s: round1(sinceStateS) } : {}) },
       pi_power: { ...pi.data, ...(shared ? { note: "the Pi runs from the same battery as the servos" } : {}) },
       charging: { ...charge.data, ...(since !== null && plug?.state === "drawing" ? { plug_supplying_since: local(new Date(since).toISOString()) } : {}) },
       ...(duckFresh ? { temperature_c: { servo_max: num(state?.temperature_c?.servo_max), cpu: num(state?.temperature_c?.cpu) } } : {}),

@@ -211,6 +211,10 @@ export interface BatteryState {
   source?: "servo_bus" | "sensor" | "none";
   charging?: boolean | null;
   reading_age_s?: number | null;
+  /** 2027-01-02：頭放鬆時最近一筆讀值，和 rest_reading_age_s 一起帶或一起不帶；這時沒有 voltage_v。 */
+  rest_voltage_v?: number;
+  /** 量完到送出這則 state 過了幾秒。 */
+  rest_reading_age_s?: number;
   alert_level?: "ok" | "warn" | "critical" | null;
   warn_v?: number | null;
   refuse_v?: number | null;
